@@ -61,6 +61,10 @@ export function App() {
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() => loadSavedProjects());
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
 
+  // Time-lapse construction animation (F0 -> F8)
+  const [timelapsePlaying, setTimelapsePlaying] = useState(false);
+  const [timelapseSpeed, setTimelapseSpeed] = useState(1);
+
   // Dedicated mobile workspace navigation
   const [mobilePane, setMobilePane] = useState<MobilePane>('viewport');
 
@@ -76,6 +80,7 @@ export function App() {
     simulationIntensity: 1.0,
     showDimensions: true,
     showTerrain: true,
+    showEnvironment: true,
   });
 
   const structural = useMemo(() => evaluateStructure(config), [config]);
@@ -116,7 +121,49 @@ export function App() {
     [mode, firstBlockingErrorPhase],
   );
 
-  const visiblePhase = mode === 'sandbox' ? 8 : currentPhase;
+  const visiblePhase = mode === 'sandbox' && !timelapsePlaying ? 8 : currentPhase;
+
+  // Time-lapse phase progression timer (F0 -> F8)
+  useEffect(() => {
+    if (!timelapsePlaying) return;
+    const stepMs = Math.round(1600 / timelapseSpeed);
+    const id = window.setInterval(() => {
+      setCurrentPhase((prev) => {
+        if (prev >= 8) {
+          setTimelapsePlaying(false);
+          return 8;
+        }
+        return prev + 1;
+      });
+    }, stepMs);
+    return () => window.clearInterval(id);
+  }, [timelapsePlaying, timelapseSpeed]);
+
+  const handleToggleTimelapse = useCallback(() => {
+    setTimelapsePlaying((playing) => {
+      if (!playing) {
+        if (mode === 'sandbox') setMode('guided_free');
+        setCurrentPhase((p) => (p >= 8 ? 0 : p));
+        return true;
+      }
+      return false;
+    });
+  }, [mode]);
+
+  const handleRestartTimelapse = useCallback(() => {
+    if (mode === 'sandbox') setMode('guided_free');
+    setCurrentPhase(0);
+    setTimelapsePlaying(true);
+  }, [mode]);
+
+  const handleScrubTimelapsePhase = useCallback(
+    (phase: number) => {
+      if (mode === 'sandbox') setMode('guided_free');
+      setTimelapsePlaying(false);
+      setCurrentPhase(phase);
+    },
+    [mode],
+  );
 
   const handleUpdateConfig = useCallback((patch: Partial<BuildingConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));
@@ -225,6 +272,8 @@ export function App() {
         setShowCompare((v) => !v);
       } else if (e.key.toLowerCase() === 's') {
         setShowProjects((v) => !v);
+      } else if (e.key.toLowerCase() === 't') {
+        handleToggleTimelapse();
       } else if (e.key === '[') {
         setCurrentPhase((p) => Math.max(0, p - 1));
       } else if (e.key === ']') {
@@ -236,7 +285,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showCompare, showProjects, showFloorplan, inspectorOpen, canEnterPhase, handleUpdateInspection, inspection.simulation]);
+  }, [showCompare, showProjects, showFloorplan, inspectorOpen, canEnterPhase, handleUpdateInspection, handleToggleTimelapse, inspection.simulation]);
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#EAE8E2] text-[#141413]">
@@ -484,8 +533,20 @@ export function App() {
             bom={bom}
             visiblePhase={visiblePhase}
             inspection={inspection}
+            timelapsePlaying={timelapsePlaying}
+            timelapseSpeed={timelapseSpeed}
             onUpdateInspection={handleUpdateInspection}
+            onUpdateConfig={handleUpdateConfig}
             onOpenInspectorTab={handleOpenInspectorTab}
+            onJumpToPhase={(p) => {
+              setTimelapsePlaying(false);
+              setCurrentPhase(p);
+              setConfiguratorOpen(true);
+            }}
+            onToggleTimelapse={handleToggleTimelapse}
+            onRestartTimelapse={handleRestartTimelapse}
+            onChangeTimelapseSpeed={setTimelapseSpeed}
+            onScrubTimelapsePhase={handleScrubTimelapsePhase}
           />
         </section>
 
@@ -523,8 +584,20 @@ export function App() {
               bom={bom}
               visiblePhase={visiblePhase}
               inspection={inspection}
+              timelapsePlaying={timelapsePlaying}
+              timelapseSpeed={timelapseSpeed}
               onUpdateInspection={handleUpdateInspection}
+              onUpdateConfig={handleUpdateConfig}
               onOpenInspectorTab={handleOpenInspectorTab}
+              onJumpToPhase={(p) => {
+                setTimelapsePlaying(false);
+                setCurrentPhase(p);
+                setMobilePane('materials');
+              }}
+              onToggleTimelapse={handleToggleTimelapse}
+              onRestartTimelapse={handleRestartTimelapse}
+              onChangeTimelapseSpeed={setTimelapseSpeed}
+              onScrubTimelapsePhase={handleScrubTimelapsePhase}
             />
           </div>
 

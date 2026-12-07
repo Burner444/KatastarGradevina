@@ -324,6 +324,16 @@ export interface BomReport {
   totalGlazingM2: number;
 }
 
+export type PickablePartId =
+  | 'foundation'
+  | 'waterproofing'
+  | 'wall'
+  | 'slab'
+  | 'roof'
+  | 'window'
+  | 'facade'
+  | 'hvac';
+
 export interface InspectionSettings {
   viewMode: ViewMode;
   sectionYRatio: number; // 0..1 (horizontal cut height)
@@ -336,4 +346,5 @@ export interface InspectionSettings {
   simulationIntensity: number; // 0.2..1.5
   showDimensions: boolean;
   showTerrain: boolean;
+  showEnvironment: boolean;
 }

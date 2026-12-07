@@ -15,6 +15,7 @@ import type {
   FloorplanOpening,
   InspectionSettings,
   PhysicsReport,
+  PickablePartId,
   StructuralReport,
 } from '../types/building';
 import {
@@ -37,6 +38,7 @@ export interface BuiltSceneHandles {
   floorGroups: THREE.Group[]; // index 0..floors-1 for seismic drift animation!
   roofGroup: THREE.Group;
   simulationGroup: THREE.Group;
+  pickableMeshes: THREE.Object3D[];
   windParticles: THREE.Mesh[];
   stressPulses: THREE.Mesh[];
   totalHeightM: number;
@@ -118,8 +120,18 @@ export function buildBuildingScene(
   const floorGroups: THREE.Group[] = [];
   const roofGroup = new THREE.Group();
   const simulationGroup = new THREE.Group();
+  const pickableMeshes: THREE.Object3D[] = [];
   const windParticles: THREE.Mesh[] = [];
   const stressPulses: THREE.Mesh[] = [];
+
+  const tagPickable = (obj: THREE.Object3D, part: PickablePartId) => {
+    obj.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        child.userData.pickPart = part;
+        pickableMeshes.push(child);
+      }
+    });
+  };
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -676,6 +688,7 @@ export function buildBuildingScene(
         fGroup.add(drainMesh);
       }
     }
+    tagPickable(fGroup, 'foundation');
   }
 
   // =========================================================================
@@ -715,6 +728,7 @@ export function buildBuildingScene(
       makeCollar(xpsT, L + 0.4, -(W / 2 + 0.2 + xpsT / 2), 0);
       makeCollar(xpsT, L + 0.4, W / 2 + 0.2 + xpsT / 2, 0);
     }
+    tagPickable(wpGroup, 'waterproofing');
   }
 
   // Helper to get active openings on a given side & floor
@@ -784,6 +798,7 @@ export function buildBuildingScene(
         wallMesh.castShadow = true;
         wallMesh.receiveShadow = true;
         fGroup.add(wallMesh);
+        tagPickable(wallMesh, 'wall');
 
         // If Phase 7: ETICS Insulation Layer + Render Coat wrapping outside!
         if (visiblePhase >= 7) {
@@ -802,6 +817,7 @@ export function buildBuildingScene(
             insMesh.castShadow = true;
             insMesh.receiveShadow = true;
             fGroup.add(insMesh);
+            tagPickable(insMesh, 'facade');
           }
 
           // Render finish coat (1.8 cm visible architectural shell)
@@ -819,6 +835,7 @@ export function buildBuildingScene(
           finMesh.castShadow = true;
           finMesh.receiveShadow = true;
           fGroup.add(finMesh);
+          tagPickable(finMesh, 'facade');
 
           // Plinth accent strip at ground floor base
           if (f === 0) {
@@ -833,6 +850,7 @@ export function buildBuildingScene(
             );
             plMesh.rotation.y = sm.rotY;
             fGroup.add(plMesh);
+            tagPickable(plMesh, 'facade');
           }
         }
 
@@ -857,6 +875,7 @@ export function buildBuildingScene(
             winAssembly.position.set(op.centerOffset, Math.max(0.02, op.sill), 0);
             groupHolder.add(winAssembly);
             fGroup.add(groupHolder);
+            tagPickable(groupHolder, 'window');
           }
         }
       }
@@ -949,6 +968,7 @@ export function buildBuildingScene(
       slabMesh.castShadow = true;
       slabMesh.receiveShadow = true;
       fGroup.add(slabMesh);
+      tagPickable(slabMesh, 'slab');
 
       // Horizontal ring beam (serklaž) & slab Q-mesh rebar
       const slabMidY = baseY + floorH + slabT * 0.45;
@@ -1422,6 +1442,7 @@ export function buildBuildingScene(
         roofGroup.add(gut);
       }
     }
+    tagPickable(roofGroup, 'roof');
   }
 
   // =========================================================================
@@ -1472,6 +1493,7 @@ export function buildBuildingScene(
       hpGroup.add(fanGrille);
 
       buildingRig.add(hpGroup);
+      tagPickable(hpGroup, 'hvac');
     }
 
     // Southern architectural patio deck with deep foundation plinth grounded into even steep 28° slopes!
@@ -1593,6 +1615,21 @@ export function buildBuildingScene(
     }
   }
 
+  // =========================================================================
+  // ARCHITECTURAL SITE ENVIRONMENT (ACCESS ROAD, DRIVEWAY, FENCE, TREES)
+  // =========================================================================
+  if (inspection.showTerrain && inspection.showEnvironment && !isXray && !isThermal) {
+    const envGroup = buildArchitecturalEnvironment(
+      config,
+      W,
+      L,
+      visiblePhase,
+      trackGeom,
+      trackMat,
+    );
+    root.add(envGroup);
+  }
+
   const totalHeightM = eaveY + roofRidgeRise;
 
   return {
@@ -1601,6 +1638,7 @@ export function buildBuildingScene(
     floorGroups,
     roofGroup,
     simulationGroup,
+    pickableMeshes,
     windParticles,
     stressPulses,
     totalHeightM,
@@ -1609,6 +1647,314 @@ export function buildBuildingScene(
       for (const m of materials) m.dispose();
     },
   };
+}
+
+/**
+ * Constructs a slope-conforming European architectural site surround:
+ * - Asphalt access road along North (-Z) boundary with curbs & center markings
+ * - Paved driveway & entrance path connecting street to North entrance door
+ * - Modern anthracite ALU slat fence on concrete plinth following terrain slope
+ * - Climate-adapted architectural trees (Mediterranean cypress, Alpine spruce, Continental oak)
+ */
+function buildArchitecturalEnvironment(
+  config: BuildingConfig,
+  W: number,
+  L: number,
+  visiblePhase: number,
+  trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T,
+): THREE.Group {
+  const env = new THREE.Group();
+  const terrainSize = Math.max(W, L) * 3.1;
+  const halfT = terrainSize / 2;
+  const parcelX = Math.min(halfT - 1.6, W / 2 + 5.8);
+  const parcelZ = Math.min(halfT - 3.8, L / 2 + 5.4);
+  const roadZ = -(parcelZ + 2.4);
+
+  const elev = (x: number, z: number) =>
+    terrainElevationAt(x, z, config.terrainSlopeDeg, config.slopeDirection);
+
+  const matAsphalt = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#3b3e42', roughness: 0.92, metalness: 0.03 }),
+  );
+  const matRoadStripe = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#dcd9d0', roughness: 0.8 }),
+  );
+  const matCurb = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#b4b1a9', roughness: 0.9 }),
+  );
+  const matPaving = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#c4c0b6', roughness: 0.88 }),
+  );
+  const matFencePlinth = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#a29f97', roughness: 0.92 }),
+  );
+  const matFenceMetal = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#2b2f35', roughness: 0.42, metalness: 0.55 }),
+  );
+  const matTrunk = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#6b4f3a', roughness: 0.95 }),
+  );
+
+  // Helper: creates a terrain-conforming horizontal ribbon/strip mesh!
+  const createTerrainRibbon = (
+    x0: number,
+    x1: number,
+    z0: number,
+    z1: number,
+    yOffset: number,
+    segX: number,
+    segZ: number,
+    mat: THREE.Material,
+  ) => {
+    const geo = trackGeom(new THREE.PlaneGeometry(Math.abs(x1 - x0), Math.abs(z1 - z0), segX, segZ));
+    geo.rotateX(-Math.PI / 2);
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i) + cx;
+      const vz = pos.getZ(i) + cz;
+      pos.setXYZ(i, vx, elev(vx, vz) + yOffset, vz);
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    env.add(mesh);
+  };
+
+  // 1. Access Asphalt Road along North (-Z) street frontage
+  if (roadZ - 2.0 > -halfT) {
+    createTerrainRibbon(-halfT + 0.4, halfT - 0.4, roadZ - 2.1, roadZ + 2.1, 0.05, 24, 3, matAsphalt);
+    // Concrete road curbs on both sides
+    createTerrainRibbon(-halfT + 0.4, halfT - 0.4, roadZ - 2.3, roadZ - 2.1, 0.11, 24, 1, matCurb);
+    createTerrainRibbon(-halfT + 0.4, halfT - 0.4, roadZ + 2.1, roadZ + 2.3, 0.11, 24, 1, matCurb);
+
+    // Subtle dashed center lane line
+    for (let sx = -halfT + 2.2; sx < halfT - 2.4; sx += 4.2) {
+      createTerrainRibbon(sx, sx + 1.9, roadZ - 0.07, roadZ + 0.07, 0.07, 2, 1, matRoadStripe);
+    }
+  }
+
+  // 2. Paved Driveway & Entrance Walkway (rendered once finished site / F7+ or F0 preview!)
+  if (visiblePhase >= 7) {
+    const driveX0 = -2.2;
+    const driveX1 = 2.2;
+    const driveZ0 = roadZ + 2.2;
+    const driveZ1 = -(L / 2 + 1.0);
+    if (driveZ1 > driveZ0 + 0.6) {
+      createTerrainRibbon(driveX0, driveX1, driveZ0, driveZ1, 0.07, 4, 8, matPaving);
+    }
+  }
+
+  // 3. Modern Anthracite Architectural Fence + Concrete Plinth (terrain-stepped bays)
+  if (visiblePhase >= 7) {
+    const addFenceRun = (
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number,
+      gateGap?: { from: number; to: number },
+    ) => {
+      const totalLen = Math.hypot(bx - ax, bz - az);
+      const bayCount = Math.max(2, Math.round(totalLen / 2.6));
+      const angle = -Math.atan2(bz - az, bx - ax);
+
+      for (let i = 0; i < bayCount; i++) {
+        const t0 = i / bayCount;
+        const t1 = (i + 1) / bayCount;
+        const tMid = (t0 + t1) / 2;
+        if (gateGap && tMid >= gateGap.from && tMid <= gateGap.to) continue;
+
+        const mx = ax + (bx - ax) * tMid;
+        const mz = az + (bz - az) * tMid;
+        const bayLen = totalLen / bayCount;
+        const groundY = elev(mx, mz);
+
+        // Low concrete plinth wall grounded into slope
+        const plinth = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(bayLen + 0.04, 0.85, 0.16)),
+          matFencePlinth,
+        );
+        plinth.position.set(mx, groundY - 0.12, mz);
+        plinth.rotation.y = angle;
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        env.add(plinth);
+
+        // 4 horizontal anthracite ALU slats above plinth
+        for (let s = 0; s < 4; s++) {
+          const slat = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(bayLen - 0.06, 0.11, 0.04)),
+            matFenceMetal,
+          );
+          slat.position.set(mx, groundY + 0.44 + s * 0.19, mz);
+          slat.rotation.y = angle;
+          slat.castShadow = true;
+          env.add(slat);
+        }
+
+        // Steel post at bay start
+        const px = ax + (bx - ax) * t0;
+        const pz = az + (bz - az) * t0;
+        const postY = elev(px, pz);
+        const post = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.08, 1.35, 0.08)),
+          matFenceMetal,
+        );
+        post.position.set(px, postY + 0.52, pz);
+        post.castShadow = true;
+        env.add(post);
+      }
+    };
+
+    // North street fence (with open driveway entrance gate in center!)
+    addFenceRun(-parcelX, -parcelZ, parcelX, -parcelZ, { from: 0.36, to: 0.64 });
+    // South garden fence
+    addFenceRun(-parcelX, parcelZ, parcelX, parcelZ);
+    // West & East perimeter fences
+    addFenceRun(-parcelX, -parcelZ, -parcelX, parcelZ);
+    addFenceRun(parcelX, -parcelZ, parcelX, parcelZ);
+  }
+
+  // 4. Climate-Adapted Architectural Trees & Perimeter Hedges (Always ground-anchored!)
+  const foliagePrimaryHex =
+    config.climateZone === 'coastal'
+      ? '#4b6344'
+      : config.climateZone === 'mountain'
+        ? '#35503b'
+        : '#557346';
+  const foliageAccentHex =
+    config.climateZone === 'coastal'
+      ? '#6b7e59'
+      : config.climateZone === 'mountain'
+        ? '#45644b'
+        : '#6c8a56';
+
+  const matFoliage1 = trackMat(
+    new THREE.MeshStandardMaterial({ color: foliagePrimaryHex, roughness: 0.92 }),
+  );
+  const matFoliage2 = trackMat(
+    new THREE.MeshStandardMaterial({ color: foliageAccentHex, roughness: 0.92 }),
+  );
+
+  const treeSpots: [number, number, number][] = [
+    [-parcelX + 1.5, -parcelZ + 1.6, 1.05],
+    [parcelX - 1.6, -parcelZ + 1.8, 0.95],
+    [-parcelX + 1.7, parcelZ - 1.7, 1.15],
+    [parcelX - 1.8, parcelZ - 1.6, 1.0],
+    [-parcelX - 2.0, 0.4, 1.2],
+    [parcelX + 2.1, -0.8, 1.1],
+    [-parcelX + 2.6, parcelZ + 2.1, 0.9],
+    [parcelX - 2.4, parcelZ + 2.3, 1.05],
+  ];
+
+  for (let i = 0; i < treeSpots.length; i++) {
+    const [tx, tz, sc] = treeSpots[i];
+    if (Math.abs(tx) > halfT - 1.4 || Math.abs(tz) > halfT - 1.4) continue;
+    // Stay strictly clear of house footprint + excavation buffer
+    if (Math.abs(tx) < W / 2 + 2.6 && Math.abs(tz) < L / 2 + 2.6) continue;
+
+    const ty = elev(tx, tz);
+    const tree = new THREE.Group();
+    tree.position.set(tx, ty, tz);
+
+    if (config.climateZone === 'coastal') {
+      // Sculptural Mediterranean Cypress
+      const trunk = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.09 * sc, 0.14 * sc, 1.3 * sc, 7)),
+        matTrunk,
+      );
+      trunk.position.y = 0.65 * sc;
+      trunk.castShadow = true;
+      tree.add(trunk);
+
+      const crown = new THREE.Mesh(
+        trackGeom(new THREE.ConeGeometry(0.72 * sc, 4.4 * sc, 10)),
+        i % 2 === 0 ? matFoliage1 : matFoliage2,
+      );
+      crown.position.y = 3.1 * sc;
+      crown.castShadow = true;
+      crown.receiveShadow = true;
+      tree.add(crown);
+    } else if (config.climateZone === 'mountain') {
+      // Multi-tiered Alpine Spruce
+      const trunk = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.11 * sc, 0.18 * sc, 1.4 * sc, 7)),
+        matTrunk,
+      );
+      trunk.position.y = 0.7 * sc;
+      trunk.castShadow = true;
+      tree.add(trunk);
+
+      const tiers: [number, number, number][] = [
+        [1.55, 2.0, 1.9],
+        [1.22, 1.85, 3.05],
+        [0.85, 1.6, 4.1],
+      ];
+      tiers.forEach(([r, h, yPos]) => {
+        const cone = new THREE.Mesh(
+          trackGeom(new THREE.ConeGeometry(r * sc, h * sc, 9)),
+          i % 2 === 0 ? matFoliage1 : matFoliage2,
+        );
+        cone.position.y = yPos * sc;
+        cone.castShadow = true;
+        cone.receiveShadow = true;
+        tree.add(cone);
+      });
+    } else {
+      // Architectural Deciduous Oak / Beech (clustered geometric canopies)
+      const trunk = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.11 * sc, 0.18 * sc, 2.1 * sc, 8)),
+        matTrunk,
+      );
+      trunk.position.y = 1.05 * sc;
+      trunk.castShadow = true;
+      tree.add(trunk);
+
+      const blobs: [number, number, number, number][] = [
+        [0, 3.1, 0, 1.25],
+        [0.62, 2.65, 0.35, 0.85],
+        [-0.58, 2.75, -0.25, 0.88],
+        [0.15, 3.7, -0.2, 0.78],
+      ];
+      blobs.forEach(([bx, by, bz, br], idx) => {
+        const canopy = new THREE.Mesh(
+          trackGeom(new THREE.IcosahedronGeometry(br * sc, 1)),
+          (i + idx) % 2 === 0 ? matFoliage1 : matFoliage2,
+        );
+        canopy.position.set(bx * sc, by * sc, bz * sc);
+        canopy.castShadow = true;
+        canopy.receiveShadow = true;
+        tree.add(canopy);
+      });
+    }
+
+    env.add(tree);
+  }
+
+  // Subtle manicured hedge shrubs framing the southern garden
+  if (visiblePhase >= 7) {
+    const hedgeSpots: [number, number][] = [
+      [-W * 0.44, L / 2 + 2.2],
+      [W * 0.44, L / 2 + 2.2],
+      [-W / 2 - 1.6, -L * 0.25],
+      [-W / 2 - 1.6, L * 0.25],
+    ];
+    for (const [hx, hz] of hedgeSpots) {
+      const hy = elev(hx, hz);
+      const bush = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(1.4, 0.72, 0.65)),
+        matFoliage2,
+      );
+      bush.position.set(hx, hy + 0.34, hz);
+      bush.castShadow = true;
+      bush.receiveShadow = true;
+      env.add(bush);
+    }
+  }
+
+  return env;
 }
 
 function buildWindowAssembly(

@@ -6,19 +6,25 @@ import {
   Camera,
   CloudSnow,
   Compass,
+  Pause,
+  Play,
+  RotateCcw,
   Sun,
   Wind,
 } from 'lucide-react';
+import { PHASES } from '../data/materials';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
 import type {
   BomReport,
   BuildingConfig,
   InspectionSettings,
   PhysicsReport,
+  PickablePartId,
   SimulationType,
   StructuralReport,
   ViewMode,
 } from '../types/building';
+import { PART_META, PartQuickInspector } from './PartQuickInspector';
 
 export type InspectorTabId = 'statics' | 'physics' | 'bom';
 
@@ -29,8 +35,16 @@ interface Viewport3DProps {
   bom: BomReport;
   visiblePhase: number;
   inspection: InspectionSettings;
+  timelapsePlaying: boolean;
+  timelapseSpeed: number;
   onUpdateInspection: (patch: Partial<InspectionSettings>) => void;
+  onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenInspectorTab: (tab: InspectorTabId) => void;
+  onJumpToPhase: (phase: number) => void;
+  onToggleTimelapse: () => void;
+  onRestartTimelapse: () => void;
+  onChangeTimelapseSpeed: (speed: number) => void;
+  onScrubTimelapsePhase: (phase: number) => void;
 }
 
 export const Viewport3D: React.FC<Viewport3DProps> = ({
@@ -40,8 +54,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   bom,
   visiblePhase,
   inspection,
+  timelapsePlaying,
+  timelapseSpeed,
   onUpdateInspection,
+  onUpdateConfig,
   onOpenInspectorTab,
+  onJumpToPhase,
+  onToggleTimelapse,
+  onRestartTimelapse,
+  onChangeTimelapseSpeed,
+  onScrubTimelapsePhase,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -53,18 +75,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const handlesRef = useRef<BuiltSceneHandles | null>(null);
   const clipPlaneYRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, -1, 0), 12));
   const clipPlaneXRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 12));
+  const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
+  const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  const isPointerDownRef = useRef(false);
 
-  const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun'>('none');
+  const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse'>('none');
+  const [selectedPart, setSelectedPart] = useState<PickablePartId | null>(null);
+  const [hoveredPart, setHoveredPart] = useState<PickablePartId | null>(null);
 
   const animStateRef = useRef({
     inspection,
     structural,
     config,
+    timelapsePlaying,
   });
-  animStateRef.current = { inspection, structural, config };
+  animStateRef.current = { inspection, structural, config, timelapsePlaying };
 
   const isDarkStage =
     inspection.viewMode === 'xray_rebar' || inspection.viewMode === 'thermal';
+
+  // Close selected 3D quick inspector on Esc
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedPart(null);
+        setOpenPopover('none');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Open timelapse tray automatically when timelapse begins
+  useEffect(() => {
+    if (timelapsePlaying) {
+      setOpenPopover('timelapse');
+      setSelectedPart(null);
+    }
+  }, [timelapsePlaying]);
+
+  // Sync smooth auto-orbit during timelapse playback
+  useEffect(() => {
+    const ctrl = controlsRef.current;
+    if (!ctrl) return;
+    ctrl.autoRotate = timelapsePlaying;
+    ctrl.autoRotateSpeed = 1.15;
+  }, [timelapsePlaying]);
 
   // Initialize Three.js WebGLRenderer, Camera, Controls, Architectural Daylight Studio
   useEffect(() => {
@@ -119,11 +175,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 85;
-    sunLight.shadow.camera.left = -24;
-    sunLight.shadow.camera.right = 24;
-    sunLight.shadow.camera.top = 24;
-    sunLight.shadow.camera.bottom = -24;
+    sunLight.shadow.camera.far = 92;
+    sunLight.shadow.camera.left = -28;
+    sunLight.shadow.camera.right = 28;
+    sunLight.shadow.camera.top = 28;
+    sunLight.shadow.camera.bottom = -28;
     sunLight.shadow.bias = -0.0004;
     scene.add(sunLight);
     sunLightRef.current = sunLight;
@@ -318,7 +374,70 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.simulation,
     inspection.simulationIntensity,
     inspection.showTerrain,
+    inspection.showEnvironment,
   ]);
+
+  // Raycast helper (respects active section clipping planes so hidden clipped meshes are skipped!)
+  const pickPartAtPointer = (clientX: number, clientY: number): PickablePartId | null => {
+    const container = mountRef.current;
+    const camera = cameraRef.current;
+    const handles = handlesRef.current;
+    if (!container || !camera || !handles || handles.pickableMeshes.length === 0) return null;
+
+    const rect = container.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+
+    raycasterRef.current.setFromCamera(ndc, camera);
+    const hits = raycasterRef.current.intersectObjects(handles.pickableMeshes, false);
+    const isSection = inspection.viewMode === 'section';
+
+    for (const hit of hits) {
+      if (isSection) {
+        if (inspection.enableSectionY && clipPlaneYRef.current.distanceToPoint(hit.point) < -0.01) {
+          continue;
+        }
+        if (inspection.enableSectionX && clipPlaneXRef.current.distanceToPoint(hit.point) < -0.01) {
+          continue;
+        }
+      }
+      const part = hit.object.userData.pickPart as PickablePartId | undefined;
+      if (part) return part;
+    }
+    return null;
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    isPointerDownRef.current = true;
+    pointerDownRef.current = { x: e.clientX, y: e.clientY };
+    if (openPopover === 'camera' || openPopover === 'sun') {
+      setOpenPopover('none');
+    }
+    // Pause auto-rotate if user manually grabs the camera during timelapse
+    if (controlsRef.current?.autoRotate) {
+      controlsRef.current.autoRotate = false;
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isPointerDownRef.current) return;
+    const part = pickPartAtPointer(e.clientX, e.clientY);
+    if (part !== hoveredPart) setHoveredPart(part);
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    isPointerDownRef.current = false;
+    const down = pointerDownRef.current;
+    pointerDownRef.current = null;
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    if (moved < 5) {
+      const part = pickPartAtPointer(e.clientX, e.clientY);
+      setSelectedPart(part);
+    }
+  };
 
   const setCameraPreset = (preset: 'iso' | 'south' | 'top' | 'section' | 'foundation') => {
     const cam = cameraRef.current;
@@ -371,14 +490,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
-      {/* 3D WebGL Canvas */}
+      {/* 3D WebGL Canvas with Direct Click Raycasting */}
       <div
         ref={mountRef}
-        onPointerDown={() => openPopover !== 'none' && setOpenPopover('none')}
-        className="w-full h-full cursor-grab active:cursor-grabbing"
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onPointerLeave={() => setHoveredPart(null)}
+        className={`w-full h-full ${
+          hoveredPart ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+        }`}
       />
 
-      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION (Visible xl+ where 3D stage has >= 900px clear width) */}
+      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION + SUBTLE HOVER CUE */}
       <div className="absolute top-4 left-4 z-10 pointer-events-none hidden xl:flex items-center gap-3 text-[11px] font-mono tracking-tight">
         <span
           className={`flex items-center gap-1.5 ${isDarkStage ? 'text-white/70' : 'text-[#53524D]'}`}
@@ -396,9 +520,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <span className={mutedText}>Nagib {config.terrainSlopeDeg}°</span>
         <span className={`w-px h-3 ${hairlineSep}`} />
         <span className="text-[#B8502A] font-medium">F{visiblePhase}/F8</span>
+        {hoveredPart && !selectedPart && (
+          <>
+            <span className={`w-px h-3 ${hairlineSep}`} />
+            <span
+              className={`font-sans text-[11px] font-medium ${
+                isDarkStage ? 'text-white/90' : 'text-[#141413]'
+              }`}
+            >
+              Klikni: {PART_META[hoveredPart].title}
+            </span>
+          </>
+        )}
       </div>
 
-      {/* TOP-RIGHT LEVEL-1 PRIMARY TELEMETRY STRIP (Porsche Configurator clarity — click any KPI to open Inspector) */}
+      {/* CONTEXTUAL 3D CLICKED ELEMENT QUICK-INSPECTOR */}
+      {selectedPart && (
+        <PartQuickInspector
+          part={selectedPart}
+          config={config}
+          structural={structural}
+          physics={physics}
+          isDarkStage={isDarkStage}
+          onUpdateConfig={onUpdateConfig}
+          onOpenFullPhase={onJumpToPhase}
+          onClose={() => setSelectedPart(null)}
+        />
+      )}
+
+      {/* TOP-RIGHT LEVEL-1 PRIMARY TELEMETRY STRIP */}
       <div
         className={`absolute top-3.5 right-3.5 z-10 hidden md:flex items-center rounded-md px-1 py-1 ${dockClass}`}
       >
@@ -456,7 +606,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
           <div className="mt-0.5 text-xs font-semibold font-mono flex items-center gap-1.5">
             <span>{physics.energyClass}</span>
-            <span className={`text-[10px] font-sans font-medium ${physics.nzebPass ? (isDarkStage ? 'text-emerald-400' : 'text-[#1B6B40]') : 'text-[#B42318]'}`}>
+            <span
+              className={`text-[10px] font-sans font-medium ${
+                physics.nzebPass
+                  ? isDarkStage
+                    ? 'text-emerald-400'
+                    : 'text-[#1B6B40]'
+                  : 'text-[#B42318]'
+              }`}
+            >
               {physics.nzebPass ? 'nZEB' : 'NE'}
             </span>
           </div>
@@ -498,9 +656,91 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </button>
       </div>
 
-      {/* BOTTOM-CENTER SPATIAL FLOATING STACK (Contextual Sub-Tray + Unified Main Dock — Zero Overlaps!) */}
+      {/* BOTTOM-CENTER SPATIAL FLOATING STACK (Contextual Sub-Tray + Unified Main Dock) */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 max-w-[94%]">
-        {/* CONTEXTUAL SUB-TRAY (Only visible for active inspection mode OR open camera/sun popover) */}
+        {/* TIME-LAPSE CONSTRUCTION PLAYER TRAY */}
+        {openPopover === 'timelapse' && (
+          <div className={`rounded-md px-4 py-3 w-[min(92vw,520px)] space-y-2.5 text-xs ${dockClass}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  onClick={onToggleTimelapse}
+                  className={`p-1.5 rounded-full cursor-pointer transition shrink-0 ${
+                    isDarkStage ? 'bg-white text-[#141413]' : 'bg-[#141413] text-white'
+                  }`}
+                  title={timelapsePlaying ? 'Pauziraj' : 'Pokreni time-lapse'}
+                >
+                  {timelapsePlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                </button>
+                <button
+                  onClick={onRestartTimelapse}
+                  className={`p-1.5 rounded-full cursor-pointer transition shrink-0 ${
+                    isDarkStage ? 'hover:bg-white/15 text-white/80' : 'hover:bg-[#141413]/8 text-[#53524D]'
+                  }`}
+                  title="Ponovi od iskopa (F0)"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <div className="truncate">
+                  <span className="font-mono text-[10.5px] text-[#B8502A] font-semibold mr-1.5">
+                    F0{visiblePhase}/08
+                  </span>
+                  <span className="font-medium">{PHASES[visiblePhase]?.title}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0 font-mono text-[10.5px]">
+                {[0.7, 1, 2].map((sp) => (
+                  <button
+                    key={sp}
+                    onClick={() => onChangeTimelapseSpeed(sp)}
+                    className={`px-1.5 py-0.5 rounded-[3px] cursor-pointer transition ${
+                      timelapseSpeed === sp
+                        ? isDarkStage
+                          ? 'bg-white text-[#141413] font-semibold'
+                          : 'bg-[#141413] text-white font-semibold'
+                        : mutedText
+                    }`}
+                  >
+                    {sp}×
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 9-Segment Clickable Phase Progress Track */}
+            <div className="grid grid-cols-9 gap-1">
+              {PHASES.map((p) => {
+                const done = p.id <= visiblePhase;
+                const active = p.id === visiblePhase;
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => onScrubTimelapsePhase(p.id)}
+                    title={`Faza ${p.id}: ${p.shortTitle}`}
+                    className="group py-1 cursor-pointer"
+                  >
+                    <div
+                      className={`h-1.5 rounded-full transition-all ${
+                        active
+                          ? 'bg-[#B8502A]'
+                          : done
+                            ? isDarkStage
+                              ? 'bg-white/80'
+                              : 'bg-[#141413]'
+                            : isDarkStage
+                              ? 'bg-white/20 group-hover:bg-white/40'
+                              : 'bg-[#141413]/15 group-hover:bg-[#141413]/35'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* CAMERA PRESETS POPOVER */}
         {openPopover === 'camera' && (
           <div className={`rounded-md px-2 py-1.5 flex items-center gap-1 text-xs ${dockClass}`}>
             {(
@@ -516,7 +756,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 key={key}
                 onClick={() => setCameraPreset(key)}
                 className={`px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
-                  isDarkStage ? 'hover:bg-white/15 text-white/90' : 'hover:bg-[#141413]/8 text-[#141413]'
+                  isDarkStage
+                    ? 'hover:bg-white/15 text-white/90'
+                    : 'hover:bg-[#141413]/8 text-[#141413]'
                 }`}
               >
                 {lbl}
@@ -525,8 +767,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
+        {/* SUN, TERRAIN & ENVIRONMENT POPOVER */}
         {openPopover === 'sun' && (
-          <div className={`rounded-md px-4 py-3 w-[320px] sm:w-[380px] space-y-2.5 text-xs ${dockClass}`}>
+          <div className={`rounded-md px-4 py-3 w-[320px] sm:w-[390px] space-y-2.5 text-xs ${dockClass}`}>
             <div className="grid grid-cols-2 gap-4">
               <label className="space-y-1.5">
                 <div className="flex justify-between text-[11px]">
@@ -559,22 +802,40 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 />
               </label>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-current/10 text-[11px]">
-              <span className={mutedText}>Prikaži 3D teren i geološki presjek</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={inspection.showTerrain}
-                data-checked={inspection.showTerrain}
-                onClick={() => onUpdateInspection({ showTerrain: !inspection.showTerrain })}
-                className={`arch-toggle cursor-pointer ${isDarkStage ? 'arch-toggle-dark' : ''}`}
-              >
-                <span className="arch-toggle-thumb" />
-              </button>
+            <div className="pt-2 border-t border-current/10 space-y-2 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className={mutedText}>Prikaži 3D teren i geološki presjek</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={inspection.showTerrain}
+                  data-checked={inspection.showTerrain}
+                  onClick={() => onUpdateInspection({ showTerrain: !inspection.showTerrain })}
+                  className={`arch-toggle cursor-pointer ${isDarkStage ? 'arch-toggle-dark' : ''}`}
+                >
+                  <span className="arch-toggle-thumb" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className={mutedText}>Okoliš (prilazna cesta, ograda, drveće)</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={inspection.showEnvironment}
+                  data-checked={inspection.showEnvironment}
+                  onClick={() =>
+                    onUpdateInspection({ showEnvironment: !inspection.showEnvironment })
+                  }
+                  className={`arch-toggle cursor-pointer ${isDarkStage ? 'arch-toggle-dark' : ''}`}
+                >
+                  <span className="arch-toggle-thumb" />
+                </button>
+              </div>
             </div>
           </div>
         )}
 
+        {/* CONTEXTUAL VIEW MODE TRAYS */}
         {openPopover === 'none' && inspection.viewMode === 'section' && (
           <div className={`rounded-md px-4 py-2.5 w-[min(92vw,470px)] grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs ${dockClass}`}>
             <label className="space-y-1.5">
@@ -735,7 +996,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         )}
 
         {/* MAIN FLOATING SPATIAL DOCK */}
-        <div className={`rounded-full p-1 flex items-center gap-0.5 max-w-full overflow-x-auto no-scrollbar ${dockClass}`}>
+        <div
+          className={`rounded-full p-1 flex items-center gap-0.5 max-w-full overflow-x-auto no-scrollbar ${dockClass}`}
+        >
           {viewModes.map((vm) => {
             const active = inspection.viewMode === vm.id;
             return (
@@ -770,6 +1033,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           <div className={`w-px h-4 mx-0.5 sm:mx-1 shrink-0 ${hairlineSep}`} />
 
           <button
+            onClick={() => {
+              if (openPopover === 'timelapse' && !timelapsePlaying) {
+                setOpenPopover('none');
+              } else {
+                setOpenPopover('timelapse');
+                onToggleTimelapse();
+              }
+            }}
+            title="Time-lapse animacija gradnje F0 → F8 (tipka T)"
+            className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
+              timelapsePlaying || openPopover === 'timelapse'
+                ? 'bg-[#B8502A] text-white'
+                : isDarkStage
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+          >
+            {timelapsePlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
             onClick={() => setOpenPopover((p) => (p === 'camera' ? 'none' : 'camera'))}
             title="Kutovi kamere"
             className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
@@ -787,7 +1071,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
           <button
             onClick={() => setOpenPopover((p) => (p === 'sun' ? 'none' : 'sun'))}
-            title="Osvjetljenje, sunce i teren"
+            title="Osvjetljenje, sunce i okoliš"
             className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
               openPopover === 'sun'
                 ? isDarkStage
