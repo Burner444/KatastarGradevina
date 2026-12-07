@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+:root {
+  /* Atelier Monograph — Warm Architectural Surfaces */
+  --surface-studio: #eae8e3;
+  --surface-canvas: #f6f5f1;
+  --surface-sheet: rgba(252, 251, 248, 0.94);
+  --surface-elevated: #ffffff;
+  --surface-subtle: #eeece6;
+  --surface-hover: #e7e4dc;
+
+  /* Architectural Ink Scale */
+  --ink-primary: #141413;
+  --ink-secondary: #53524d;
+  --ink-tertiary: #87857e;
+
+  /* Technical Hairlines */
+  --hairline: rgba(20, 20, 19, 0.1);
+  --hairline-strong: rgba(20, 20, 19, 0.22);
+
+  /* Brand & Semantic Accents (Restrained, High-Contrast) */
+  --accent-obsidian: #141413;
+  --accent-copper: #b8502a;
+  --status-pass: #1b6b40;
+  --status-warn: #9a5807;
+  --status-error: #b42318;
+
+  /* Motion */
+  --ease-architectural: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    color: var(--ink-primary);
+    background-color: var(--surface-canvas);
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision Architectural Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(20, 20, 19, 0.18);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 20, 19, 0.35);
+}
+
+/* Hide horizontal scrollbar on clean tracks */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Precision Industrial Range Slider */
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 2px;
+  background: rgba(20, 20, 19, 0.16);
+  border-radius: 1px;
+  outline: none;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #141413;
+  border: 2px solid #fcfbf8;
+  box-shadow: 0 1px 4px rgba(20, 20, 19, 0.28);
+  transition: transform 160ms var(--ease-architectural), background-color 160ms ease;
+}
+input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+  background: #b8502a;
+}
+input[type='range']:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+/* Dark studio variant slider (used inside dark X-Ray / Thermal floating bars) */
+input[type='range'].slider-dark {
+  background: rgba(255, 255, 255, 0.24);
+}
+input[type='range'].slider-dark::-webkit-slider-thumb {
+  background: #ffffff;
+  border: 2px solid #141413;
+}
+
+/* Subtle elevation for spatial floating docks */
+.spatial-dock {
+  background: rgba(252, 251, 248, 0.88);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  box-shadow: 0 14px 36px -14px rgba(20, 20, 19, 0.18), 0 1px 2px rgba(20, 20, 19, 0.05);
+}
+
+.spatial-dock-dark {
+  background: rgba(18, 20, 24, 0.86);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.45);
+}
+
+/* Custom minimal checkbox */
+.arch-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 34px;
+  height: 19px;
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.16);
+  transition: background-color 200ms var(--ease-architectural);
+  flex-shrink: 0;
+}
+.arch-toggle[data-checked='true'] {
+  background: #141413;
+}
+.arch-toggle-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #ffffff;
+  transform: translateX(2px);
+  transition: transform 200ms var(--ease-architectural);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+.arch-toggle[data-checked='true'] .arch-toggle-thumb {
+  transform: translateX(17px);
+}
+.arch-toggle-dark {
+  background: rgba(255, 255, 255, 0.22);
+}
+.arch-toggle-dark[data-checked='true'] {
+  background: #ffffff;
+}
+.arch-toggle-dark[data-checked='true'] .arch-toggle-thumb {
+  background: #141413;
+}
+
+/* Focus visibility for keyboard accessibility */
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid #b8502a;
+  outline-offset: 2px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #141413 !important;
+  }
+}

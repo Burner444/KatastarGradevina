@@ -1,0 +1,1715 @@
+import * as THREE from 'three';
+import {
+  GLAZINGS,
+  HVAC_SYSTEMS,
+  MASONRY_CATALOG,
+  REBAR_MESHES,
+  ROOF_COVERINGS,
+  SOIL_CLASSES,
+  WINDOW_COLORS,
+  WINDOW_PROFILES,
+} from '../data/materials';
+import type {
+  BuildingConfig,
+  FacadeSide,
+  FloorplanOpening,
+  InspectionSettings,
+  PhysicsReport,
+  StructuralReport,
+} from '../types/building';
+import {
+  getClayBrickTexture,
+  getConcreteBlockTexture,
+  getConcreteTexture,
+  getFacadeRenderTexture,
+  getInsulationTexture,
+  getRoofCoveringTexture,
+  getSolarPanelTexture,
+  getTerrainGrassTexture,
+  getTimberTexture,
+  getYtongTexture,
+} from './textures';
+import { uValueToThermalColor } from './thermalColors';
+
+export interface BuiltSceneHandles {
+  root: THREE.Group;
+  buildingRig: THREE.Group;
+  floorGroups: THREE.Group[]; // index 0..floors-1 for seismic drift animation!
+  roofGroup: THREE.Group;
+  simulationGroup: THREE.Group;
+  windParticles: THREE.Mesh[];
+  stressPulses: THREE.Mesh[];
+  totalHeightM: number;
+  dispose: () => void;
+}
+
+/** Computes terrain surface elevation Y(x, z) for a given slope angle & direction */
+export function terrainElevationAt(
+  x: number,
+  z: number,
+  slopeDeg: number,
+  dir: 'north_south' | 'east_west',
+): number {
+  const rad = (slopeDeg * Math.PI) / 180;
+  // North is -Z, South is +Z. Uphill at -Z (North) or -X (West)
+  const axisCoord = dir === 'north_south' ? -z : -x;
+  return Math.tan(rad) * axisCoord;
+}
+
+/**
+ * Helper to create a 3D wall mesh (extruded Shape with real rectangular cutouts for openings)
+ * spanning horizontal width `span` (centered at X=0), height `height` (Y from 0..height),
+ * thickness `thick` (Z from -thick/2..+thick/2).
+ */
+function createWallWithOpeningsGeometry(
+  span: number,
+  height: number,
+  thick: number,
+  openings: { centerOffset: number; width: number; height: number; sill: number }[],
+): THREE.ExtrudeGeometry {
+  const half = span / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-half, 0);
+  shape.lineTo(half, 0);
+  shape.lineTo(half, height);
+  shape.lineTo(-half, height);
+  shape.closePath();
+
+  for (const op of openings) {
+    const w = Math.min(op.width, span - 0.6);
+    const xMin = Math.max(-half + 0.25, Math.min(half - 0.25 - w, op.centerOffset - w / 2));
+    const xMax = xMin + w;
+    const yMin = Math.max(0.02, op.sill);
+    const yMax = Math.min(height - 0.18, yMin + op.height);
+    if (yMax - yMin < 0.25 || xMax - xMin < 0.25) continue;
+
+    const hole = new THREE.Path();
+    hole.moveTo(xMin, yMin);
+    hole.lineTo(xMax, yMin);
+    hole.lineTo(xMax, yMax);
+    hole.lineTo(xMin, yMax);
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: thick,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  // Center thickness along Z and normalize UVs to meters!
+  geom.translate(0, 0, -thick / 2);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+export function buildBuildingScene(
+  config: BuildingConfig,
+  structural: StructuralReport,
+  physics: PhysicsReport,
+  visiblePhase: number, // 0..8
+  inspection: InspectionSettings,
+  clippingPlanes: THREE.Plane[],
+): BuiltSceneHandles {
+  const root = new THREE.Group();
+  const buildingRig = new THREE.Group();
+  root.add(buildingRig);
+
+  const floorGroups: THREE.Group[] = [];
+  const roofGroup = new THREE.Group();
+  const simulationGroup = new THREE.Group();
+  const windParticles: THREE.Mesh[] = [];
+  const stressPulses: THREE.Mesh[] = [];
+
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const isXray = inspection.viewMode === 'xray_rebar';
+  const isThermal = inspection.viewMode === 'thermal';
+  const activeClips =
+    inspection.viewMode === 'section' ? clippingPlanes : [];
+
+  const soil = SOIL_CLASSES[config.soilClass];
+  const masonry = MASONRY_CATALOG[config.masonry];
+  const roofCover = ROOF_COVERINGS[config.roofCovering];
+  const winProfile = WINDOW_PROFILES[config.windowProfile];
+  const glazing = GLAZINGS[config.glazing];
+  const winColor = WINDOW_COLORS[config.windowColor];
+  const hvac = HVAC_SYSTEMS[config.hvacSystem];
+  const rebarMeshSpec = REBAR_MESHES[config.foundationRebarMesh];
+
+  const W = config.widthM;
+  const L = config.lengthM;
+  const wallT = masonry.thicknessMm / 1000;
+  const slabT = config.slabThicknessMm / 1000;
+  const floorH = config.floorHeightM;
+  const storyStep = floorH + slabT;
+  const basementH = config.hasBasement ? 2.65 : 0;
+  const raftT = config.foundationType === 'strip' ? 0.25 : config.raftThicknessMm / 1000;
+  const xpsT = config.foundationXpsThicknessMm / 1000;
+  const facadeInsT =
+    visiblePhase >= 7 && config.facadeInsulation !== 'none'
+      ? config.facadeInsulationThicknessMm / 1000
+      : 0;
+
+  // Material factory respecting X-Ray, Thermal & Section Clipping!
+  const makeMat = (opts: {
+    color?: string | number;
+    map?: THREE.Texture;
+    roughness?: number;
+    metalness?: number;
+    transparent?: boolean;
+    opacity?: number;
+    thermalU?: number;
+    xrayGhost?: boolean;
+    side?: THREE.Side;
+    emissive?: number | string;
+    emissiveIntensity?: number;
+  }): THREE.MeshStandardMaterial => {
+    const matOpts: THREE.MeshStandardMaterialParameters = {
+      roughness: opts.roughness ?? 0.85,
+      metalness: opts.metalness ?? 0.04,
+      side: opts.side ?? THREE.DoubleSide,
+      clippingPlanes: activeClips,
+      clipShadows: true,
+    };
+
+    if (isThermal && opts.thermalU !== undefined) {
+      matOpts.color = uValueToThermalColor(opts.thermalU);
+      matOpts.emissive = uValueToThermalColor(opts.thermalU);
+      matOpts.emissiveIntensity = 0.22;
+      matOpts.roughness = 0.65;
+    } else if (isXray && opts.xrayGhost) {
+      matOpts.color = new THREE.Color('#64748b');
+      matOpts.transparent = true;
+      matOpts.opacity = 0.16;
+      matOpts.depthWrite = false;
+      matOpts.roughness = 0.3;
+    } else {
+      matOpts.color = new THREE.Color(opts.color ?? '#cccccc');
+      if (opts.map) matOpts.map = opts.map;
+      if (opts.transparent) {
+        matOpts.transparent = true;
+        matOpts.opacity = opts.opacity ?? 0.5;
+      }
+      if (opts.emissive !== undefined) {
+        matOpts.emissive = new THREE.Color(opts.emissive);
+        matOpts.emissiveIntensity = opts.emissiveIntensity ?? 0.3;
+      }
+    }
+
+    return trackMat(new THREE.MeshStandardMaterial(matOpts));
+  };
+
+  // Shared materials
+  const matConcrete = makeMat({
+    map: getConcreteTexture('#9ca2a9', 2, 2),
+    color: '#c2c7cd',
+    roughness: 0.9,
+    thermalU: isThermal ? Math.min(1.4, physics.uWall * 2.4) : undefined,
+    xrayGhost: true,
+  });
+
+  const matBlinding = makeMat({
+    color: '#7e8388',
+    roughness: 0.95,
+    thermalU: physics.uFloor,
+    xrayGhost: true,
+  });
+
+  const matGravel = makeMat({
+    color: '#7c786e',
+    roughness: 1.0,
+    thermalU: 0.2,
+    xrayGhost: true,
+  });
+
+  const matRebar = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: isXray ? '#e07838' : '#4a4e54',
+      emissive: isXray ? '#b8502a' : '#000000',
+      emissiveIntensity: isXray ? 0.55 : 0,
+      metalness: 0.82,
+      roughness: 0.28,
+      clippingPlanes: activeClips,
+    }),
+  );
+
+  const matWaterproof = makeMat({
+    color: config.waterproofing === 'sika_fpo' ? '#d4b44a' : '#1b1d20',
+    roughness: 0.35,
+    metalness: 0.1,
+    thermalU: physics.uFloor,
+    xrayGhost: true,
+  });
+
+  const matXps = makeMat({
+    map: getInsulationTexture('xps', 3, 2),
+    color: '#ffffff',
+    roughness: 0.72,
+    thermalU: physics.uFloor,
+    xrayGhost: true,
+  });
+
+  const masonryTex =
+    masonry.category === 'clay_brick'
+      ? getClayBrickTexture(masonry.colorHex, 1.3, 1.3)
+      : masonry.category === 'aac_ytong'
+        ? getYtongTexture(1.1, 1.1)
+        : masonry.category === 'concrete_block'
+          ? getConcreteBlockTexture(1.3, 1.3)
+          : getConcreteTexture(masonry.colorHex, 1.2, 1.2);
+
+  const matMasonry = makeMat({
+    map: masonryTex,
+    color: '#ffffff',
+    roughness: 0.92,
+    thermalU: physics.uWall,
+    xrayGhost: true,
+  });
+
+  const matPartition = makeMat({
+    color: config.partitionWall === 'knauf_w112' ? '#e2e6eb' : '#d8c5b6',
+    roughness: 0.85,
+    thermalU: 0.22,
+    xrayGhost: true,
+  });
+
+  const matTimber = makeMat({
+    map: getTimberTexture(1, 3),
+    color: '#e6c59c',
+    roughness: 0.82,
+    thermalU: physics.uRoof,
+    xrayGhost: true,
+  });
+
+  const matRoofIns = makeMat({
+    map: getInsulationTexture(
+      config.roofInsulation === 'bachl_pir' ? 'xps' : 'rockwool',
+      3,
+      3,
+    ),
+    color: config.roofInsulation === 'knauf_glass_wool' ? '#c8a86b' : '#ffffff',
+    roughness: 0.92,
+    thermalU: physics.uRoof,
+    xrayGhost: true,
+  });
+
+  const matRoofCover = makeMat({
+    map: getRoofCoveringTexture(roofCover.pattern, roofCover.colorHex, 5, 4),
+    color: '#ffffff',
+    roughness: roofCover.pattern === 'standing_seam' ? 0.38 : 0.78,
+    metalness: roofCover.pattern === 'standing_seam' ? 0.55 : 0.05,
+    thermalU: physics.uRoof,
+    xrayGhost: true,
+  });
+
+  const facadeInsTex =
+    config.facadeInsulation === 'rockwool_frontrock' || config.facadeInsulation === 'ventilated_hpl'
+      ? getInsulationTexture('rockwool', 1.4, 1.4)
+      : config.facadeInsulation === 'eps_graphite_031' || config.facadeInsulation === 'baumit_open_reflect'
+        ? getInsulationTexture('eps_graphite', 1.4, 1.4)
+        : getInsulationTexture('eps_white', 1.4, 1.4);
+
+  const matFacadeIns = makeMat({
+    map: facadeInsTex,
+    color: '#ffffff',
+    roughness: 0.9,
+    thermalU: physics.uWall,
+    xrayGhost: true,
+  });
+
+  const matFacadeFinish = makeMat({
+    map: getFacadeRenderTexture(
+      config.facadeColorHex,
+      config.facadeInsulation === 'ventilated_hpl',
+      1.6,
+      1.6,
+    ),
+    color: '#ffffff',
+    roughness: config.facadeInsulation === 'ventilated_hpl' ? 0.45 : 0.86,
+    thermalU: physics.uWall,
+    xrayGhost: true,
+  });
+
+  const matPlinth = makeMat({
+    color: config.facadePlinthColorHex,
+    roughness: 0.88,
+    thermalU: Math.min(1.2, physics.uWall * 1.45),
+    xrayGhost: true,
+  });
+
+  const matWindowFrame = makeMat({
+    color: winColor.hex,
+    roughness: winProfile.material === 'ALU' ? 0.35 : 0.55,
+    metalness: winProfile.material === 'ALU' ? 0.65 : 0.1,
+    thermalU: Math.min(1.45, physics.uWindow * 1.15),
+    xrayGhost: true,
+  });
+
+  const matGlass = isThermal
+    ? makeMat({
+        thermalU: physics.uWindow,
+        transparent: false,
+      })
+    : trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color(glazing.tintHex),
+          transparent: true,
+          opacity: isXray ? 0.12 : 0.42,
+          roughness: 0.08,
+          metalness: 0.12,
+          reflectivity: 0.9,
+          side: THREE.DoubleSide,
+          clippingPlanes: activeClips,
+        }),
+      );
+
+  // =========================================================================
+  // 0. SLOPED 3D TERRAIN WITH REAL EXCAVATION PIT & SUBSOIL STRATA
+  // =========================================================================
+  if (inspection.showTerrain) {
+    const terrainSize = Math.max(W, L) * 3.1;
+    const segs = 48;
+    const terrainGeo = trackGeom(
+      new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs),
+    );
+    terrainGeo.rotateX(-Math.PI / 2);
+
+    const posAttr = terrainGeo.attributes.position;
+    const pitHalfX = W / 2 + 0.9;
+    const pitHalfZ = L / 2 + 0.9;
+    const pitMargin = 1.6;
+    const excFloorY = -(basementH + raftT + xpsT + 0.35);
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      let y = terrainElevationAt(vx, vz, config.terrainSlopeDeg, config.slopeDirection);
+
+      if (visiblePhase >= 1) {
+        const dx = Math.max(0, Math.abs(vx) - pitHalfX);
+        const dz = Math.max(0, Math.abs(vz) - pitHalfZ);
+        const distOutside = Math.hypot(dx, dz);
+        if (distOutside <= 0.001) {
+          y = Math.min(y, excFloorY);
+        } else if (distOutside < pitMargin) {
+          const t = distOutside / pitMargin;
+          const smooth = t * t * (3 - 2 * t);
+          y = THREE.MathUtils.lerp(Math.min(y, excFloorY), y, smooth);
+        }
+      }
+      posAttr.setY(i, y);
+    }
+    terrainGeo.computeVertexNormals();
+
+    const terrainMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: getTerrainGrassTexture(soil.colorHex),
+        color: isThermal ? '#14172b' : isXray ? '#252a33' : '#c6d1bc',
+        roughness: 0.96,
+        metalness: 0.0,
+        transparent: isXray,
+        opacity: isXray ? 0.28 : 1.0,
+        side: THREE.DoubleSide,
+        clippingPlanes: activeClips,
+      }),
+    );
+
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    root.add(terrainMesh);
+
+    // Earth soil-strata block skirt under terrain edges for architectural cutaway look
+    const skirtDepth = 5.5;
+    const skirtMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: isThermal ? '#0e1120' : soil.subsoilHex,
+        roughness: 1,
+        transparent: isXray,
+        opacity: isXray ? 0.18 : 0.95,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const halfT = terrainSize / 2;
+    const makeSkirtSide = (pts: [number, number][]) => {
+      const s = new THREE.Shape();
+      pts.forEach(([px, pz], idx) => {
+        const py = terrainElevationAt(px, pz, config.terrainSlopeDeg, config.slopeDirection);
+        if (idx === 0) s.moveTo(0, py);
+        else s.lineTo(idx * (terrainSize / (pts.length - 1)), py);
+      });
+      s.lineTo(terrainSize, -skirtDepth);
+      s.lineTo(0, -skirtDepth);
+      s.closePath();
+      return trackGeom(new THREE.ShapeGeometry(s));
+    };
+
+    const skirtN = new THREE.Mesh(
+      makeSkirtSide([
+        [-halfT, -halfT],
+        [halfT, -halfT],
+      ]),
+      skirtMat,
+    );
+    skirtN.position.set(-halfT, 0, -halfT);
+    root.add(skirtN);
+
+    const skirtS = new THREE.Mesh(
+      makeSkirtSide([
+        [-halfT, halfT],
+        [halfT, halfT],
+      ]),
+      skirtMat,
+    );
+    skirtS.position.set(-halfT, 0, halfT);
+    root.add(skirtS);
+
+    // Phase 0 footprint survey outline (always helpful at Phase 0!)
+    if (visiblePhase === 0) {
+      const pts = [
+        new THREE.Vector3(-W / 2, 0.15, -L / 2),
+        new THREE.Vector3(W / 2, 0.15, -L / 2),
+        new THREE.Vector3(W / 2, 0.15, L / 2),
+        new THREE.Vector3(-W / 2, 0.15, L / 2),
+        new THREE.Vector3(-W / 2, 0.15, -L / 2),
+      ].map((v) => {
+        v.y = terrainElevationAt(v.x, v.z, config.terrainSlopeDeg, config.slopeDirection) + 0.18;
+        return v;
+      });
+      const lineGeo = trackGeom(new THREE.BufferGeometry().setFromPoints(pts));
+      const lineMat = trackMat(new THREE.LineBasicMaterial({ color: '#f59e0b' }));
+      root.add(new THREE.Line(lineGeo, lineMat));
+
+      // Corner survey stakes
+      const stakeGeo = trackGeom(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8));
+      const stakeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f59e0b' }));
+      for (let i = 0; i < 4; i++) {
+        const st = new THREE.Mesh(stakeGeo, stakeMat);
+        st.position.copy(pts[i]);
+        st.position.y += 0.25;
+        root.add(st);
+      }
+    }
+  }
+
+  // Rebar bar instances collector (renders thousands of real B500B steel rods at 60 FPS!)
+  const rebarTransforms: { pos: THREE.Vector3; scale: THREE.Vector3; rot?: THREE.Euler }[] = [];
+  const addRebarRod = (x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    rebarTransforms.push({
+      pos: new THREE.Vector3(x, y, z),
+      scale: new THREE.Vector3(sx, sy, sz),
+    });
+  };
+
+  // =========================================================================
+  // 1. EXCAVATION BED, FOUNDATIONS, PILES, RETAINING WALL & B500B REBAR
+  // =========================================================================
+  const baseFoundTopY = -basementH; // top of foundation slab (Y=0 if no basement)
+  const foundBottomY = baseFoundTopY - raftT;
+
+  if (visiblePhase >= 1) {
+    const fGroup = new THREE.Group();
+    buildingRig.add(fGroup);
+
+    // Gravel bed 30cm
+    const gravelMesh = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(W + 1.4, 0.28, L + 1.4)),
+      matGravel,
+    );
+    gravelMesh.position.y = foundBottomY - xpsT - 0.1 - 0.14;
+    gravelMesh.receiveShadow = true;
+    fGroup.add(gravelMesh);
+
+    // Blinding concrete C12/15 10cm
+    const blindMesh = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(W + 0.8, 0.1, L + 0.8)),
+      matBlinding,
+    );
+    blindMesh.position.y = foundBottomY - xpsT - 0.05;
+    blindMesh.receiveShadow = true;
+    fGroup.add(blindMesh);
+
+    if (config.foundationType === 'strip') {
+      const sw = config.stripWidthMm / 1000;
+      const sh = Math.max(0.5, config.foundationDepthMm / 1000);
+      // 4 perimeter strip footings
+      const makeStrip = (bx: number, bz: number, px: number, pz: number) => {
+        const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, sh, bz)), matConcrete);
+        m.position.set(px, baseFoundTopY - sh / 2, pz);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        fGroup.add(m);
+      };
+      makeStrip(W + sw, sw, 0, L / 2 - wallT / 2);
+      makeStrip(W + sw, sw, 0, -L / 2 + wallT / 2);
+      makeStrip(sw, L - sw, -W / 2 + wallT / 2, 0);
+      makeStrip(sw, L - sw, W / 2 - wallT / 2, 0);
+
+      // Ground concrete slab 14 cm over strips
+      const gSlab = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(W, 0.15, L)), matConcrete);
+      gSlab.position.y = baseFoundTopY - 0.075;
+      gSlab.receiveShadow = true;
+      fGroup.add(gSlab);
+
+      // Longitudinal rebar bars along perimeter strips
+      const barY1 = baseFoundTopY - sh + 0.08;
+      const barY2 = baseFoundTopY - 0.12;
+      for (const zPos of [-L / 2 + wallT / 2 - 0.15, -L / 2 + wallT / 2 + 0.15, L / 2 - wallT / 2 - 0.15, L / 2 - wallT / 2 + 0.15]) {
+        addRebarRod(0, barY1, zPos, W, 0.025, 0.025);
+        addRebarRod(0, barY2, zPos, W, 0.025, 0.025);
+      }
+      for (const xPos of [-W / 2 + wallT / 2 - 0.15, -W / 2 + wallT / 2 + 0.15, W / 2 - wallT / 2 - 0.15, W / 2 - wallT / 2 + 0.15]) {
+        addRebarRod(xPos, barY1, 0, 0.025, 0.025, L);
+        addRebarRod(xPos, barY2, 0, 0.025, 0.025, L);
+      }
+    } else {
+      // Full AB Raft Slab
+      const raftMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W + 0.4, raftT, L + 0.4)),
+        matConcrete,
+      );
+      raftMesh.position.y = foundBottomY + raftT / 2;
+      raftMesh.castShadow = true;
+      raftMesh.receiveShadow = true;
+      fGroup.add(raftMesh);
+
+      // Bottom & Top Q-Mesh Rebar grids inside the Raft Slab!
+      const meshStep = rebarMeshSpec.barDiameterMm >= 10 ? 0.65 : rebarMeshSpec.barDiameterMm >= 8 ? 0.85 : 1.1;
+      const rodThick = 0.022;
+      for (const yOff of [foundBottomY + 0.06, baseFoundTopY - 0.06]) {
+        for (let rx = -W / 2; rx <= W / 2 + 0.01; rx += meshStep) {
+          addRebarRod(rx, yOff, 0, rodThick, rodThick, L + 0.15);
+        }
+        for (let rz = -L / 2; rz <= L / 2 + 0.01; rz += meshStep) {
+          addRebarRod(0, yOff + 0.02, rz, W + 0.15, rodThick, rodThick);
+        }
+      }
+
+      // Piles descending deep into soil!
+      if (config.foundationType === 'piles_raft') {
+        const pileGeo = trackGeom(new THREE.CylinderGeometry(0.25, 0.25, 4.2, 12));
+        const nx = Math.max(3, Math.round(W / 3.4));
+        const nz = Math.max(3, Math.round(L / 3.4));
+        for (let ix = 0; ix < nx; ix++) {
+          for (let iz = 0; iz < nz; iz++) {
+            const px = -W / 2 + 0.6 + (ix / (nx - 1)) * (W - 1.2);
+            const pz = -L / 2 + 0.6 + (iz / (nz - 1)) * (L - 1.2);
+            const pile = new THREE.Mesh(pileGeo, matConcrete);
+            pile.position.set(px, foundBottomY - 2.1, pz);
+            fGroup.add(pile);
+            // Vertical steel bars inside pile
+            addRebarRod(px - 0.12, foundBottomY - 2.0, pz, 0.025, 4.2, 0.025);
+            addRebarRod(px + 0.12, foundBottomY - 2.0, pz, 0.025, 4.2, 0.025);
+          }
+        }
+      }
+    }
+
+    // Retaining Wall / Basement Concrete Walls
+    if (structural.needsRetainingWall) {
+      const rwT = config.retainingWallThicknessMm / 1000;
+      if (config.hasBasement) {
+        const bWallH = basementH;
+        const makeBWall = (bx: number, bz: number, px: number, pz: number) => {
+          const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, bWallH, bz)), matConcrete);
+          m.position.set(px, baseFoundTopY + bWallH / 2, pz);
+          m.castShadow = true;
+          m.receiveShadow = true;
+          fGroup.add(m);
+        };
+        makeBWall(W, rwT, 0, -L / 2 + rwT / 2);
+        makeBWall(W, rwT, 0, L / 2 - rwT / 2);
+        makeBWall(rwT, L - rwT * 2, -W / 2 + rwT / 2, 0);
+        makeBWall(rwT, L - rwT * 2, W / 2 - rwT / 2, 0);
+
+        // Basement top slab at Y=0
+        const bSlab = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(W, slabT, L)), matConcrete);
+        bSlab.position.y = -slabT / 2;
+        bSlab.castShadow = true;
+        bSlab.receiveShadow = true;
+        fGroup.add(bSlab);
+      } else if (config.terrainSlopeDeg >= 8) {
+        // Standalone uphill retaining AB wall with drainage pipe!
+        const uphillDrop =
+          Math.tan((config.terrainSlopeDeg * Math.PI) / 180) *
+          (config.slopeDirection === 'north_south' ? L / 2 + 2.2 : W / 2 + 2.2);
+        const rwH = Math.max(1.2, uphillDrop + 0.8);
+        const isNS = config.slopeDirection === 'north_south';
+        const rwGeo = trackGeom(
+          new THREE.BoxGeometry(isNS ? W + 3.2 : rwT, rwH, isNS ? rwT : L + 3.2),
+        );
+        const rwMesh = new THREE.Mesh(rwGeo, matConcrete);
+        rwMesh.position.set(
+          isNS ? 0 : -(W / 2 + 1.5),
+          foundBottomY + rwH / 2,
+          isNS ? -(L / 2 + 1.5) : 0,
+        );
+        rwMesh.castShadow = true;
+        rwMesh.receiveShadow = true;
+        fGroup.add(rwMesh);
+
+        // Drainage pipe Ø110 along base of retaining wall
+        const drainGeo = trackGeom(
+          new THREE.CylinderGeometry(0.08, 0.08, isNS ? W + 3.4 : L + 3.4, 10),
+        );
+        if (isNS) drainGeo.rotateZ(Math.PI / 2);
+        else drainGeo.rotateX(Math.PI / 2);
+        const drainMesh = new THREE.Mesh(
+          drainGeo,
+          makeMat({ color: '#eab308', roughness: 0.4 }),
+        );
+        drainMesh.position.set(
+          isNS ? 0 : -(W / 2 + 1.5 - rwT),
+          foundBottomY + 0.15,
+          isNS ? -(L / 2 + 1.5 - rwT) : 0,
+        );
+        fGroup.add(drainMesh);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 2. WATERPROOFING & XPS THERMAL INSULATION
+  // =========================================================================
+  if (visiblePhase >= 2) {
+    const wpGroup = new THREE.Group();
+    buildingRig.add(wpGroup);
+
+    // Waterproofing membrane layer
+    const wpMesh = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(W + 0.5, 0.035, L + 0.5)),
+      matWaterproof,
+    );
+    wpMesh.position.y = baseFoundTopY + 0.02;
+    wpGroup.add(wpMesh);
+
+    if (xpsT > 0.005) {
+      // Sub-slab XPS board (visible right underneath the raft / plinth!)
+      const xpsSlab = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W + 0.56, xpsT, L + 0.56)),
+        matXps,
+      );
+      xpsSlab.position.y = foundBottomY - xpsT / 2;
+      wpGroup.add(xpsSlab);
+
+      // Perimeter plinth XPS collar
+      const collarH = config.hasBasement ? basementH : raftT + 0.25;
+      const collarY = foundBottomY + collarH / 2;
+      const makeCollar = (bx: number, bz: number, px: number, pz: number) => {
+        const c = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, collarH, bz)), matXps);
+        c.position.set(px, collarY, pz);
+        wpGroup.add(c);
+      };
+      makeCollar(W + 0.4 + xpsT * 2, xpsT, 0, L / 2 + 0.2 + xpsT / 2);
+      makeCollar(W + 0.4 + xpsT * 2, xpsT, 0, -(L / 2 + 0.2 + xpsT / 2));
+      makeCollar(xpsT, L + 0.4, -(W / 2 + 0.2 + xpsT / 2), 0);
+      makeCollar(xpsT, L + 0.4, W / 2 + 0.2 + xpsT / 2, 0);
+    }
+  }
+
+  // Helper to get active openings on a given side & floor
+  const getSideOpenings = (side: FacadeSide, floorIdx: number) => {
+    const span = side === 'south' || side === 'north' ? W : L;
+    return config.floorplan.openings
+      .filter((op) => {
+        if (op.side !== side) return false;
+        return (
+          op.floors === 'all' ||
+          (op.floors === 'ground' && floorIdx === 0) ||
+          (op.floors === 'upper' && floorIdx > 0)
+        );
+      })
+      .map((op) => ({
+        raw: op,
+        centerOffset: (op.positionRatio - 0.5) * span,
+        width: op.widthM,
+        height: Math.min(op.heightM, floorH - 0.22),
+        sill: op.sillHeightM,
+      }));
+  };
+
+  // =========================================================================
+  // 3, 4, 6, 7, 8 — FLOOR-BY-FLOOR WALLS, SERKLAŽI, SLABS, WINDOWS, FACADE
+  // =========================================================================
+  const seismicFailed = structural.checks.some(
+    (c) => (c.id === 'seismic-shear' || c.id === 'tie-columns-missing' || c.id === 'masonry-min-thickness') && c.status === 'error',
+  );
+
+  for (let f = 0; f < config.floors; f++) {
+    const fGroup = new THREE.Group();
+    const baseY = f * storyStep;
+    fGroup.position.y = baseY;
+    buildingRig.add(fGroup);
+    floorGroups.push(fGroup);
+
+    const sidesMeta: {
+      side: FacadeSide;
+      span: number;
+      pos: [number, number, number];
+      rotY: number;
+      normalOut: [number, number];
+    }[] = [
+      { side: 'south', span: W, pos: [0, 0, L / 2 - wallT / 2], rotY: 0, normalOut: [0, 1] },
+      { side: 'north', span: W, pos: [0, 0, -L / 2 + wallT / 2], rotY: Math.PI, normalOut: [0, -1] },
+      { side: 'east', span: L - wallT * 2, pos: [W / 2 - wallT / 2, 0, 0], rotY: Math.PI / 2, normalOut: [1, 0] },
+      { side: 'west', span: L - wallT * 2, pos: [-W / 2 + wallT / 2, 0, 0], rotY: -Math.PI / 2, normalOut: [-1, 0] },
+    ];
+
+    // --- PHASE 3: MASONRY WALLS, SERKLAŽI, INTERNAL WALLS & COLUMNS ---
+    if (visiblePhase >= 3) {
+      for (const sm of sidesMeta) {
+        const ops = getSideOpenings(sm.side, f);
+        // Flip horizontal offset on back/west sides so 2D floorplan matches 3D orientation!
+        const localOps = ops.map((o) => ({
+          ...o,
+          centerOffset: sm.side === 'north' || sm.side === 'east' ? -o.centerOffset : o.centerOffset,
+        }));
+
+        const wallGeo = trackGeom(
+          createWallWithOpeningsGeometry(sm.span, floorH, wallT, localOps),
+        );
+        const wallMesh = new THREE.Mesh(wallGeo, matMasonry);
+        wallMesh.position.set(...sm.pos);
+        wallMesh.rotation.y = sm.rotY;
+        wallMesh.castShadow = true;
+        wallMesh.receiveShadow = true;
+        fGroup.add(wallMesh);
+
+        // If Phase 7: ETICS Insulation Layer + Render Coat wrapping outside!
+        if (visiblePhase >= 7) {
+          const outerSpan = sm.side === 'south' || sm.side === 'north' ? W + facadeInsT * 2 + 0.04 : L + facadeInsT * 2 + 0.04;
+          if (facadeInsT > 0.005) {
+            const insGeo = trackGeom(
+              createWallWithOpeningsGeometry(outerSpan, storyStep, facadeInsT, localOps),
+            );
+            const insMesh = new THREE.Mesh(insGeo, matFacadeIns);
+            insMesh.position.set(
+              sm.pos[0] + sm.normalOut[0] * (wallT / 2 + facadeInsT / 2),
+              0,
+              sm.pos[2] + sm.normalOut[1] * (wallT / 2 + facadeInsT / 2),
+            );
+            insMesh.rotation.y = sm.rotY;
+            insMesh.castShadow = true;
+            insMesh.receiveShadow = true;
+            fGroup.add(insMesh);
+          }
+
+          // Render finish coat (1.8 cm visible architectural shell)
+          const finT = 0.022;
+          const finGeo = trackGeom(
+            createWallWithOpeningsGeometry(outerSpan + 0.02, storyStep, finT, localOps),
+          );
+          const finMesh = new THREE.Mesh(finGeo, matFacadeFinish);
+          finMesh.position.set(
+            sm.pos[0] + sm.normalOut[0] * (wallT / 2 + facadeInsT + finT / 2),
+            0,
+            sm.pos[2] + sm.normalOut[1] * (wallT / 2 + facadeInsT + finT / 2),
+          );
+          finMesh.rotation.y = sm.rotY;
+          finMesh.castShadow = true;
+          finMesh.receiveShadow = true;
+          fGroup.add(finMesh);
+
+          // Plinth accent strip at ground floor base
+          if (f === 0) {
+            const plMesh = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(outerSpan + 0.04, 0.38, 0.03)),
+              matPlinth,
+            );
+            plMesh.position.set(
+              sm.pos[0] + sm.normalOut[0] * (wallT / 2 + facadeInsT + finT + 0.01),
+              0.19,
+              sm.pos[2] + sm.normalOut[1] * (wallT / 2 + facadeInsT + finT + 0.01),
+            );
+            plMesh.rotation.y = sm.rotY;
+            fGroup.add(plMesh);
+          }
+        }
+
+        // --- PHASE 6: DETAILED 3D WINDOWS, DOORS & SHADING ---
+        if (visiblePhase >= 6) {
+          for (const op of localOps) {
+            const winAssembly = buildWindowAssembly(
+              op.width,
+              op.height,
+              op.raw,
+              wallT,
+              facadeInsT,
+              config.shading,
+              matWindowFrame,
+              matGlass,
+              trackGeom,
+            );
+            // Position opening in wall plane
+            const groupHolder = new THREE.Group();
+            groupHolder.position.set(...sm.pos);
+            groupHolder.rotation.y = sm.rotY;
+            winAssembly.position.set(op.centerOffset, Math.max(0.02, op.sill), 0);
+            groupHolder.add(winAssembly);
+            fGroup.add(groupHolder);
+          }
+        }
+      }
+
+      // Vertical RC Tie-Columns (Vertikalni serklaži) at corners & mid-walls + 3D Rebar Cages!
+      const showTieColumns = masonry.category !== 'rc_wall' && config.tieColumnRebar !== 'none';
+      if (showTieColumns) {
+        const tc = config.tieColumnSizeMm / 1000;
+        const tcPositions: [number, number][] = [
+          [-W / 2 + tc / 2, -L / 2 + tc / 2],
+          [W / 2 - tc / 2, -L / 2 + tc / 2],
+          [-W / 2 + tc / 2, L / 2 - tc / 2],
+          [W / 2 - tc / 2, L / 2 - tc / 2],
+          [0, -L / 2 + tc / 2],
+          [0, L / 2 - tc / 2],
+          [-W / 2 + tc / 2, 0],
+          [W / 2 - tc / 2, 0],
+        ];
+        const tcGeo = trackGeom(new THREE.BoxGeometry(tc + 0.01, floorH, tc + 0.01));
+        for (const [tx, tz] of tcPositions) {
+          const tcMesh = new THREE.Mesh(tcGeo, matConcrete);
+          tcMesh.position.set(tx, floorH / 2, tz);
+          fGroup.add(tcMesh);
+
+          // 4 vertical B500B bars + horizontal stirrups inside every tie-column!
+          const off = tc * 0.3;
+          for (const [ox, oz] of [
+            [-off, -off],
+            [off, -off],
+            [-off, off],
+            [off, off],
+          ]) {
+            addRebarRod(tx + ox, baseY + floorH / 2, tz + oz, 0.022, floorH + slabT, 0.022);
+          }
+          for (let sy = 0.25; sy < floorH; sy += 0.45) {
+            addRebarRod(tx, baseY + sy, tz - off, off * 2, 0.014, 0.014);
+            addRebarRod(tx, baseY + sy, tz + off, off * 2, 0.014, 0.014);
+          }
+        }
+      }
+
+      // Internal walls from 2D floorplan
+      for (const iw of config.floorplan.internalWalls) {
+        const x1 = (iw.x1 - 0.5) * (W - wallT * 2);
+        const z1 = (iw.y1 - 0.5) * (L - wallT * 2);
+        const x2 = (iw.x2 - 0.5) * (W - wallT * 2);
+        const z2 = (iw.y2 - 0.5) * (L - wallT * 2);
+        const segLen = Math.hypot(x2 - x1, z2 - z1);
+        if (segLen < 0.3) continue;
+        const thick = iw.loadBearing ? Math.max(0.2, wallT * 0.85) : 0.125;
+        const iwMesh = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(segLen, floorH, thick)),
+          iw.loadBearing ? matMasonry : matPartition,
+        );
+        iwMesh.position.set((x1 + x2) / 2, floorH / 2, (z1 + z2) / 2);
+        iwMesh.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+        iwMesh.castShadow = true;
+        iwMesh.receiveShadow = true;
+        fGroup.add(iwMesh);
+      }
+
+      // Internal RC columns from 2D floorplan
+      for (const col of config.floorplan.columns) {
+        const cx = (col.x - 0.5) * (W - wallT * 2);
+        const cz = (col.y - 0.5) * (L - wallT * 2);
+        const cs = col.sizeMm / 1000;
+        const cMesh = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(cs, floorH, cs)),
+          matConcrete,
+        );
+        cMesh.position.set(cx, floorH / 2, cz);
+        cMesh.castShadow = true;
+        fGroup.add(cMesh);
+        // Column rebar
+        const off = cs * 0.32;
+        addRebarRod(cx - off, baseY + floorH / 2, cz - off, 0.024, floorH + slabT, 0.024);
+        addRebarRod(cx + off, baseY + floorH / 2, cz - off, 0.024, floorH + slabT, 0.024);
+        addRebarRod(cx - off, baseY + floorH / 2, cz + off, 0.024, floorH + slabT, 0.024);
+        addRebarRod(cx + off, baseY + floorH / 2, cz + off, 0.024, floorH + slabT, 0.024);
+      }
+    }
+
+    // --- PHASE 4: INTERMEDIATE / TOP SLAB & HORIZONTAL RING BEAM REBAR ---
+    if (visiblePhase >= 4) {
+      const slabMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W + 0.02, slabT, L + 0.02)),
+        matConcrete,
+      );
+      slabMesh.position.y = floorH + slabT / 2;
+      slabMesh.castShadow = true;
+      slabMesh.receiveShadow = true;
+      fGroup.add(slabMesh);
+
+      // Horizontal ring beam (serklaž) & slab Q-mesh rebar
+      const slabMidY = baseY + floorH + slabT * 0.45;
+      const step = 1.25;
+      for (let rx = -W / 2 + 0.3; rx <= W / 2 - 0.25; rx += step) {
+        addRebarRod(rx, slabMidY, 0, 0.018, 0.018, L - 0.2);
+      }
+      for (let rz = -L / 2 + 0.3; rz <= L / 2 - 0.25; rz += step) {
+        addRebarRod(0, slabMidY + 0.025, rz, W - 0.2, 0.018, 0.018);
+      }
+
+      // Interior concrete staircase (between floors!)
+      if (f < config.floors - 1) {
+        const stepsCount = 14;
+        const stepH = storyStep / stepsCount;
+        const stepD = 0.27;
+        const stairW = 1.05;
+        for (let s = 0; s < stepsCount; s++) {
+          const stMesh = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(stairW, stepH * (s + 1), stepD)),
+            matConcrete,
+          );
+          stMesh.position.set(
+            W * 0.22,
+            (stepH * (s + 1)) / 2,
+            -L * 0.25 + s * stepD,
+          );
+          fGroup.add(stMesh);
+        }
+      }
+    }
+
+    // --- PHASE 8: INTERIOR FLOATING FLOOR SCREED & RADIANT HEATING PIPES ---
+    if (visiblePhase >= 8) {
+      const floorFinishMat = makeMat({
+        color: '#b89467',
+        roughness: 0.65,
+        thermalU: 0.22,
+        xrayGhost: true,
+      });
+      const floorPlate = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W - wallT * 2.1, 0.06, L - wallT * 2.1)),
+        floorFinishMat,
+      );
+      floorPlate.position.y = 0.035;
+      floorPlate.receiveShadow = true;
+      fGroup.add(floorPlate);
+
+      // Radiant underfloor heating loops visible in X-Ray / Section!
+      if (isXray || inspection.viewMode === 'section') {
+        const pipeMat = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: '#ef4444',
+            emissive: '#dc2626',
+            emissiveIntensity: 0.4,
+            clippingPlanes: activeClips,
+          }),
+        );
+        for (let pz = -L / 2 + 1.0; pz <= L / 2 - 1.0; pz += 0.9) {
+          const pipe = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.015, 0.015, W - 1.6, 6)),
+            pipeMat,
+          );
+          pipe.rotation.z = Math.PI / 2;
+          pipe.position.set(0, 0.075, pz);
+          fGroup.add(pipe);
+        }
+      }
+    }
+
+    // Seismic weak-point pulsing stress indicators when simulation=seismic & seismic fails!
+    if (inspection.viewMode === 'simulation' && inspection.simulation === 'seismic' && seismicFailed && f === 0) {
+      const stressMat = trackMat(
+        new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.72 }),
+      );
+      for (const [cx, cz] of [
+        [-W / 2, -L / 2],
+        [W / 2, -L / 2],
+        [-W / 2, L / 2],
+        [W / 2, L / 2],
+      ]) {
+        const sphere = new THREE.Mesh(trackGeom(new THREE.SphereGeometry(0.45, 16, 16)), stressMat);
+        sphere.position.set(cx, floorH * 0.5, cz);
+        fGroup.add(sphere);
+        stressPulses.push(sphere);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5. COMPLETE 3D ROOF SYSTEM (GABLE / HIP / MONO / FLAT + VELUX + SOLAR PV)
+  // =========================================================================
+  const eaveY = config.floors * storyStep;
+  roofGroup.position.y = eaveY;
+  buildingRig.add(roofGroup);
+
+  const pitchRad = ((config.roofShape === 'flat' ? 2 : config.roofPitchDeg) * Math.PI) / 180;
+  const overhang = 0.6;
+  const roofW = W + overhang * 2;
+  const roofL = L + overhang * 2;
+  let roofRidgeRise = 0.45;
+
+  if (visiblePhase >= 5) {
+    if (config.roofShape === 'flat') {
+      roofRidgeRise = 0.6;
+      const paraH = 0.58;
+      const paraT = 0.24;
+      const paraMat = visiblePhase >= 7 ? matFacadeFinish : matConcrete;
+
+      // Parapet attic walls on all 4 edges
+      const addPara = (bx: number, bz: number, px: number, pz: number) => {
+        const p = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, paraH, bz)), paraMat);
+        p.position.set(px, paraH / 2, pz);
+        p.castShadow = true;
+        p.receiveShadow = true;
+        roofGroup.add(p);
+      };
+      addPara(W + facadeInsT * 2, paraT, 0, L / 2 + facadeInsT - paraT / 2);
+      addPara(W + facadeInsT * 2, paraT, 0, -(L / 2 + facadeInsT - paraT / 2));
+      addPara(paraT, L + facadeInsT * 2, -(W / 2 + facadeInsT - paraT / 2), 0);
+      addPara(paraT, L + facadeInsT * 2, W / 2 + facadeInsT - paraT / 2, 0);
+
+      // Aluminum parapet coping cap
+      const copingMat = makeMat({ color: '#333942', metalness: 0.7, roughness: 0.35, thermalU: physics.uRoof });
+      const addCap = (bx: number, bz: number, px: number, pz: number) => {
+        const c = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, 0.05, bz)), copingMat);
+        c.position.set(px, paraH + 0.025, pz);
+        roofGroup.add(c);
+      };
+      addCap(W + facadeInsT * 2 + 0.08, paraT + 0.08, 0, L / 2 + facadeInsT - paraT / 2);
+      addCap(W + facadeInsT * 2 + 0.08, paraT + 0.08, 0, -(L / 2 + facadeInsT - paraT / 2));
+      addCap(paraT + 0.08, L + facadeInsT * 2 + 0.08, -(W / 2 + facadeInsT - paraT / 2), 0);
+      addCap(paraT + 0.08, L + facadeInsT * 2 + 0.08, W / 2 + facadeInsT - paraT / 2, 0);
+
+      // PIR/Rockwool flat roof insulation layer
+      const insH = Math.min(0.32, config.roofInsulationThicknessMm / 1000);
+      const flatIns = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W - 0.3, insH, L - 0.3)),
+        matRoofIns,
+      );
+      flatIns.position.y = insH / 2 + 0.01;
+      roofGroup.add(flatIns);
+
+      // Gravel ballast or Green Sedum Roof layer
+      const topLayer = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W - 0.32, 0.12, L - 0.32)),
+        matRoofCover,
+      );
+      topLayer.position.y = insH + 0.07;
+      topLayer.receiveShadow = true;
+      roofGroup.add(topLayer);
+
+      // Tilted Solar PV array on flat roof!
+      if (hvac.hasSolarPv) {
+        const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
+        const rows = 2;
+        const cols = Math.max(3, Math.floor((W - 2.2) / 1.6));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const px = -((cols - 1) * 1.45) / 2 + c * 1.45;
+            const pz = -L * 0.2 + r * 2.4;
+            const panel = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.32, 0.05, 1.85)), pvMat);
+            panel.position.set(px, insH + 0.55, pz);
+            panel.rotation.x = 0.42;
+            panel.castShadow = true;
+            roofGroup.add(panel);
+          }
+        }
+      }
+    } else if (config.roofShape === 'gable') {
+      const halfSpan = L / 2;
+      roofRidgeRise = Math.tan(pitchRad) * halfSpan;
+      const slopeHalfLen = (halfSpan + overhang) / Math.cos(pitchRad);
+
+      // Gable masonry/facade end triangles (East & West) flush with outer facade shell
+      const outerHalfL = L / 2 + (visiblePhase >= 7 ? facadeInsT + 0.02 : 0);
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-outerHalfL, -0.02);
+      gableShape.lineTo(outerHalfL, -0.02);
+      gableShape.lineTo(0, roofRidgeRise + 0.04);
+      gableShape.closePath();
+      const gableDepth = wallT + (visiblePhase >= 7 ? facadeInsT + 0.022 : 0);
+      const gableGeo = trackGeom(
+        new THREE.ExtrudeGeometry(gableShape, { depth: gableDepth, bevelEnabled: false }),
+      );
+      gableGeo.rotateY(Math.PI / 2);
+      const gableMat = visiblePhase >= 7 ? matFacadeFinish : matMasonry;
+      const gableW = new THREE.Mesh(gableGeo, gableMat);
+      gableW.position.set(-W / 2 - (visiblePhase >= 7 ? facadeInsT + 0.022 : 0), 0, 0);
+      gableW.castShadow = true;
+      gableW.receiveShadow = true;
+      roofGroup.add(gableW);
+
+      const gableE = new THREE.Mesh(gableGeo, gableMat);
+      gableE.position.set(W / 2 - wallT, 0, 0);
+      gableE.castShadow = true;
+      gableE.receiveShadow = true;
+      roofGroup.add(gableE);
+
+      // Visible 3D Timber Rafters (rogovi) + Ridge Beam!
+      const rafterCount = Math.max(8, Math.floor(roofW / 0.85));
+      const rafterGeo = trackGeom(new THREE.BoxGeometry(0.11, 0.17, slopeHalfLen));
+      for (let i = 0; i <= rafterCount; i++) {
+        const rx = -roofW / 2 + (i / rafterCount) * roofW;
+        for (const sideSign of [-1, 1]) {
+          const rafter = new THREE.Mesh(rafterGeo, matTimber);
+          const midZ = sideSign * ((halfSpan + overhang) / 2);
+          const midY = roofRidgeRise - ((halfSpan + overhang) / 2) * Math.tan(pitchRad) - 0.08;
+          rafter.position.set(rx, midY, midZ);
+          rafter.rotation.x = sideSign * pitchRad;
+          roofGroup.add(rafter);
+        }
+      }
+      // Ridge beam (sljemenjača)
+      const ridgeBeam = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(roofW, 0.22, 0.16)),
+        matTimber,
+      );
+      ridgeBeam.position.set(0, roofRidgeRise - 0.1, 0);
+      roofGroup.add(ridgeBeam);
+
+      // Insulation & Roof Covering Slopes (South +Z & North -Z)
+      const insThick = Math.min(0.26, config.roofInsulationThicknessMm / 1000);
+      for (const sideSign of [-1, 1]) {
+        const slopeCenterZ = sideSign * ((halfSpan + overhang) / 2);
+        const slopeCenterY = roofRidgeRise - ((halfSpan + overhang) / 2) * Math.tan(pitchRad);
+
+        // Insulation layer
+        const insSlab = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(roofW - 0.2, insThick, slopeHalfLen - 0.15)),
+          matRoofIns,
+        );
+        insSlab.position.set(0, slopeCenterY + insThick * 0.35, slopeCenterZ);
+        insSlab.rotation.x = sideSign * pitchRad;
+        roofGroup.add(insSlab);
+
+        // Outer covering layer (Tondach / Bramac / Lindab)
+        const coverSlab = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(roofW, 0.09, slopeHalfLen + 0.06)),
+          matRoofCover,
+        );
+        coverSlab.position.set(0, slopeCenterY + insThick * 0.85 + 0.05, slopeCenterZ);
+        coverSlab.rotation.x = sideSign * pitchRad;
+        coverSlab.castShadow = true;
+        coverSlab.receiveShadow = true;
+        roofGroup.add(coverSlab);
+
+        // VELUX roof windows on lower-south slope (kept cleanly separated from PV array!)
+        if (sideSign === 1 && config.veluxCount > 0) {
+          const vCount = Math.min(config.veluxCount, Math.floor(W / 2.2));
+          const veluxShiftDown = hvac.hasSolarPv ? slopeHalfLen * 0.22 : 0;
+          for (let v = 0; v < vCount; v++) {
+            const vx = -((vCount - 1) * 2.1) / 2 + v * 2.1;
+            const vz = slopeCenterZ + veluxShiftDown * Math.cos(pitchRad);
+            const vy =
+              slopeCenterY -
+              veluxShiftDown * Math.sin(pitchRad) +
+              insThick * 0.9 +
+              0.08;
+            const vf = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(0.95, 0.13, 1.15)),
+              matWindowFrame,
+            );
+            vf.position.set(vx, vy, vz);
+            vf.rotation.x = pitchRad;
+            roofGroup.add(vf);
+
+            const vg = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(0.78, 0.15, 0.98)),
+              matGlass,
+            );
+            vg.position.copy(vf.position);
+            vg.rotation.x = pitchRad;
+            roofGroup.add(vg);
+          }
+        }
+
+        // Solar PV panels on upper-south slope (zero overlap with VELUX!)
+        if (sideSign === 1 && hvac.hasSolarPv) {
+          const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
+          const cols = Math.max(3, Math.floor((W - 1.8) / 1.45));
+          const pvShiftUp = config.veluxCount > 0 ? -slopeHalfLen * 0.25 : -0.2;
+          const pvLen = config.veluxCount > 0 ? Math.min(1.45, slopeHalfLen * 0.34) : 1.7;
+          for (let c = 0; c < cols; c++) {
+            const px = -((cols - 1) * 1.38) / 2 + c * 1.38;
+            const pz = slopeCenterZ + pvShiftUp * Math.cos(pitchRad);
+            const py =
+              slopeCenterY -
+              pvShiftUp * Math.sin(pitchRad) +
+              insThick * 0.95 +
+              0.15;
+            const panel = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.25, 0.045, pvLen)), pvMat);
+            panel.position.set(px, py, pz);
+            panel.rotation.x = pitchRad;
+            panel.castShadow = true;
+            roofGroup.add(panel);
+          }
+        }
+      }
+
+      // Ridge cap tiles
+      const ridgeCap = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.14, 0.14, roofW, 8)),
+        matRoofCover,
+      );
+      ridgeCap.rotation.z = Math.PI / 2;
+      ridgeCap.position.set(0, roofRidgeRise + insThick * 0.9 + 0.12, 0);
+      roofGroup.add(ridgeCap);
+    } else if (config.roofShape === 'mono') {
+      roofRidgeRise = Math.tan(pitchRad) * L;
+      const slopeLen = (L + overhang * 2) / Math.cos(pitchRad);
+      const insThick = Math.min(0.24, config.roofInsulationThicknessMm / 1000);
+
+      // Sloped side walls closing the mono-pitch volume
+      const monoShape = new THREE.Shape();
+      monoShape.moveTo(-L / 2, 0);
+      monoShape.lineTo(L / 2, 0);
+      monoShape.lineTo(L / 2, roofRidgeRise);
+      monoShape.closePath();
+      const monoGeo = trackGeom(
+        new THREE.ExtrudeGeometry(monoShape, { depth: wallT + facadeInsT, bevelEnabled: false }),
+      );
+      monoGeo.rotateY(Math.PI / 2);
+      const gableMat = visiblePhase >= 7 ? matFacadeFinish : matMasonry;
+      const mw1 = new THREE.Mesh(monoGeo, gableMat);
+      mw1.position.set(-W / 2 - facadeInsT, 0, 0);
+      roofGroup.add(mw1);
+      const mw2 = new THREE.Mesh(monoGeo, gableMat);
+      mw2.position.set(W / 2 - wallT, 0, 0);
+      roofGroup.add(mw2);
+
+      // High south/north wall infill
+      const backFill = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W + facadeInsT * 2, roofRidgeRise, wallT + facadeInsT)),
+        gableMat,
+      );
+      backFill.position.set(0, roofRidgeRise / 2, -L / 2 + (wallT - facadeInsT) / 2);
+      roofGroup.add(backFill);
+
+      // Rafters
+      const rCount = Math.max(8, Math.floor(roofW / 0.9));
+      for (let i = 0; i <= rCount; i++) {
+        const rx = -roofW / 2 + (i / rCount) * roofW;
+        const rafter = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.11, 0.18, slopeLen)),
+          matTimber,
+        );
+        rafter.position.set(rx, roofRidgeRise / 2 - 0.08, 0);
+        rafter.rotation.x = pitchRad;
+        roofGroup.add(rafter);
+      }
+
+      const insM = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(roofW - 0.1, insThick, slopeLen - 0.1)),
+        matRoofIns,
+      );
+      insM.position.set(0, roofRidgeRise / 2 + insThick * 0.35, 0);
+      insM.rotation.x = pitchRad;
+      roofGroup.add(insM);
+
+      const coverM = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(roofW, 0.09, slopeLen)),
+        matRoofCover,
+      );
+      coverM.position.set(0, roofRidgeRise / 2 + insThick * 0.85 + 0.05, 0);
+      coverM.rotation.x = pitchRad;
+      coverM.castShadow = true;
+      coverM.receiveShadow = true;
+      roofGroup.add(coverM);
+
+      if (hvac.hasSolarPv) {
+        const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
+        const cols = Math.max(3, Math.floor((W - 2) / 1.5));
+        for (let c = 0; c < cols; c++) {
+          const px = -((cols - 1) * 1.45) / 2 + c * 1.45;
+          const panel = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.3, 0.05, 1.9)), pvMat);
+          panel.position.set(px, roofRidgeRise / 2 + insThick + 0.14, 0.3);
+          panel.rotation.x = pitchRad;
+          roofGroup.add(panel);
+        }
+      }
+    } else {
+      // HIP ROOF (Četverostrešni krov) — custom faceted geometry!
+      const halfW = roofW / 2;
+      const halfL = roofL / 2;
+      const minHalf = Math.min(halfW, halfL);
+      roofRidgeRise = Math.tan(pitchRad) * minHalf;
+      const ridgeHalfLen = Math.max(0.1, Math.abs(halfW - halfL));
+      const ridgeAlongX = halfW >= halfL;
+
+      const r1 = ridgeAlongX
+        ? new THREE.Vector3(-ridgeHalfLen, roofRidgeRise, 0)
+        : new THREE.Vector3(0, roofRidgeRise, -ridgeHalfLen);
+      const r2 = ridgeAlongX
+        ? new THREE.Vector3(ridgeHalfLen, roofRidgeRise, 0)
+        : new THREE.Vector3(0, roofRidgeRise, ridgeHalfLen);
+
+      const cNW = new THREE.Vector3(-halfW, 0, -halfL);
+      const cNE = new THREE.Vector3(halfW, 0, -halfL);
+      const cSE = new THREE.Vector3(halfW, 0, halfL);
+      const cSW = new THREE.Vector3(-halfW, 0, halfL);
+
+      const verts: number[] = [];
+      const uvs: number[] = [];
+      const pushTri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+        verts.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+        uvs.push(a.x * 0.2, a.z * 0.2, b.x * 0.2, b.z * 0.2, c.x * 0.2, c.z * 0.2);
+      };
+
+      if (ridgeAlongX) {
+        // South slope
+        pushTri(cSW, cSE, r2);
+        pushTri(cSW, r2, r1);
+        // North slope
+        pushTri(cNE, cNW, r1);
+        pushTri(cNE, r1, r2);
+        // West hip
+        pushTri(cNW, cSW, r1);
+        // East hip
+        pushTri(cSE, cNE, r2);
+      } else {
+        pushTri(cNW, cSW, r2);
+        pushTri(cNW, r2, r1);
+        pushTri(cSE, cNE, r1);
+        pushTri(cSE, r1, r2);
+        pushTri(cNE, cNW, r1);
+        pushTri(cSW, cSE, r2);
+      }
+
+      const hipGeo = trackGeom(new THREE.BufferGeometry());
+      hipGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      hipGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      hipGeo.computeVertexNormals();
+
+      const hipMesh = new THREE.Mesh(hipGeo, matRoofCover);
+      hipMesh.castShadow = true;
+      hipMesh.receiveShadow = true;
+      roofGroup.add(hipMesh);
+
+      // Soffit underside
+      const soffit = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(roofW, 0.08, roofL)),
+        matTimber,
+      );
+      soffit.position.y = -0.02;
+      roofGroup.add(soffit);
+
+      if (hvac.hasSolarPv) {
+        const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
+        const cols = Math.max(2, Math.floor((ridgeHalfLen * 2 + 2) / 1.45));
+        for (let c = 0; c < cols; c++) {
+          const px = -((cols - 1) * 1.35) / 2 + c * 1.35;
+          const panel = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.22, 0.05, 1.5)), pvMat);
+          panel.position.set(px, roofRidgeRise * 0.55 + 0.14, halfL * 0.48);
+          panel.rotation.x = pitchRad;
+          roofGroup.add(panel);
+        }
+      }
+    }
+
+    // Rain gutters (žljebovi) along eave
+    if (config.roofShape !== 'flat') {
+      const gutterMat = makeMat({ color: '#3b424c', metalness: 0.72, roughness: 0.35 });
+      for (const zSign of [-1, 1]) {
+        const gut = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.075, 0.075, roofW, 8)),
+          gutterMat,
+        );
+        gut.rotation.z = Math.PI / 2;
+        gut.position.set(0, -0.06, zSign * (L / 2 + overhang));
+        roofGroup.add(gut);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 8. EXTERIOR HVAC HEAT PUMP UNIT & ENTRANCE PAVING
+  // =========================================================================
+  if (visiblePhase >= 8) {
+    // Sleek outdoor Heat Pump unit (Daikin / Vaillant) grounded on solid concrete pad clear of windows
+    if (config.hvacSystem !== 'gas_condensing') {
+      const hpGroup = new THREE.Group();
+      const hpX = W / 2 + facadeInsT + 1.05;
+      const hpZ = -L * 0.4;
+      const groundY = terrainElevationAt(hpX, hpZ, config.terrainSlopeDeg, config.slopeDirection);
+      const padTopY = Math.max(-0.08, groundY + 0.08);
+      hpGroup.position.set(hpX, padTopY, hpZ);
+
+      // Grounded concrete mounting plinth extending deep into sloped terrain
+      const padH = 1.6;
+      const pad = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.75, padH, 1.35)),
+        matConcrete,
+      );
+      pad.position.y = -padH / 2;
+      pad.receiveShadow = true;
+      hpGroup.add(pad);
+
+      // Rubber vibration feet
+      const footMat = makeMat({ color: '#1e242b', roughness: 0.9 });
+      for (const fz of [-0.42, 0.42]) {
+        const foot = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.42, 0.08, 0.1)), footMat);
+        foot.position.set(0, 0.04, fz);
+        hpGroup.add(foot);
+      }
+
+      const casing = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.45, 0.92, 1.08)),
+        makeMat({ color: '#e2e6eb', roughness: 0.45, metalness: 0.25 }),
+      );
+      casing.position.y = 0.54;
+      casing.castShadow = true;
+      hpGroup.add(casing);
+
+      const fanGrille = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.32, 0.32, 0.05, 20)),
+        makeMat({ color: '#1e242b', roughness: 0.5, metalness: 0.5 }),
+      );
+      fanGrille.rotation.z = Math.PI / 2;
+      fanGrille.position.set(0.22, 0.56, 0.12);
+      hpGroup.add(fanGrille);
+
+      buildingRig.add(hpGroup);
+    }
+
+    // Southern architectural patio deck with deep foundation plinth grounded into even steep 28° slopes!
+    const patioTopY = -0.04;
+    const patioPlinthH = Math.max(2.6, basementH + Math.tan((config.terrainSlopeDeg * Math.PI) / 180) * (L / 2 + 3.2) + 1.2);
+    const patioDeck = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(W * 0.72, 0.14, 2.6)),
+      makeMat({ color: '#aba79e', roughness: 0.85, thermalU: 0.18, xrayGhost: true }),
+    );
+    patioDeck.position.set(0, patioTopY - 0.07, L / 2 + facadeInsT + 1.35);
+    patioDeck.receiveShadow = true;
+    patioDeck.castShadow = true;
+    buildingRig.add(patioDeck);
+
+    const patioBase = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(W * 0.70, patioPlinthH, 2.48)),
+      matPlinth,
+    );
+    patioBase.position.set(0, patioTopY - 0.14 - patioPlinthH / 2, L / 2 + facadeInsT + 1.35);
+    patioBase.receiveShadow = true;
+    buildingRig.add(patioBase);
+  }
+
+  // =========================================================================
+  // BUILD INSTANCED REBAR MESH (All B500B steel bars in 1 GPU draw call!)
+  // =========================================================================
+  if (rebarTransforms.length > 0 && (isXray || inspection.viewMode === 'section' || visiblePhase <= 4)) {
+    const unitBox = trackGeom(new THREE.BoxGeometry(1, 1, 1));
+    const instancedRebar = new THREE.InstancedMesh(unitBox, matRebar, rebarTransforms.length);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < rebarTransforms.length; i++) {
+      dummy.position.copy(rebarTransforms[i].pos);
+      dummy.scale.copy(rebarTransforms[i].scale);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      instancedRebar.setMatrixAt(i, dummy.matrix);
+    }
+    instancedRebar.instanceMatrix.needsUpdate = true;
+    buildingRig.add(instancedRebar);
+  }
+
+  // =========================================================================
+  // LIVE 3D SIMULATIONS: SNOW LOAD BLANKET + WIND STREAMLINES
+  // =========================================================================
+  root.add(simulationGroup);
+
+  if (inspection.viewMode === 'simulation' && inspection.simulation === 'snow' && visiblePhase >= 5) {
+    const snowThickness = Math.max(
+      0.12,
+      Math.min(0.95, structural.snowLoadKnM2 * 0.22 * inspection.simulationIntensity),
+    );
+    const snowMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#f1f7ff',
+        emissive: '#bfdbfe',
+        emissiveIntensity: 0.15,
+        roughness: 0.72,
+      }),
+    );
+
+    if (config.roofShape === 'flat') {
+      const snowMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(W - 0.35, snowThickness, L - 0.35)),
+        snowMat,
+      );
+      snowMesh.position.y = eaveY + 0.35 + snowThickness / 2;
+      simulationGroup.add(snowMesh);
+    } else {
+      const halfSpan = L / 2;
+      const slopeLen = (halfSpan + overhang) / Math.cos(pitchRad);
+      for (const sideSign of [-1, 1]) {
+        const sMesh = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(roofW - 0.05, snowThickness, slopeLen)),
+          snowMat,
+        );
+        const cz = sideSign * ((halfSpan + overhang) / 2);
+        const cy = eaveY + roofRidgeRise - ((halfSpan + overhang) / 2) * Math.tan(pitchRad) + 0.32 + snowThickness / 2;
+        sMesh.position.set(0, cy, cz);
+        sMesh.rotation.x = sideSign * pitchRad;
+        simulationGroup.add(sMesh);
+      }
+    }
+
+    // Downward snow force vectors (arrows)
+    const arrowMat = trackMat(new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+    for (let ix = -1; ix <= 1; ix++) {
+      for (let iz = -1; iz <= 1; iz++) {
+        const arrowGroup = new THREE.Group();
+        const shaft = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 8)), arrowMat);
+        shaft.position.y = 0.7;
+        const head = new THREE.Mesh(trackGeom(new THREE.ConeGeometry(0.18, 0.45, 10)), arrowMat);
+        head.rotation.x = Math.PI;
+        head.position.y = -0.15;
+        arrowGroup.add(shaft, head);
+        arrowGroup.position.set(ix * (W * 0.32), eaveY + roofRidgeRise + 1.6, iz * (L * 0.28));
+        simulationGroup.add(arrowGroup);
+      }
+    }
+  }
+
+  if (inspection.viewMode === 'simulation' && inspection.simulation === 'wind') {
+    const windMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: '#22d3ee', transparent: true, opacity: 0.78 }),
+    );
+    const totalH = eaveY + roofRidgeRise;
+    for (let i = 0; i < 28; i++) {
+      const streak = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.035, 0.035, 2.2 + (i % 3) * 0.9, 6)),
+        windMat,
+      );
+      streak.rotation.x = Math.PI / 2;
+      const laneX = -W * 0.65 + ((i * 1.73) % (W * 1.3));
+      const laneY = 0.8 + ((i * 1.37) % Math.max(2, totalH));
+      const startZ = -L * 1.3 + ((i * 2.1) % (L * 2.6));
+      streak.position.set(laneX, laneY, startZ);
+      streak.userData = { baseZ: -L * 1.4, maxZ: L * 1.4, speed: 6 + (i % 4) * 2.4 };
+      simulationGroup.add(streak);
+      windParticles.push(streak);
+    }
+  }
+
+  const totalHeightM = eaveY + roofRidgeRise;
+
+  return {
+    root,
+    buildingRig,
+    floorGroups,
+    roofGroup,
+    simulationGroup,
+    windParticles,
+    stressPulses,
+    totalHeightM,
+    dispose: () => {
+      for (const g of geometries) g.dispose();
+      for (const m of materials) m.dispose();
+    },
+  };
+}
+
+function buildWindowAssembly(
+  width: number,
+  height: number,
+  opening: FloorplanOpening,
+  wallT: number,
+  facadeInsT: number,
+  shading: string,
+  frameMat: THREE.Material,
+  glassMat: THREE.Material,
+  trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
+): THREE.Group {
+  const g = new THREE.Group();
+  const fThick = 0.085;
+  const fDepth = Math.max(0.11, wallT * 0.45);
+  const zPos = wallT * 0.15;
+
+  // Perimeter frame bars
+  const topBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
+  topBar.position.set(0, height - fThick / 2, zPos);
+  const botBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
+  botBar.position.set(0, fThick / 2, zPos);
+  const leftBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
+  leftBar.position.set(-width / 2 + fThick / 2, height / 2, zPos);
+  const rightBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
+  rightBar.position.set(width / 2 - fThick / 2, height / 2, zPos);
+  g.add(topBar, botBar, leftBar, rightBar);
+
+  if (opening.kind === 'entrance_door') {
+    const leaf = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(width - fThick * 2, height - fThick * 2, 0.075)),
+      frameMat,
+    );
+    leaf.position.set(0, height / 2, zPos);
+    g.add(leaf);
+
+    // Narrow modern vertical sidelight glass + stainless pull handle
+    const handle = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 8)),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.9, roughness: 0.2 }),
+    );
+    handle.position.set(width * 0.28, height * 0.5, zPos + 0.08);
+    g.add(handle);
+  } else {
+    // Center mullion for wide windows / sliding glass walls
+    if (width >= 1.55) {
+      const mullions = width >= 3.2 ? 2 : 1;
+      for (let m = 1; m <= mullions; m++) {
+        const mx = -width / 2 + (m * width) / (mullions + 1);
+        const mul = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(fThick * 0.85, height - fThick * 2, fDepth * 0.9)),
+          frameMat,
+        );
+        mul.position.set(mx, height / 2, zPos);
+        g.add(mul);
+      }
+    }
+
+    // Glazing pane
+    const glass = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(width - fThick * 2, height - fThick * 2, 0.04)),
+      glassMat,
+    );
+    glass.position.set(0, height / 2, zPos);
+    g.add(glass);
+
+    // Exterior aluminum window sill
+    if (opening.sillHeightM > 0.1) {
+      const sillDepth = wallT * 0.5 + facadeInsT + 0.08;
+      const sill = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(width + 0.06, 0.04, sillDepth)),
+        frameMat,
+      );
+      sill.position.set(0, -0.01, zPos + sillDepth * 0.45);
+      g.add(sill);
+    }
+
+    // Optional External Shading (Shutters box or Raffstore louvre slats!)
+    if (shading !== 'none') {
+      const boxZ = wallT / 2 + facadeInsT + 0.03;
+      const box = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(width + 0.04, 0.18, 0.14)),
+        frameMat,
+      );
+      box.position.set(0, height - 0.06, boxZ);
+      g.add(box);
+
+      if (shading === 'raffstore') {
+        for (let i = 0; i < 4; i++) {
+          const slat = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(width - 0.06, 0.025, 0.07)),
+            frameMat,
+          );
+          slat.position.set(0, height - 0.22 - i * 0.08, boxZ + 0.02);
+          slat.rotation.x = 0.45;
+          g.add(slat);
+        }
+      }
+    }
+  }
+
+  return g;
+}

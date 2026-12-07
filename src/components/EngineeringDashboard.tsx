@@ -1,0 +1,615 @@
+import React, { useState } from 'react';
+import {
+  ArrowUpRight,
+  ChevronDown,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  X,
+} from 'lucide-react';
+import {
+  exportBomToCsv,
+  exportEngineeringPdfReport,
+  exportProjectToJson,
+} from '../engine/bom';
+import type {
+  BomReport,
+  BuildingConfig,
+  EnergyClass,
+  EngineeringCheck,
+  PhysicsReport,
+  StructuralReport,
+} from '../types/building';
+import type { InspectorTabId } from './Viewport3D';
+
+interface EngineeringDashboardProps {
+  config: BuildingConfig;
+  structural: StructuralReport;
+  physics: PhysicsReport;
+  bom: BomReport;
+  activeTab: InspectorTabId;
+  onChangeTab: (tab: InspectorTabId) => void;
+  onJumpToPhase: (phase: number) => void;
+  onClose?: () => void;
+}
+
+const ENERGY_ACCENT: Record<EnergyClass, string> = {
+  'A+': 'text-[#1B6B40]',
+  A: 'text-[#1B6B40]',
+  B: 'text-[#4D7C0F]',
+  C: 'text-[#9A5807]',
+  D: 'text-[#B8502A]',
+  E: 'text-[#C2410C]',
+  F: 'text-[#B42318]',
+  G: 'text-[#991B1B]',
+};
+
+export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
+  config,
+  structural,
+  physics,
+  bom,
+  activeTab,
+  onChangeTab,
+  onJumpToPhase,
+  onClose,
+}) => {
+  const [showPassingChecks, setShowPassingChecks] = useState(false);
+  const [showAllBomLines, setShowAllBomLines] = useState(true);
+
+  const structuralIssues = structural.checks.filter((c) => c.status !== 'pass');
+  const structuralPassing = structural.checks.filter((c) => c.status === 'pass');
+  const physicsIssues = physics.checks.filter((c) => c.status !== 'pass');
+  const totalWallThickMm = physics.wallLayers.reduce((s, l) => s + l.thicknessMm, 0);
+
+  return (
+    <div className="flex flex-col h-full bg-[#FCFBF8] text-[#141413]">
+      {/* DRAWER HEADER */}
+      <div className="px-6 pt-5 pb-0 border-b border-[#141413]/10">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E]">
+              Inženjerski elaborat uživo
+            </div>
+            <h2 className="text-base font-semibold tracking-[-0.02em] text-[#141413] mt-0.5">
+              Tehnički nadzor &amp; specifikacija
+            </h2>
+          </div>
+          {onClose && (
+            <button
+              onClick={onClose}
+              title="Zatvori inspektor (Esc)"
+              className="p-1.5 -mr-1.5 rounded-[4px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* CLEAN UNDERLINED TABS */}
+        <div className="flex items-center gap-6 mt-4 -mb-px text-xs">
+          {(
+            [
+              ['statics', 'Statika', structuralIssues.filter((c) => c.status === 'error').length],
+              ['physics', 'Fizika zgrade', physicsIssues.filter((c) => c.status === 'error').length],
+              ['bom', 'Troškovnik', 0],
+            ] as [InspectorTabId, string, number][]
+          ).map(([id, label, errs]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => onChangeTab(id)}
+                className={`pb-2.5 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                  active
+                    ? 'border-[#141413] text-[#141413] font-semibold'
+                    : 'border-transparent text-[#6B6A64] hover:text-[#141413] font-medium'
+                }`}
+              >
+                <span>{label}</span>
+                {errs > 0 && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-[#B42318]/12 text-[#B42318] font-semibold leading-none">
+                    {errs}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TAB CONTENT */}
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6 text-xs">
+        {/* ================= TAB 1: STATIKA & SEIZMIKA ================= */}
+        {activeTab === 'statics' && (
+          <>
+            {/* LEVEL 1: PRIMARY STRUCTURAL VERDICT */}
+            <div className="pb-5 border-b border-[#141413]/10">
+              <div className="flex items-baseline justify-between">
+                <span
+                  className={`text-lg font-semibold tracking-[-0.02em] ${
+                    structural.overallStatus === 'error'
+                      ? 'text-[#B42318]'
+                      : structural.overallStatus === 'warning'
+                        ? 'text-[#9A5807]'
+                        : 'text-[#1B6B40]'
+                  }`}
+                >
+                  {structural.overallStatus === 'error'
+                    ? 'Konstrukcija ne prolazi'
+                    : structural.overallStatus === 'warning'
+                      ? 'Zadovoljava uz upozorenja'
+                      : 'Konstrukcija zadovoljava'}
+                </span>
+                <span className="font-mono text-xs text-[#53524D]">
+                  Masa <strong className="text-[#141413]">{structural.totalBuildingMassTons} t</strong>
+                </span>
+              </div>
+
+              {/* LEVEL 2: KEY STRUCTURAL FIGURES (Hairline 2x2 Matrix — Zero Card Boxes) */}
+              <div className="grid grid-cols-2 gap-x-6 gap-y-3.5 mt-4 pt-4 border-t border-[#141413]/8">
+                <Datum
+                  label="Naprezanje tla (EC7)"
+                  value={`${structural.foundationContactStressKpa} kPa`}
+                  sub={`Limit ≤ ${structural.soilAllowableStressKpa} kPa`}
+                  danger={structural.foundationContactStressKpa > structural.soilAllowableStressKpa}
+                />
+                <Datum
+                  label="Potresna sila (EC8)"
+                  value={`${structural.seismicBaseShearKn} kN`}
+                  sub={`Nosivost ${structural.seismicShearCapacityKn} kN · ${structural.estimatedInterStoreyDriftPct}% h`}
+                  danger={structural.seismicBaseShearKn > structural.seismicShearCapacityKn}
+                />
+                <Datum
+                  label="Maks. raspon ploče"
+                  value={`${structural.maxClearSpanM} m`}
+                  sub={`Iskop jame ~${structural.excavationVolumeM3} m³`}
+                />
+                <Datum
+                  label="Snijeg / Vjetar (EC1)"
+                  value={`${structural.snowLoadKnM2} / ${structural.windPressureKnM2}`}
+                  sub="kN/m² projektni"
+                />
+              </div>
+            </div>
+
+            {/* PRIORITY ISSUES (Errors & Warnings first!) */}
+            {structuralIssues.length > 0 ? (
+              <div className="space-y-3">
+                <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E] font-medium">
+                  Zahtijeva pažnju ({structuralIssues.length})
+                </div>
+                <div className="space-y-3">
+                  {structuralIssues.map((ch) => (
+                    <CheckRow key={ch.id} check={ch} onJump={() => onJumpToPhase(ch.phase)} />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="pl-3 py-1.5 border-l-2 border-[#1B6B40] text-[11px] text-[#53524D]">
+                Sve provjere nosivosti tla, zidova, potresne otpornosti, ploča i krovišta u potpunosti zadovoljavaju Eurokod 2, 6, 7 i 8.
+              </div>
+            )}
+
+            {/* LEVEL 3: PROGRESSIVE DISCLOSURE FOR PASSING CHECKS */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPassingChecks((v) => !v)}
+                className="w-full flex items-center justify-between py-2 border-t border-b border-[#141413]/10 text-[11px] font-medium text-[#53524D] hover:text-[#141413] cursor-pointer transition"
+              >
+                <span>Zadovoljene provjere Eurokoda ({structuralPassing.length})</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    showPassingChecks ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {showPassingChecks && (
+                <div className="divide-y divide-[#141413]/8">
+                  {structuralPassing.map((ch) => (
+                    <CheckRow key={ch.id} check={ch} compact onJump={() => onJumpToPhase(ch.phase)} />
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ================= TAB 2: FIZIKA ZGRADE ================= */}
+        {activeTab === 'physics' && (
+          <>
+            {/* LEVEL 1: ENERGY VERDICT */}
+            <div className="pb-5 border-b border-[#141413]/10 flex items-end justify-between gap-4">
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
+                  Energetski razred RH
+                </div>
+                <div className="flex items-baseline gap-2.5 mt-1">
+                  <span className={`text-3xl font-light tracking-[-0.04em] font-mono ${ENERGY_ACCENT[physics.energyClass]}`}>
+                    {physics.energyClass}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold ${
+                      physics.nzebPass ? 'text-[#1B6B40]' : 'text-[#B42318]'
+                    }`}
+                  >
+                    {physics.nzebPass ? 'nZEB standard ispunjen' : 'Ne ispunjava nZEB'}
+                  </span>
+                </div>
+              </div>
+              <div className="text-right font-mono">
+                <div className="text-sm font-semibold text-[#141413]">
+                  ~{physics.annualHeatingCostEur} €/god
+                </div>
+                <div className="text-[10px] text-[#87857E]">
+                  Q&apos;&apos; {physics.qHndKwhM2a} · E_prim {physics.ePrimKwhM2a}
+                </div>
+              </div>
+            </div>
+
+            {/* U-VALUE COMPARISON BARS (Minimal Swiss Metric Tracks) */}
+            <div className="space-y-3">
+              <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
+                Toplinska prolaznost ovojnice (W/m²K vs nZEB limit)
+              </div>
+              <UValueTrack label="Vanjski zid (U_zid)" value={physics.uWall} limit={physics.uWallLimit} />
+              <UValueTrack label="Krov (U_krov)" value={physics.uRoof} limit={physics.uRoofLimit} />
+              <UValueTrack label="Pod na tlu (U_pod)" value={physics.uFloor} limit={physics.uFloorLimit} />
+              <UValueTrack label="Stolarija (U_w)" value={physics.uWindow} limit={physics.uWindowLimit} />
+            </div>
+
+            {/* ARCHITECTURAL 2D WALL SECTION + TEMPERATURE GRADIENT */}
+            <div className="pt-4 border-t border-[#141413]/10 space-y-3">
+              <div className="flex items-baseline justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
+                  Presjek vanjskog zida · {totalWallThickMm} mm
+                </span>
+                <span className="text-[10px] font-mono text-[#53524D]">
+                  +20°C → {physics.wallLayers[physics.wallLayers.length - 1]?.tempEndC}°C
+                </span>
+              </div>
+
+              <div className="flex h-10 w-full rounded-[2px] overflow-hidden border border-[#141413]/20">
+                {physics.wallLayers.map((layer, idx) => {
+                  const pct = Math.max(4, (layer.thicknessMm / Math.max(1, totalWallThickMm)) * 100);
+                  return (
+                    <div
+                      key={idx}
+                      style={{ width: `${pct}%`, backgroundColor: layer.colorHex }}
+                      className="h-full border-r border-[#141413]/25 last:border-r-0 flex items-center justify-center"
+                      title={`${layer.name}: ${layer.thicknessMm} mm (λ=${layer.lambda}, T: ${layer.tempStartC}°C → ${layer.tempEndC}°C)`}
+                    >
+                      {pct >= 15 && (
+                        <span className="text-[9px] font-mono font-semibold text-[#141413] bg-white/80 px-1 rounded-[2px]">
+                          {layer.thicknessMm}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="divide-y divide-[#141413]/8">
+                {physics.wallLayers.map((l, idx) => (
+                  <div key={idx} className="flex items-center justify-between py-1.5 text-[11px] gap-2">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-[2px] border border-black/15 shrink-0"
+                        style={{ backgroundColor: l.colorHex }}
+                      />
+                      <span className="truncate text-[#2A2927]">{l.name}</span>
+                    </span>
+                    <span className="font-mono text-[10.5px] text-[#53524D] shrink-0">
+                      {l.thicknessMm} mm · λ {l.lambda} · <strong className="text-[#141413]">{l.tempEndC}°C</strong>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* GLASER CONDENSATION & ACOUSTICS */}
+            <div className="pt-4 border-t border-[#141413]/10 space-y-4">
+              <div
+                className={`pl-3 py-1 border-l-2 ${
+                  physics.condensationRisk === 'high'
+                    ? 'border-[#B42318]'
+                    : physics.condensationRisk === 'moderate'
+                      ? 'border-[#9A5807]'
+                      : 'border-[#1B6B40]'
+                }`}
+              >
+                <div className="text-[11px] font-semibold text-[#141413]">
+                  Paropropusnost &amp; kondenzacija (Glaser ISO 13788) —{' '}
+                  <span
+                    className={
+                      physics.condensationRisk === 'high'
+                        ? 'text-[#B42318]'
+                        : physics.condensationRisk === 'moderate'
+                          ? 'text-[#9A5807]'
+                          : 'text-[#1B6B40]'
+                    }
+                  >
+                    {physics.condensationRisk === 'none'
+                      ? 'Sigurno'
+                      : physics.condensationRisk === 'moderate'
+                        ? 'Oprez'
+                        : 'Kritično'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#53524D] mt-0.5 leading-relaxed">
+                  {physics.condensationNote}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-6 gap-y-3 pt-2 border-t border-[#141413]/8">
+                <Datum
+                  label="Zvučna izolacija fasade"
+                  value={`R'_w ${physics.facadeRwDb} dB`}
+                  sub={`Zid ${physics.wallRwDb} dB · Prozor ${physics.windowRwDb} dB`}
+                />
+                <Datum
+                  label="Udarni zvuk & ljetni pomak"
+                  value={`L'_n ${physics.impactSoundLnwDb} dB`}
+                  sub={`Fazni pomak ${physics.phaseShiftHours} h · Staklo ${physics.glazingRatioPct}%`}
+                />
+              </div>
+            </div>
+
+            {/* Physics Issues if any */}
+            {physicsIssues.length > 0 && (
+              <div className="pt-4 border-t border-[#141413]/10 space-y-2.5">
+                <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
+                  Odstupanja fizike zgrade ({physicsIssues.length})
+                </div>
+                {physicsIssues.map((ch) => (
+                  <CheckRow key={ch.id} check={ch} onJump={() => onJumpToPhase(ch.phase)} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ================= TAB 3: TROŠKOVNIK (BOM) & EXPORTS ================= */}
+        {activeTab === 'bom' && (
+          <>
+            {/* LEVEL 1: MONUMENTAL TOTAL */}
+            <div className="pb-5 border-b border-[#141413]/10">
+              <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
+                Procijenjena vrijednost gradnje (ključ u ruke, s PDV 25%)
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
+                <span className="text-2xl font-semibold font-mono tracking-[-0.03em] text-[#141413]">
+                  {bom.grandTotalEur.toLocaleString('hr-HR')} €
+                </span>
+                <span className="font-mono text-xs text-[#53524D]">
+                  {bom.costPerM2GrossEur.toLocaleString('hr-HR')} €/m²
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] font-mono text-[#87857E]">
+                Osnovica {bom.subtotalMaterialAndWorkEur.toLocaleString('hr-HR')} € + PDV {bom.vat25Eur.toLocaleString('hr-HR')} €
+              </div>
+
+              {/* Clean Export Actions */}
+              <div className="flex items-center gap-2 mt-4">
+                <button
+                  onClick={() => exportEngineeringPdfReport(config, structural, physics, bom)}
+                  className="flex-1 py-2 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <FileText className="w-3.5 h-3.5" /> PDF Elaborat
+                </button>
+                <button
+                  onClick={() => exportBomToCsv(bom, config.projectName)}
+                  className="py-2 px-3 rounded-[4px] border border-[#141413]/18 hover:border-[#141413]/45 text-[#141413] text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
+                </button>
+                <button
+                  onClick={() => exportProjectToJson(config, structural, physics, bom)}
+                  className="py-2 px-3 rounded-[4px] border border-[#141413]/18 hover:border-[#141413]/45 text-[#141413] text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Download className="w-3.5 h-3.5" /> JSON
+                </button>
+              </div>
+            </div>
+
+            {/* LEVEL 2: KEY MATERIAL QUANTITIES (Clean Typographic Matrix) */}
+            <div className="grid grid-cols-3 gap-x-4 gap-y-3.5 pb-5 border-b border-[#141413]/10">
+              <Datum label="Beton" value={`${bom.totalConcreteM3} m³`} />
+              <Datum label="Čelik B500B" value={`${(bom.totalRebarKg / 1000).toFixed(2)} t`} />
+              <Datum
+                label="Blokovi"
+                value={
+                  bom.totalMasonryUnits > 0
+                    ? `${bom.totalMasonryUnits.toLocaleString('hr-HR')} kom`
+                    : 'AB zid'
+                }
+              />
+              <Datum label="Izolacija" value={`${bom.totalInsulationM2} m²`} />
+              <Datum label="Stolarija" value={`${bom.totalGlazingM2} m²`} />
+              <Datum
+                label="Bruto / Neto"
+                value={`${Math.round(bom.grossAreaM2)} / ${Math.round(bom.netAreaM2)} m²`}
+              />
+            </div>
+
+            {/* PHASE COST DISTRIBUTION */}
+            <div className="space-y-2 pb-4 border-b border-[#141413]/10">
+              <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
+                Raspodjela po fazama (bez PDV-a)
+              </div>
+              {bom.byPhase.map((bp) => (
+                <div key={bp.phase} className="space-y-1">
+                  <div className="flex justify-between text-[11px]">
+                    <span className="text-[#2A2927]">
+                      <span className="font-mono text-[#87857E] mr-1.5">F{bp.phase}</span>
+                      {bp.phaseName}
+                    </span>
+                    <span className="font-mono text-[#141413]">
+                      {bp.totalEur.toLocaleString('hr-HR')} €{' '}
+                      <span className="text-[#87857E]">({bp.pct}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-[3px] bg-[#141413]/8 overflow-hidden">
+                    <div className="h-full bg-[#141413]" style={{ width: `${bp.pct}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* LEVEL 3: ITEMIZED BOM LINES */}
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowAllBomLines((v) => !v)}
+                className="w-full flex items-center justify-between py-1.5 text-[10px] font-mono uppercase tracking-[0.1em] text-[#53524D] hover:text-[#141413] cursor-pointer"
+              >
+                <span>Detaljne stavke troškovnika ({bom.items.length})</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    showAllBomLines ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {showAllBomLines && (
+                <div className="divide-y divide-[#141413]/8 mt-1">
+                  {bom.items.map((it) => (
+                    <div key={it.code} className="py-2 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[11.5px] font-medium text-[#141413] leading-snug">
+                          <span className="font-mono text-[10px] text-[#B8502A] mr-1.5">{it.code}</span>
+                          {it.name}
+                        </div>
+                        <div className="text-[10.5px] text-[#6B6A64] mt-0.5 truncate">
+                          {it.brand} · {it.quantity} {it.unit} ×{' '}
+                          {it.unitPriceEur.toLocaleString('hr-HR', { maximumFractionDigits: 2 })} €
+                        </div>
+                      </div>
+                      <div className="font-mono text-[11.5px] font-semibold text-[#141413] shrink-0">
+                        {it.totalEur.toLocaleString('hr-HR')} €
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- Editorial Data Primitives ---------- */
+
+const Datum: React.FC<{
+  label: string;
+  value: string;
+  sub?: string;
+  danger?: boolean;
+}> = ({ label, value, sub, danger }) => (
+  <div>
+    <div className="text-[10px] uppercase tracking-[0.07em] text-[#87857E]">{label}</div>
+    <div
+      className={`font-mono text-[13px] font-semibold mt-0.5 ${
+        danger ? 'text-[#B42318]' : 'text-[#141413]'
+      }`}
+    >
+      {value}
+    </div>
+    {sub && <div className="text-[10.5px] text-[#6B6A64] mt-0.5 leading-snug">{sub}</div>}
+  </div>
+);
+
+const UValueTrack: React.FC<{ label: string; value: number; limit: number }> = ({
+  label,
+  value,
+  limit,
+}) => {
+  const pass = value <= limit;
+  const maxRef = limit * 1.45;
+  const pct = Math.min(100, (value / maxRef) * 100);
+  const limitPct = Math.min(95, (limit / maxRef) * 100);
+
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between text-[11px]">
+        <span className="text-[#2A2927]">{label}</span>
+        <span className={`font-mono font-semibold ${pass ? 'text-[#1B6B40]' : 'text-[#B42318]'}`}>
+          {value.toFixed(2)}{' '}
+          <span className="text-[#87857E] font-normal">/ ≤ {limit.toFixed(2)}</span>
+        </span>
+      </div>
+      <div className="relative h-[4px] bg-[#141413]/10">
+        <div
+          className={`h-full transition-all duration-300 ${pass ? 'bg-[#141413]' : 'bg-[#B42318]'}`}
+          style={{ width: `${pct}%` }}
+        />
+        <div
+          className="absolute -top-1 -bottom-1 w-[1.5px] bg-[#B8502A]"
+          style={{ left: `${limitPct}%` }}
+          title={`nZEB granica: ${limit}`}
+        />
+      </div>
+    </div>
+  );
+};
+
+const CheckRow: React.FC<{
+  check: EngineeringCheck;
+  compact?: boolean;
+  onJump: () => void;
+}> = ({ check, compact, onJump }) => {
+  const accentBorder =
+    check.status === 'error'
+      ? 'border-l-[#B42318]'
+      : check.status === 'warning'
+        ? 'border-l-[#9A5807]'
+        : 'border-l-[#1B6B40]';
+
+  return (
+    <div
+      onClick={onJump}
+      className={`group cursor-pointer transition ${
+        compact
+          ? 'py-2.5 flex items-start justify-between gap-2 hover:bg-[#EFEDE8]/50 px-1'
+          : `pl-3 pr-2 py-2 border-l-2 ${accentBorder} bg-[#EFEDE8]/45 hover:bg-[#EFEDE8]/85`
+      }`}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="font-semibold text-[12px] text-[#141413] leading-snug flex items-center gap-1">
+            <span>{check.title}</span>
+            <ArrowUpRight className="w-3 h-3 text-[#87857E] opacity-0 group-hover:opacity-100 transition shrink-0" />
+          </div>
+          {check.utilizationPct !== undefined && (
+            <span
+              className={`font-mono text-[10.5px] font-semibold shrink-0 ${
+                check.utilizationPct > 100
+                  ? 'text-[#B42318]'
+                  : check.utilizationPct > 84
+                    ? 'text-[#9A5807]'
+                    : 'text-[#1B6B40]'
+              }`}
+            >
+              {check.utilizationPct}%
+            </span>
+          )}
+        </div>
+        <div className="text-[10px] font-mono text-[#87857E] mt-0.5">
+          {check.codeRef} · Faza {check.phase} · {check.actualValue}
+        </div>
+        {!compact && (
+          <>
+            <p className="text-[11px] text-[#53524D] mt-1 leading-relaxed">{check.explanation}</p>
+            {check.recommendation && (
+              <p className="text-[11px] font-medium text-[#141413] mt-1">
+                → {check.recommendation}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

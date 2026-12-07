@@ -1,0 +1,520 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  Box,
+  Grid,
+  Layers,
+  Lock,
+  PanelLeft,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { EngineeringDashboard } from './components/EngineeringDashboard';
+import { FloorplanEditorModal } from './components/FloorplanEditorModal';
+import { PhaseConfigurator } from './components/PhaseConfigurator';
+import { Viewport3D, type InspectorTabId } from './components/Viewport3D';
+import { PHASES } from './data/materials';
+import { BUILDING_PRESETS } from './data/presets';
+import { computeBom } from './engine/bom';
+import { evaluateBuildingPhysics } from './engine/buildingPhysics';
+import { evaluateStructure } from './engine/structural';
+import type {
+  BuildingConfig,
+  BuildingTypeId,
+  ConstructionMode,
+  InspectionSettings,
+  ViewMode,
+} from './types/building';
+
+type MobilePane = 'viewport' | 'materials' | 'engineering';
+
+export function App() {
+  const [config, setConfig] = useState<BuildingConfig>(() =>
+    structuredClone(BUILDING_PRESETS.house.config),
+  );
+  const [mode, setMode] = useState<ConstructionMode>('guided_free');
+  const [currentPhase, setCurrentPhase] = useState<number>(8);
+
+  // Desktop & Tablet drawer states (3D stage is hero by default; Inspector opens cleanly on demand)
+  const [configuratorOpen, setConfiguratorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('statics');
+  const [showFloorplan, setShowFloorplan] = useState(false);
+
+  // Dedicated mobile workspace navigation
+  const [mobilePane, setMobilePane] = useState<MobilePane>('viewport');
+
+  const [inspection, setInspection] = useState<InspectionSettings>({
+    viewMode: 'realistic',
+    sectionYRatio: 0.55,
+    sectionXRatio: 0.55,
+    enableSectionY: true,
+    enableSectionX: false,
+    sunAzimuthDeg: 38,
+    sunElevationDeg: 46,
+    simulation: 'seismic',
+    simulationIntensity: 1.0,
+    showDimensions: true,
+    showTerrain: true,
+  });
+
+  const structural = useMemo(() => evaluateStructure(config), [config]);
+  const physics = useMemo(() => evaluateBuildingPhysics(config), [config]);
+  const bom = useMemo(() => computeBom(config, structural), [config, structural]);
+  const allChecks = useMemo(
+    () => [...structural.checks, ...physics.checks],
+    [structural.checks, physics.checks],
+  );
+
+  const errorCount = useMemo(
+    () => allChecks.filter((c) => c.status === 'error').length,
+    [allChecks],
+  );
+
+  const getPhaseStatus = useCallback(
+    (phaseId: number): 'error' | 'warning' | 'pass' => {
+      const ch = allChecks.filter((c) => c.phase === phaseId);
+      if (ch.some((c) => c.status === 'error')) return 'error';
+      if (ch.some((c) => c.status === 'warning')) return 'warning';
+      return 'pass';
+    },
+    [allChecks],
+  );
+
+  const firstBlockingErrorPhase = useMemo(() => {
+    for (let p = 0; p <= 8; p++) {
+      if (getPhaseStatus(p) === 'error') return p;
+    }
+    return 99;
+  }, [getPhaseStatus]);
+
+  const canEnterPhase = useCallback(
+    (phaseId: number) => {
+      if (mode !== 'guided_strict') return true;
+      return phaseId <= firstBlockingErrorPhase;
+    },
+    [mode, firstBlockingErrorPhase],
+  );
+
+  const visiblePhase = mode === 'sandbox' ? 8 : currentPhase;
+
+  const handleUpdateConfig = useCallback((patch: Partial<BuildingConfig>) => {
+    setConfig((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSelectPreset = (typeId: BuildingTypeId) => {
+    setConfig(structuredClone(BUILDING_PRESETS[typeId].config));
+    if (mode === 'guided_strict') {
+      setCurrentPhase(0);
+    }
+  };
+
+  const handleStartFromScratch = () => {
+    setMode('guided_strict');
+    setCurrentPhase(0);
+    setConfiguratorOpen(true);
+    setInspection((prev) => ({ ...prev, viewMode: 'realistic' }));
+  };
+
+  const handleUpdateInspection = useCallback((patch: Partial<InspectionSettings>) => {
+    setInspection((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleOpenInspectorTab = useCallback((tab: InspectorTabId) => {
+    setInspectorTab(tab);
+    setInspectorOpen(true);
+    setMobilePane('engineering');
+  }, []);
+
+  // Keyboard accessibility & pro workflow shortcuts (1-5 view modes, F floorplan, E inspector, [/] phases, Esc close)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'Escape') {
+        if (showFloorplan) setShowFloorplan(false);
+        else if (inspectorOpen) setInspectorOpen(false);
+        return;
+      }
+
+      const modeMap: Record<string, ViewMode> = {
+        '1': 'realistic',
+        '2': 'section',
+        '3': 'xray_rebar',
+        '4': 'thermal',
+        '5': 'simulation',
+      };
+      if (modeMap[e.key]) {
+        handleUpdateInspection({
+          viewMode: modeMap[e.key],
+          simulation: modeMap[e.key] === 'simulation' ? 'seismic' : inspection.simulation,
+        });
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'f') {
+        setShowFloorplan((v) => !v);
+      } else if (e.key.toLowerCase() === 'e') {
+        setInspectorOpen((v) => !v);
+      } else if (e.key === '[') {
+        setCurrentPhase((p) => Math.max(0, p - 1));
+      } else if (e.key === ']') {
+        setCurrentPhase((p) => {
+          const next = Math.min(8, p + 1);
+          return canEnterPhase(next) ? next : p;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showFloorplan, inspectorOpen, canEnterPhase, handleUpdateInspection, inspection.simulation]);
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#EAE8E2] text-[#141413]">
+      {/* ===================================================================== */}
+      {/* TOP ARCHITECTURAL HEADER (48px — Precision Hairline, Zero Clutter)    */}
+      {/* ===================================================================== */}
+      <header className="h-12 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-3 bg-[#FCFBF8] border-b border-[#141413]/10 z-30">
+        {/* Left: Monogram, Wordmark & Preset Selector */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={() => setConfiguratorOpen((v) => !v)}
+            className={`hidden md:flex p-1.5 rounded-[4px] transition cursor-pointer ${
+              configuratorOpen
+                ? 'bg-[#EFEDE8] text-[#141413]'
+                : 'text-[#53524D] hover:bg-[#EFEDE8] hover:text-[#141413]'
+            }`}
+            title={configuratorOpen ? 'Sakrij panel materijala' : 'Prikaži panel materijala'}
+          >
+            <PanelLeft className="w-4 h-4" />
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Minimal geometric architectural monogram */}
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <path d="M2 15.5V6.2L9 2L16 6.2V15.5" stroke="#141413" strokeWidth="1.5" />
+              <path d="M2 15.5H16" stroke="#141413" strokeWidth="1.5" />
+              <path d="M9 2V15.5" stroke="#B8502A" strokeWidth="1.35" />
+            </svg>
+            <span className="text-xs font-semibold tracking-[0.14em] uppercase text-[#141413]">
+              STRUKTURA
+            </span>
+          </div>
+
+          <div className="w-px h-4 bg-[#141413]/12 hidden sm:block" />
+
+          <select
+            aria-label="Predložak građevine"
+            value={config.buildingType}
+            onChange={(e) => handleSelectPreset(e.target.value as BuildingTypeId)}
+            className="text-xs font-medium text-[#141413] bg-transparent hover:bg-[#EFEDE8]/70 px-2 py-1 rounded-[4px] cursor-pointer truncate max-w-[165px] sm:max-w-[215px] transition"
+          >
+            {Object.values(BUILDING_PRESETS).map((pr) => (
+              <option key={pr.id} value={pr.id}>
+                {pr.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Center: Porsche-Style Horizontal Phase Progression Timeline (Desktop lg+) */}
+        <nav
+          aria-label="Faze gradnje"
+          className="hidden xl:flex items-center h-full gap-0.5"
+        >
+          {PHASES.map((p) => {
+            const status = getPhaseStatus(p.id);
+            const locked = !canEnterPhase(p.id);
+            const active = p.id === currentPhase;
+            return (
+              <button
+                key={p.id}
+                disabled={locked}
+                onClick={() => {
+                  setCurrentPhase(p.id);
+                  setConfiguratorOpen(true);
+                }}
+                title={`Faza ${p.id}: ${p.title}`}
+                className={`relative h-full px-2.5 flex items-center gap-1.5 text-[11px] transition border-b-2 ${
+                  locked
+                    ? 'border-transparent text-[#141413]/25 cursor-not-allowed'
+                    : active
+                      ? 'border-[#141413] text-[#141413] font-semibold cursor-pointer'
+                      : 'border-transparent text-[#6B6A64] hover:text-[#141413] cursor-pointer'
+                }`}
+              >
+                <span
+                  className={`font-mono text-[10px] ${
+                    active ? 'text-[#B8502A] font-semibold' : 'opacity-70'
+                  }`}
+                >
+                  0{p.id}
+                </span>
+                <span className={active ? 'inline' : 'hidden 2xl:inline'}>{p.shortTitle}</span>
+                {locked ? (
+                  <Lock className="w-2.5 h-2.5 text-[#141413]/30" />
+                ) : status === 'error' ? (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#B42318]" />
+                ) : status === 'warning' ? (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#9A5807]" />
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Right: Mode Control + 2D Floorplan + Engineering Inspector Toggle */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Restrained 3-way construction mode switch */}
+          <div className="hidden lg:flex items-center p-0.5 rounded-[4px] bg-[#EFEDE8] text-[11px]">
+            {(
+              [
+                ['guided_strict', 'Strogi'],
+                ['guided_free', 'Faze'],
+                ['sandbox', 'Sve'],
+              ] as [ConstructionMode, string][]
+            ).map(([mId, lbl]) => (
+              <button
+                key={mId}
+                onClick={() => setMode(mId)}
+                className={`px-2 py-1 rounded-[3px] font-medium transition cursor-pointer ${
+                  mode === mId
+                    ? 'bg-white text-[#141413] shadow-xs font-semibold'
+                    : 'text-[#53524D] hover:text-[#141413]'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={handleStartFromScratch}
+            className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-[4px] text-[11px] font-medium text-[#B8502A] hover:bg-[#B8502A]/8 transition cursor-pointer"
+            title="Pokreni strogu gradnju korak po korak od parcele i temelja"
+          >
+            Od temelja
+          </button>
+
+          <button
+            onClick={() => setShowFloorplan(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
+            title="Interaktivni 2D tlocrt (tipka F)"
+          >
+            <Grid className="w-3.5 h-3.5 text-[#53524D]" />
+            <span className="hidden sm:inline">2D Tlocrt</span>
+          </button>
+
+          <button
+            onClick={() => setInspectorOpen((v) => !v)}
+            className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-medium transition cursor-pointer ${
+              inspectorOpen
+                ? 'bg-[#141413] text-[#F6F5F1]'
+                : 'bg-[#EFEDE8] hover:bg-[#E4E1D9] text-[#141413]'
+            }`}
+            title="Inženjerski elaborat i troškovnik (tipka E)"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Elaborat</span>
+            {errorCount > 0 && (
+              <span
+                className={`font-mono text-[10px] px-1.5 rounded-full font-semibold ${
+                  inspectorOpen
+                    ? 'bg-[#B42318] text-white'
+                    : 'bg-[#B42318]/15 text-[#B42318]'
+                }`}
+              >
+                {errorCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* COMPACT PHASE RAIL FOR TABLET & SMALL DESKTOP (< xl) */}
+      <div className="xl:hidden shrink-0 flex items-center gap-1 px-3 py-1.5 bg-[#F6F5F1] border-b border-[#141413]/10 overflow-x-auto no-scrollbar">
+        {PHASES.map((p) => {
+          const status = getPhaseStatus(p.id);
+          const locked = !canEnterPhase(p.id);
+          const active = p.id === currentPhase;
+          return (
+            <button
+              key={p.id}
+              disabled={locked}
+              onClick={() => {
+                setCurrentPhase(p.id);
+                if (mobilePane === 'engineering') setMobilePane('materials');
+              }}
+              className={`px-2.5 py-1 rounded-[3px] text-[11px] whitespace-nowrap flex items-center gap-1.5 transition ${
+                locked
+                  ? 'text-[#141413]/25 cursor-not-allowed'
+                  : active
+                    ? 'bg-[#141413] text-[#F6F5F1] font-medium cursor-pointer'
+                    : 'text-[#53524D] hover:bg-[#141413]/6 cursor-pointer'
+              }`}
+            >
+              <span className="font-mono text-[10px]">0{p.id}</span>
+              <span>{p.shortTitle}</span>
+              {status === 'error' && !locked && (
+                <span className="w-1.5 h-1.5 rounded-full bg-[#B42318]" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ===================================================================== */}
+      {/* DESKTOP & TABLET SPATIAL WORKSPACE (md+)                              */}
+      {/* ===================================================================== */}
+      <main className="hidden md:flex flex-1 min-h-0 relative overflow-hidden">
+        {/* LEFT PHASE CONFIGURATOR: Docked on lg+, Slide-Over on md tablet */}
+        {configuratorOpen && (
+          <aside className="w-[360px] xl:w-[376px] shrink-0 h-full border-r border-[#141413]/10 z-20 lg:relative absolute inset-y-0 left-0 shadow-xl lg:shadow-none">
+            <PhaseConfigurator
+              config={config}
+              activePhase={currentPhase}
+              mode={mode}
+              allChecks={allChecks}
+              onChangePhase={setCurrentPhase}
+              onUpdateConfig={handleUpdateConfig}
+              onOpenFloorplan={() => setShowFloorplan(true)}
+            />
+          </aside>
+        )}
+
+        {/* HERO FULL-BLEED 3D ARCHITECTURAL STAGE */}
+        <section className="flex-1 min-w-0 h-full relative">
+          <Viewport3D
+            config={config}
+            structural={structural}
+            physics={physics}
+            bom={bom}
+            visiblePhase={visiblePhase}
+            inspection={inspection}
+            onUpdateInspection={handleUpdateInspection}
+            onOpenInspectorTab={handleOpenInspectorTab}
+          />
+        </section>
+
+        {/* RIGHT SLIDE-OVER ENGINEERING INSPECTOR DRAWER */}
+        {inspectorOpen && (
+          <aside className="w-[420px] xl:w-[448px] h-full absolute inset-y-0 right-0 z-25 border-l border-[#141413]/12 shadow-2xl">
+            <EngineeringDashboard
+              config={config}
+              structural={structural}
+              physics={physics}
+              bom={bom}
+              activeTab={inspectorTab}
+              onChangeTab={setInspectorTab}
+              onJumpToPhase={(p) => {
+                setCurrentPhase(p);
+                setConfiguratorOpen(true);
+              }}
+              onClose={() => setInspectorOpen(false)}
+            />
+          </aside>
+        )}
+      </main>
+
+      {/* ===================================================================== */}
+      {/* INTENTIONAL MOBILE WORKSPACE (< md: 3 dedicated full-height panes)    */}
+      {/* ===================================================================== */}
+      <main className="flex md:hidden flex-1 min-h-0 flex-col overflow-hidden">
+        <div className="flex-1 min-h-0 relative overflow-hidden">
+          {/* Keep 3D viewport mounted when active */}
+          <div className={mobilePane === 'viewport' ? 'w-full h-full' : 'hidden'}>
+            <Viewport3D
+              config={config}
+              structural={structural}
+              physics={physics}
+              bom={bom}
+              visiblePhase={visiblePhase}
+              inspection={inspection}
+              onUpdateInspection={handleUpdateInspection}
+              onOpenInspectorTab={handleOpenInspectorTab}
+            />
+          </div>
+
+          {mobilePane === 'materials' && (
+            <div className="w-full h-full">
+              <PhaseConfigurator
+                config={config}
+                activePhase={currentPhase}
+                mode={mode}
+                allChecks={allChecks}
+                onChangePhase={setCurrentPhase}
+                onUpdateConfig={handleUpdateConfig}
+                onOpenFloorplan={() => setShowFloorplan(true)}
+              />
+            </div>
+          )}
+
+          {mobilePane === 'engineering' && (
+            <div className="w-full h-full">
+              <EngineeringDashboard
+                config={config}
+                structural={structural}
+                physics={physics}
+                bom={bom}
+                activeTab={inspectorTab}
+                onChangeTab={setInspectorTab}
+                onJumpToPhase={(p) => {
+                  setCurrentPhase(p);
+                  setMobilePane('materials');
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Dedicated Mobile Bottom Tab Bar */}
+        <nav className="h-13 shrink-0 grid grid-cols-3 bg-[#FCFBF8] border-t border-[#141413]/10 text-[11px] font-medium">
+          <button
+            onClick={() => setMobilePane('viewport')}
+            className={`flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              mobilePane === 'viewport' ? 'text-[#141413] font-semibold' : 'text-[#87857E]'
+            }`}
+          >
+            <Box className="w-4 h-4" />
+            <span>3D Model</span>
+          </button>
+          <button
+            onClick={() => setMobilePane('materials')}
+            className={`flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              mobilePane === 'materials' ? 'text-[#141413] font-semibold' : 'text-[#87857E]'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>Materijali (F{currentPhase})</span>
+          </button>
+          <button
+            onClick={() => setMobilePane('engineering')}
+            className={`flex flex-col items-center justify-center gap-0.5 cursor-pointer relative ${
+              mobilePane === 'engineering' ? 'text-[#141413] font-semibold' : 'text-[#87857E]'
+            }`}
+          >
+            <div className="relative">
+              <Activity className="w-4 h-4" />
+              {errorCount > 0 && (
+                <span className="absolute -top-1 -right-2 w-2 h-2 rounded-full bg-[#B42318]" />
+              )}
+            </div>
+            <span>Inženjering</span>
+          </button>
+        </nav>
+      </main>
+
+      {/* SWISS ARCHITECTURAL 2D FLOORPLAN MODAL */}
+      {showFloorplan && (
+        <FloorplanEditorModal
+          config={config}
+          maxClearSpanM={structural.maxClearSpanM}
+          onUpdateFloorplan={(layout) => handleUpdateConfig({ floorplan: layout })}
+          onClose={() => setShowFloorplan(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;

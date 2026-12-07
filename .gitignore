@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Production build
+dist/
+
+# Archives & OS files
+*.zip
+.DS_Store
+
+# Environment variables
+.env
+.env.*

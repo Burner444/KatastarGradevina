@@ -1,0 +1,1369 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronDown,
+  Grid,
+  Lock,
+} from 'lucide-react';
+import {
+  CLIMATE_ZONES,
+  CONCRETE_CLASSES,
+  FACADE_COLOR_SWATCHES,
+  FACADE_INSULATIONS,
+  FACADE_RENDERS,
+  FLOOR_SCREEDS,
+  FOUNDATION_TYPES,
+  FOUNDATION_XPS,
+  GLAZINGS,
+  HVAC_SYSTEMS,
+  INTERIOR_PLASTERS,
+  MASONRY_CATALOG,
+  MORTARS,
+  PARTITION_WALLS,
+  PHASES,
+  REBAR_BAR_CONFIGS,
+  REBAR_MESHES,
+  ROOF_COVERINGS,
+  ROOF_INSULATIONS,
+  ROOF_SHAPES,
+  ROOF_STRUCTURES,
+  SEISMIC_ZONES,
+  SHADING_OPTIONS,
+  SLAB_TYPES,
+  SOIL_CLASSES,
+  TIE_COLUMN_REBARS,
+  WATERPROOFINGS,
+  WINDOW_COLORS,
+  WINDOW_INSTALLS,
+  WINDOW_PROFILES,
+} from '../data/materials';
+import type {
+  BuildingConfig,
+  ClimateZoneId,
+  ConcreteClassId,
+  ConstructionMode,
+  EngineeringCheck,
+  FacadeInsulationId,
+  FacadeRenderId,
+  FloorScreedId,
+  FoundationTypeId,
+  FoundationXpsId,
+  GlazingId,
+  GroundwaterLevel,
+  HvacSystemId,
+  InteriorPlasterId,
+  MasonryId,
+  MortarId,
+  PartitionWallId,
+  RebarBarConfigId,
+  RebarMeshId,
+  RoofCoveringId,
+  RoofInsulationId,
+  RoofShapeId,
+  RoofStructureId,
+  SeismicZoneId,
+  ShadingId,
+  SlabTypeId,
+  SlopeDirection,
+  SoilClassId,
+  TieColumnRebarId,
+  WaterproofingId,
+  WindowColorId,
+  WindowInstallId,
+  WindowProfileId,
+} from '../types/building';
+
+interface PhaseConfiguratorProps {
+  config: BuildingConfig;
+  activePhase: number;
+  mode: ConstructionMode;
+  allChecks: EngineeringCheck[];
+  onChangePhase: (phase: number) => void;
+  onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
+  onOpenFloorplan: () => void;
+}
+
+export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
+  config,
+  activePhase,
+  mode,
+  allChecks,
+  onChangePhase,
+  onUpdateConfig,
+  onOpenFloorplan,
+}) => {
+  const currentPhaseInfo = PHASES[activePhase];
+  const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
+  const currentPhaseErrors = phaseChecks.filter((c) => c.status === 'error');
+  const currentPhaseIssues = phaseChecks.filter((c) => c.status !== 'pass');
+
+  const canAdvance =
+    activePhase < 8 && (mode !== 'guided_strict' || currentPhaseErrors.length === 0);
+
+  return (
+    <div className="flex flex-col h-full bg-[#FCFBF8] text-[#141413]">
+      {/* EDITORIAL PHASE HEADER */}
+      <div className="px-6 pt-5 pb-4 border-b border-[#141413]/10">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#B8502A] font-semibold">
+            Faza 0{currentPhaseInfo.id} / 08
+          </span>
+          {currentPhaseIssues.length === 0 ? (
+            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#1B6B40]">
+              Norma OK
+            </span>
+          ) : (
+            <span
+              className={`text-[10px] font-mono uppercase tracking-[0.08em] font-semibold ${
+                currentPhaseErrors.length > 0 ? 'text-[#B42318]' : 'text-[#9A5807]'
+              }`}
+            >
+              {currentPhaseErrors.length > 0
+                ? `${currentPhaseErrors.length} ${pluralError(currentPhaseErrors.length)}`
+                : `${currentPhaseIssues.length} upozorenje`}
+            </span>
+          )}
+        </div>
+
+        <h2 className="mt-1.5 text-[17px] font-semibold tracking-[-0.02em] text-[#141413] leading-snug">
+          {currentPhaseInfo.title}
+        </h2>
+        <p className="mt-1 text-xs text-[#53524D] leading-relaxed">
+          {currentPhaseInfo.description}
+        </p>
+
+        {/* Contextual Validation Strip — ONLY rendered when an actual issue exists */}
+        {currentPhaseIssues.length > 0 && (
+          <div className="mt-3.5 space-y-2">
+            {currentPhaseIssues.map((ch) => (
+              <div
+                key={ch.id}
+                className={`pl-3 py-1.5 pr-2 border-l-2 text-xs ${
+                  ch.status === 'error'
+                    ? 'border-[#B42318] bg-[#B42318]/[0.05]'
+                    : 'border-[#9A5807] bg-[#9A5807]/[0.05]'
+                }`}
+              >
+                <div
+                  className={`font-semibold leading-snug ${
+                    ch.status === 'error' ? 'text-[#B42318]' : 'text-[#9A5807]'
+                  }`}
+                >
+                  {ch.title}
+                </div>
+                <p className="mt-0.5 text-[11px] text-[#53524D] leading-snug">{ch.explanation}</p>
+                {ch.recommendation && (
+                  <p className="mt-1 text-[11px] font-medium text-[#141413]">
+                    Preporuka: {ch.recommendation}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* SCROLLABLE SPEC WORKSPACE */}
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        {/* ================= PHASE 0: SITE, DIMENSIONS & FLOORPLAN ================= */}
+        {activePhase === 0 && (
+          <>
+            <button
+              onClick={onOpenFloorplan}
+              className="w-full py-2.5 px-4 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Grid className="w-3.5 h-3.5 text-[#D9825B]" />
+                Uredi 2D tlocrt (zidovi, stupovi, otvori)
+              </span>
+              <span className="font-mono text-[10px] opacity-60">F</span>
+            </button>
+
+            <SpecGroup title="Gabariti građevine" defaultOpen>
+              <div className="grid grid-cols-2 gap-x-5 gap-y-4 pt-2">
+                <SliderField
+                  label="Širina (X)"
+                  value={config.widthM}
+                  min={6}
+                  max={20}
+                  step={0.5}
+                  unit="m"
+                  onChange={(v) => onUpdateConfig({ widthM: v })}
+                />
+                <SliderField
+                  label="Duljina (Z)"
+                  value={config.lengthM}
+                  min={6}
+                  max={16}
+                  step={0.5}
+                  unit="m"
+                  onChange={(v) => onUpdateConfig({ lengthM: v })}
+                />
+                <SliderField
+                  label="Nadzemne etaže"
+                  value={config.floors}
+                  min={1}
+                  max={5}
+                  step={1}
+                  unit="et."
+                  onChange={(v) => onUpdateConfig({ floors: v })}
+                />
+                <SliderField
+                  label="Svijetla visina"
+                  value={config.floorHeightM}
+                  min={2.6}
+                  max={3.4}
+                  step={0.1}
+                  unit="m"
+                  onChange={(v) => onUpdateConfig({ floorHeightM: v })}
+                />
+              </div>
+
+              <div className="pt-4 mt-4 border-t border-[#141413]/8">
+                <ToggleRow
+                  label="Podrum / Suteren"
+                  description="Ukopana AB etaža — preporučeno na padini > 12°"
+                  checked={config.hasBasement}
+                  onChange={(v) => onUpdateConfig({ hasBasement: v })}
+                />
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Teren i geotehnika (EC7)"
+              summary={`${config.terrainSlopeDeg}° · Tlo ${config.soilClass}`}
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <SliderField
+                  label="Nagib terena parcele"
+                  value={config.terrainSlopeDeg}
+                  min={0}
+                  max={28}
+                  step={1}
+                  unit="°"
+                  onChange={(v) => onUpdateConfig({ terrainSlopeDeg: v })}
+                />
+
+                <SegmentedControl
+                  label="Smjer pada terena"
+                  options={[
+                    { value: 'north_south', label: 'Sjever → Jug' },
+                    { value: 'east_west', label: 'Zapad → Istok' },
+                  ]}
+                  value={config.slopeDirection}
+                  onChange={(v) => onUpdateConfig({ slopeDirection: v as SlopeDirection })}
+                />
+
+                <SegmentedControl
+                  label="Podzemna voda"
+                  options={[
+                    { value: 'deep', label: 'Duboko (>4 m)' },
+                    { value: 'medium', label: 'Srednje (2–4 m)' },
+                    { value: 'high', label: 'Visoko (<2 m)' },
+                  ]}
+                  value={config.groundwaterLevel}
+                  onChange={(v) => onUpdateConfig({ groundwaterLevel: v as GroundwaterLevel })}
+                />
+
+                <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                  {Object.values(SOIL_CLASSES).map((s) => (
+                    <SpecOptionRow
+                      key={s.id}
+                      selected={config.soilClass === s.id}
+                      swatchHex={s.colorHex}
+                      title={s.name}
+                      subtitle={s.description}
+                      rightPrimary={`${s.allowableStressKpa} kPa`}
+                      rightSecondary={`S = ${s.soilFactorS}`}
+                      onClick={() => onUpdateConfig({ soilClass: s.id as SoilClassId })}
+                    />
+                  ))}
+                </div>
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Seizmička i klimatska zona (RH)"
+              summary={`${SEISMIC_ZONES[config.seismicZone].agG}g · ${CLIMATE_ZONES[config.climateZone].name.split(' ')[0]}`}
+              defaultOpen={false}
+            >
+              <div className="space-y-4 pt-2">
+                <div>
+                  <SubLabel>Potresna zona (HRN EN 1998-1)</SubLabel>
+                  <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                    {Object.values(SEISMIC_ZONES).map((sz) => (
+                      <SpecOptionRow
+                        key={sz.id}
+                        selected={config.seismicZone === sz.id}
+                        title={sz.name}
+                        subtitle={sz.regionExample}
+                        rightPrimary={`${sz.agG}g`}
+                        onClick={() => onUpdateConfig({ seismicZone: sz.id as SeismicZoneId })}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <SubLabel>Klimatska zona (nZEB / Snijeg / Bura)</SubLabel>
+                  <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                    {Object.values(CLIMATE_ZONES).map((cz) => (
+                      <SpecOptionRow
+                        key={cz.id}
+                        selected={config.climateZone === cz.id}
+                        title={cz.name}
+                        subtitle={cz.regionExample}
+                        rightPrimary={`${cz.snowLoadSkKnM2} kN/m²`}
+                        rightSecondary={`${cz.windBaseSpeedMs} m/s`}
+                        onClick={() => onUpdateConfig({ climateZone: cz.id as ClimateZoneId })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 1: FOUNDATIONS & REBAR ================= */}
+        {activePhase === 1 && (
+          <>
+            <SpecGroup title="Tip temeljenja" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(FOUNDATION_TYPES).map((ft) => (
+                  <SpecOptionRow
+                    key={ft.id}
+                    selected={config.foundationType === ft.id}
+                    title={ft.name}
+                    subtitle={ft.description}
+                    onClick={() => onUpdateConfig({ foundationType: ft.id as FoundationTypeId })}
+                  />
+                ))}
+              </div>
+
+              <div className="pt-4">
+                {config.foundationType === 'strip' ? (
+                  <div className="grid grid-cols-2 gap-4">
+                    <SliderField
+                      label="Širina trake"
+                      value={config.stripWidthMm}
+                      min={500}
+                      max={1000}
+                      step={100}
+                      unit="mm"
+                      onChange={(v) => onUpdateConfig({ stripWidthMm: v })}
+                    />
+                    <SliderField
+                      label="Dubina temelja"
+                      value={config.foundationDepthMm}
+                      min={600}
+                      max={1400}
+                      step={100}
+                      unit="mm"
+                      onChange={(v) => onUpdateConfig({ foundationDepthMm: v })}
+                    />
+                  </div>
+                ) : (
+                  <SliderField
+                    label="Debljina AB temeljne ploče"
+                    value={config.raftThicknessMm}
+                    min={250}
+                    max={550}
+                    step={50}
+                    unit="mm"
+                    onChange={(v) => onUpdateConfig({ raftThicknessMm: v })}
+                  />
+                )}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Klasa betona (HRN EN 206)"
+              summary={CONCRETE_CLASSES[config.concreteClass].name.split(' ')[1]}
+              defaultOpen
+            >
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(CONCRETE_CLASSES).map((cc) => (
+                  <SpecOptionRow
+                    key={cc.id}
+                    selected={config.concreteClass === cc.id}
+                    swatchHex="#9ca2a9"
+                    title={cc.name}
+                    subtitle={`${cc.brand} · ${cc.exposureClasses}`}
+                    rightPrimary={`${cc.fckMpa} MPa`}
+                    rightSecondary={`${cc.priceEurM3} €/m³`}
+                    onClick={() => onUpdateConfig({ concreteClass: cc.id as ConcreteClassId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Armatura temelja (Čelik B500B)"
+              summary={`${config.foundationRebarMesh} · ${config.foundationRebarBars}`}
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <NumericSegmented
+                  label="Armaturne mreže (donja + gornja zona)"
+                  options={Object.values(REBAR_MESHES).map((r) => ({
+                    value: r.id,
+                    label: r.id,
+                    sub: `Ø${r.barDiameterMm}/${r.spacingMm}`,
+                  }))}
+                  value={config.foundationRebarMesh}
+                  onChange={(v) => onUpdateConfig({ foundationRebarMesh: v as RebarMeshId })}
+                />
+
+                <div>
+                  <SubLabel>Uzdužne šipke i vilice</SubLabel>
+                  <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                    {Object.values(REBAR_BAR_CONFIGS).map((rb) => (
+                      <SpecOptionRow
+                        key={rb.id}
+                        selected={config.foundationRebarBars === rb.id}
+                        title={rb.name}
+                        rightPrimary={`${rb.areaCm2} cm²`}
+                        rightSecondary={`${rb.kgPerM} kg/m'`}
+                        onClick={() => onUpdateConfig({ foundationRebarBars: rb.id as RebarBarConfigId })}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-1">
+                  <SliderField
+                    label="Zaštitni sloj c_nom"
+                    value={config.concreteCoverMm}
+                    min={25}
+                    max={60}
+                    step={5}
+                    unit="mm"
+                    onChange={(v) => onUpdateConfig({ concreteCoverMm: v })}
+                  />
+                  <SliderField
+                    label="Potporni / podrum AB"
+                    value={config.retainingWallThicknessMm}
+                    min={200}
+                    max={350}
+                    step={50}
+                    unit="mm"
+                    onChange={(v) => onUpdateConfig({ retainingWallThicknessMm: v })}
+                  />
+                </div>
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 2: WATERPROOFING & XPS ================= */}
+        {activePhase === 2 && (
+          <>
+            <SpecGroup title="Hidroizolacija temelja i podruma" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(WATERPROOFINGS).map((wp) => (
+                  <SpecOptionRow
+                    key={wp.id}
+                    selected={config.waterproofing === wp.id}
+                    swatchHex={wp.id === 'sika_fpo' ? '#c8a845' : '#26292e'}
+                    title={wp.name}
+                    subtitle={`${wp.brand} — ${wp.description}`}
+                    rightPrimary={`${wp.priceEurM2} €/m²`}
+                    rightSecondary={`sd ${wp.sdM} m`}
+                    onClick={() => onUpdateConfig({ waterproofing: wp.id as WaterproofingId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Termoizolacija poda / temelja (XPS)"
+              summary={`${config.foundationXpsThicknessMm} mm`}
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                  {Object.values(FOUNDATION_XPS).map((x) => (
+                    <SpecOptionRow
+                      key={x.id}
+                      selected={config.foundationXpsGrade === x.id}
+                      swatchHex="#3da5bd"
+                      title={x.name}
+                      subtitle={x.brand}
+                      rightPrimary={`${x.compressiveKpa} kPa`}
+                      rightSecondary={`λ ${x.lambda}`}
+                      onClick={() => onUpdateConfig({ foundationXpsGrade: x.id as FoundationXpsId })}
+                    />
+                  ))}
+                </div>
+
+                <ThicknessStrip
+                  label="Debljina XPS ploča"
+                  options={[0, 60, 80, 100, 120, 160, 200]}
+                  value={config.foundationXpsThicknessMm}
+                  unit="mm"
+                  onChange={(v) => onUpdateConfig({ foundationXpsThicknessMm: v })}
+                />
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 3: MASONRY, MORTAR, TIE COLUMNS ================= */}
+        {activePhase === 3 && (
+          <>
+            <SpecGroup
+              title="Nosivi zidovi (stvarne debljine)"
+              summary={`${MASONRY_CATALOG[config.masonry].thicknessMm} mm`}
+              defaultOpen
+            >
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(MASONRY_CATALOG).map((m) => (
+                  <SpecOptionRow
+                    key={m.id}
+                    selected={config.masonry === m.id}
+                    swatchHex={m.colorHex}
+                    danger={!m.isLoadBearingApproved}
+                    title={m.name}
+                    subtitle={`${m.brand} · λ=${m.lambda} · f_k=${m.fkMpa} MPa · R_w=${m.rwDb} dB`}
+                    rightPrimary={`${m.thicknessMm} mm`}
+                    rightSecondary={`${m.priceEurM2} €/m²`}
+                    onClick={() => {
+                      const patch: Partial<BuildingConfig> = { masonry: m.id as MasonryId };
+                      if (m.requiresPrecisionMortar && config.mortar === 'cement_m5') {
+                        patch.mortar = 'dryfix_thin';
+                      } else if (!m.requiresPrecisionMortar && config.mortar === 'dryfix_thin') {
+                        patch.mortar = 'cement_m5';
+                      }
+                      onUpdateConfig(patch);
+                    }}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            {MASONRY_CATALOG[config.masonry].category !== 'rc_wall' && (
+              <>
+                <SpecGroup
+                  title="Vezivo / Mort za zidanje"
+                  summary={MORTARS[config.mortar].name.split(' ')[0]}
+                  defaultOpen={false}
+                >
+                  <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                    {Object.values(MORTARS).map((mt) => (
+                      <SpecOptionRow
+                        key={mt.id}
+                        selected={config.mortar === mt.id}
+                        title={mt.name}
+                        subtitle={mt.brand}
+                        rightPrimary={`${mt.priceEurM2} €/m²`}
+                        onClick={() => onUpdateConfig({ mortar: mt.id as MortarId })}
+                      />
+                    ))}
+                  </div>
+                </SpecGroup>
+
+                <SpecGroup
+                  title="Vertikalni AB serklaži (EC8)"
+                  summary={config.tieColumnRebar === 'none' ? 'ISKLJUČENO' : `${config.tieColumnRebar} · ${config.tieColumnSizeMm} mm`}
+                  defaultOpen
+                >
+                  <div className="space-y-4 pt-2">
+                    <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                      {Object.values(TIE_COLUMN_REBARS).map((tc) => (
+                        <SpecOptionRow
+                          key={tc.id}
+                          selected={config.tieColumnRebar === tc.id}
+                          danger={tc.id === 'none'}
+                          title={tc.name}
+                          subtitle={tc.id === 'none' ? 'Krši Eurokod 8 u potresnim zonama' : `Čelik B500B · ${tc.kgPerM} kg/m'`}
+                          onClick={() => onUpdateConfig({ tieColumnRebar: tc.id as TieColumnRebarId })}
+                        />
+                      ))}
+                    </div>
+                    {config.tieColumnRebar !== 'none' && (
+                      <ThicknessStrip
+                        label="Dimenzija presjeka serklaža"
+                        options={[200, 250, 300]}
+                        value={config.tieColumnSizeMm}
+                        unit="mm"
+                        onChange={(v) => onUpdateConfig({ tieColumnSizeMm: v })}
+                      />
+                    )}
+                  </div>
+                </SpecGroup>
+              </>
+            )}
+
+            <SpecGroup
+              title="Unutarnji pregradni zidovi"
+              summary={`${PARTITION_WALLS[config.partitionWall].rwDb} dB`}
+              defaultOpen={false}
+            >
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(PARTITION_WALLS).map((pw) => (
+                  <SpecOptionRow
+                    key={pw.id}
+                    selected={config.partitionWall === pw.id}
+                    title={pw.name}
+                    subtitle={`${pw.brand} · Masa ${pw.weightKgM2} kg/m²`}
+                    rightPrimary={`${pw.rwDb} dB`}
+                    rightSecondary={`${pw.priceEurM2} €/m²`}
+                    onClick={() => onUpdateConfig({ partitionWall: pw.id as PartitionWallId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 4: SLABS ================= */}
+        {activePhase === 4 && (
+          <>
+            <SpecGroup title="Tip međukatne konstrukcije" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(SLAB_TYPES).map((st) => (
+                  <SpecOptionRow
+                    key={st.id}
+                    selected={config.slabType === st.id}
+                    title={st.name}
+                    subtitle={`${st.brand} — ${st.description}`}
+                    rightPrimary={`${st.rwDbBase} dB`}
+                    onClick={() => onUpdateConfig({ slabType: st.id as SlabTypeId })}
+                  />
+                ))}
+              </div>
+
+              <div className="pt-4">
+                <ThicknessStrip
+                  label="Debljina ploče"
+                  options={[160, 180, 200, 220, 240, 260]}
+                  value={config.slabThicknessMm}
+                  unit="mm"
+                  onChange={(v) => onUpdateConfig({ slabThicknessMm: v })}
+                />
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Beton i armatura ploče"
+              summary={`${config.slabConcreteClass.replace('_', '/')} · ${config.slabRebarMesh}`}
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <NumericSegmented
+                  label="Klasa betona ploče"
+                  options={Object.values(CONCRETE_CLASSES).map((cc) => ({
+                    value: cc.id,
+                    label: cc.id.replace('_', '/'),
+                    sub: `${cc.fckMpa} MPa`,
+                  }))}
+                  value={config.slabConcreteClass}
+                  onChange={(v) => onUpdateConfig({ slabConcreteClass: v as ConcreteClassId })}
+                />
+
+                <NumericSegmented
+                  label="Armaturna mreža ploče (B500B)"
+                  options={Object.values(REBAR_MESHES).map((r) => ({
+                    value: r.id,
+                    label: r.id,
+                    sub: `${r.areaCm2PerM} cm²/m`,
+                  }))}
+                  value={config.slabRebarMesh}
+                  onChange={(v) => onUpdateConfig({ slabRebarMesh: v as RebarMeshId })}
+                />
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 5: ROOF ================= */}
+        {activePhase === 5 && (
+          <>
+            <SpecGroup title="Geometrija i nagib krova" defaultOpen>
+              <div className="space-y-4 pt-2">
+                <NumericSegmented
+                  label="Oblik krova"
+                  options={Object.values(ROOF_SHAPES).map((rs) => ({
+                    value: rs.id,
+                    label: rs.name.replace(' krov (nagib 2%)', '').replace(' krov', ''),
+                    sub: `${rs.minPitchDeg}°–${rs.maxPitchDeg}°`,
+                  }))}
+                  value={config.roofShape}
+                  onChange={(v) => {
+                    const rs = ROOF_SHAPES[v as RoofShapeId];
+                    const patch: Partial<BuildingConfig> = {
+                      roofShape: rs.id,
+                      roofPitchDeg: rs.defaultPitchDeg,
+                    };
+                    if (rs.id === 'flat') {
+                      patch.roofStructure = 'rc_flat_220';
+                      patch.roofCovering = 'sika_flat_gravel';
+                    } else if (config.roofShape === 'flat') {
+                      patch.roofStructure = 'timber_c24_12x18';
+                      patch.roofCovering =
+                        rs.id === 'mono' ? 'lindab_standing_seam' : 'tondach_kontinental';
+                    }
+                    onUpdateConfig(patch);
+                  }}
+                />
+
+                {config.roofShape !== 'flat' && (
+                  <SliderField
+                    label="Nagib krova"
+                    value={config.roofPitchDeg}
+                    min={7}
+                    max={45}
+                    step={1}
+                    unit="°"
+                    onChange={(v) => onUpdateConfig({ roofPitchDeg: v })}
+                  />
+                )}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup title="Nosiva krovna konstrukcija" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(ROOF_STRUCTURES).map((st) => (
+                  <SpecOptionRow
+                    key={st.id}
+                    selected={config.roofStructure === st.id}
+                    swatchHex={st.id.startsWith('rc_') ? '#9ca2a9' : '#c4935a'}
+                    title={st.name}
+                    subtitle={`${st.brand} · ${st.weightKgM2} kg/m²`}
+                    rightPrimary={`${st.priceEurM2} €/m²`}
+                    onClick={() => onUpdateConfig({ roofStructure: st.id as RoofStructureId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup title="Krovni pokrov" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(ROOF_COVERINGS).map((rc) => (
+                  <SpecOptionRow
+                    key={rc.id}
+                    selected={config.roofCovering === rc.id}
+                    swatchHex={rc.colorHex}
+                    title={rc.name}
+                    subtitle={`${rc.brand} · Min nagib ${rc.minPitchDeg}° · ${rc.weightKgM2} kg/m²`}
+                    rightPrimary={`${rc.priceEurM2} €/m²`}
+                    onClick={() => onUpdateConfig({ roofCovering: rc.id as RoofCoveringId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Termoizolacija krova, parna brana & VELUX"
+              summary={`${config.roofInsulationThicknessMm} mm`}
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                  {Object.values(ROOF_INSULATIONS).map((ri) => (
+                    <SpecOptionRow
+                      key={ri.id}
+                      selected={config.roofInsulation === ri.id}
+                      title={ri.name}
+                      subtitle={ri.brand}
+                      rightPrimary={`λ ${ri.lambda}`}
+                      rightSecondary={`${ri.priceEurM2Per100mm} €/m²`}
+                      onClick={() => onUpdateConfig({ roofInsulation: ri.id as RoofInsulationId })}
+                    />
+                  ))}
+                </div>
+
+                <ThicknessStrip
+                  label="Debljina krovne izolacije"
+                  options={[100, 140, 160, 200, 240, 280, 320]}
+                  value={config.roofInsulationThicknessMm}
+                  unit="mm"
+                  onChange={(v) => onUpdateConfig({ roofInsulationThicknessMm: v })}
+                />
+
+                <ToggleRow
+                  label="Parna brana + krovna folija (Knauf LDS / Siga)"
+                  description="Sprječava kondenzaciju i truljenje drvenog krovišta"
+                  checked={config.hasVaporBarrier}
+                  onChange={(v) => onUpdateConfig({ hasVaporBarrier: v })}
+                />
+
+                {config.roofShape !== 'flat' && (
+                  <SliderField
+                    label="VELUX krovni prozori"
+                    value={config.veluxCount}
+                    min={0}
+                    max={6}
+                    step={1}
+                    unit="kom"
+                    onChange={(v) => onUpdateConfig({ veluxCount: v })}
+                  />
+                )}
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 6: WINDOWS & GLAZING ================= */}
+        {activePhase === 6 && (
+          <>
+            <SpecGroup
+              title="Profili stolarije (PVC / ALU / Drvo)"
+              summary={WINDOW_PROFILES[config.windowProfile].material}
+              defaultOpen
+            >
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(WINDOW_PROFILES).map((wp) => (
+                  <SpecOptionRow
+                    key={wp.id}
+                    selected={config.windowProfile === wp.id}
+                    title={wp.name}
+                    subtitle={`${wp.material} · ${wp.chambersOrBreak} · Max raspon ${wp.maxSpanWidthM} m`}
+                    rightPrimary={`U_f ${wp.uf}`}
+                    rightSecondary={`≤ ${wp.maxGlazingMm} mm`}
+                    onClick={() => onUpdateConfig({ windowProfile: wp.id as WindowProfileId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="IZO Staklo"
+              summary={`U_g ${GLAZINGS[config.glazing].ug} · ${GLAZINGS[config.glazing].rwDb} dB`}
+              defaultOpen
+            >
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(GLAZINGS).map((gl) => (
+                  <SpecOptionRow
+                    key={gl.id}
+                    selected={config.glazing === gl.id}
+                    swatchHex={gl.tintHex}
+                    title={gl.name}
+                    subtitle={`${gl.brand} · g=${gl.gFactor} · Zvuk ${gl.rwDb} dB`}
+                    rightPrimary={`U_g ${gl.ug}`}
+                    rightSecondary={`${gl.thicknessMm} mm`}
+                    onClick={() => onUpdateConfig({ glazing: gl.id as GlazingId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Boja okvira, montaža i sjenila"
+              summary={WINDOW_COLORS[config.windowColor].name.split(' ')[0]}
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <div>
+                  <SubLabel>Završna obrada okvira</SubLabel>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {Object.values(WINDOW_COLORS).map((wc) => {
+                      const active = config.windowColor === wc.id;
+                      return (
+                        <button
+                          key={wc.id}
+                          onClick={() => onUpdateConfig({ windowColor: wc.id as WindowColorId })}
+                          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] text-xs transition cursor-pointer border ${
+                            active
+                              ? 'border-[#141413] bg-[#EFEDE8] font-medium text-[#141413]'
+                              : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/30'
+                          }`}
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-[2px] border border-black/15"
+                            style={{ backgroundColor: wc.hex }}
+                          />
+                          <span>{wc.name.split(' (')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <SubLabel>Ugradnja i brtvljenje</SubLabel>
+                  <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                    {Object.values(WINDOW_INSTALLS).map((wi) => (
+                      <SpecOptionRow
+                        key={wi.id}
+                        selected={config.windowInstall === wi.id}
+                        title={wi.name}
+                        subtitle={wi.description}
+                        rightPrimary={`${wi.priceEurPerMPerimeter} €/m'`}
+                        onClick={() => onUpdateConfig({ windowInstall: wi.id as WindowInstallId })}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <SegmentedControl
+                  label="Vanjska zaštita od sunca"
+                  options={Object.values(SHADING_OPTIONS).map((sh) => ({
+                    value: sh.id,
+                    label: sh.id === 'none' ? 'Bez sjenila' : sh.id === 'alu_shutters' ? 'ALU Rolete' : 'Raffstore',
+                  }))}
+                  value={config.shading}
+                  onChange={(v) => onUpdateConfig({ shading: v as ShadingId })}
+                />
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 7: FACADE (ETICS / VENTILATED) ================= */}
+        {activePhase === 7 && (
+          <>
+            <SpecGroup
+              title="Toplinska ovojnica (ETICS / Ventilirana)"
+              summary={
+                config.facadeInsulation === 'none'
+                  ? 'Bez izolacije'
+                  : `${config.facadeInsulationThicknessMm} mm · ${FACADE_INSULATIONS[config.facadeInsulation].fireClass}`
+              }
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
+                  {Object.values(FACADE_INSULATIONS).map((fi) => (
+                    <SpecOptionRow
+                      key={fi.id}
+                      selected={config.facadeInsulation === fi.id}
+                      swatchHex={fi.colorHex}
+                      title={fi.name}
+                      subtitle={`${fi.brand} — ${fi.description}`}
+                      rightPrimary={`Požar ${fi.fireClass}`}
+                      rightSecondary={`λ ${fi.lambda} · ${fi.rwBonusDb >= 0 ? '+' : ''}${fi.rwBonusDb} dB`}
+                      onClick={() => onUpdateConfig({ facadeInsulation: fi.id as FacadeInsulationId })}
+                    />
+                  ))}
+                </div>
+
+                {config.facadeInsulation !== 'none' && (
+                  <ThicknessStrip
+                    label="Debljina fasadne izolacije"
+                    options={[50, 80, 100, 120, 140, 150, 160, 180, 200, 240]}
+                    value={config.facadeInsulationThicknessMm}
+                    unit="mm"
+                    onChange={(v) => onUpdateConfig({ facadeInsulationThicknessMm: v })}
+                  />
+                )}
+              </div>
+            </SpecGroup>
+
+            {config.facadeInsulation !== 'ventilated_hpl' && (
+              <SpecGroup title="Završna fasadna žbuka" defaultOpen>
+                <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                  {Object.values(FACADE_RENDERS).map((fr) => (
+                    <SpecOptionRow
+                      key={fr.id}
+                      selected={config.facadeRender === fr.id}
+                      title={fr.name}
+                      subtitle={`${fr.brand} — ${fr.note}`}
+                      rightPrimary={`μ = ${fr.mu}`}
+                      onClick={() => onUpdateConfig({ facadeRender: fr.id as FacadeRenderId })}
+                    />
+                  ))}
+                </div>
+              </SpecGroup>
+            )}
+
+            <SpecGroup title="Arhitektonska nijansa fasade (HBW)" defaultOpen>
+              <div className="flex flex-wrap gap-2 pt-2">
+                {FACADE_COLOR_SWATCHES.map((sw) => {
+                  const active = config.facadeColorHex.toLowerCase() === sw.hex.toLowerCase();
+                  return (
+                    <button
+                      key={sw.hex}
+                      onClick={() => onUpdateConfig({ facadeColorHex: sw.hex })}
+                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] text-xs transition cursor-pointer border ${
+                        active
+                          ? 'border-[#141413] bg-[#EFEDE8] font-medium text-[#141413]'
+                          : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/30'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-[2px] border border-black/15"
+                        style={{ backgroundColor: sw.hex }}
+                      />
+                      <span>{sw.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </SpecGroup>
+          </>
+        )}
+
+        {/* ================= PHASE 8: INTERIOR & HVAC ================= */}
+        {activePhase === 8 && (
+          <>
+            <SpecGroup title="Unutarnje žbukanje zidova" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(INTERIOR_PLASTERS).map((ip) => (
+                  <SpecOptionRow
+                    key={ip.id}
+                    selected={config.interiorPlaster === ip.id}
+                    title={ip.name}
+                    subtitle={ip.brand}
+                    rightPrimary={`λ ${ip.lambda}`}
+                    rightSecondary={`${ip.priceEurM2} €/m²`}
+                    onClick={() => onUpdateConfig({ interiorPlaster: ip.id as InteriorPlasterId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup title="Plivajući pod i estrih (udarni zvuk)" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(FLOOR_SCREEDS).map((fs) => (
+                  <SpecOptionRow
+                    key={fs.id}
+                    selected={config.floorScreed === fs.id}
+                    title={fs.name}
+                    subtitle={`${fs.brand} — ${fs.description}`}
+                    rightPrimary={`${fs.impactSoundLnwDb} dB`}
+                    onClick={() => onUpdateConfig({ floorScreed: fs.id as FloorScreedId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+
+            <SpecGroup title="Grijanje, hlađenje i OIE (nZEB ≥ 30%)" defaultOpen>
+              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+                {Object.values(HVAC_SYSTEMS).map((hv) => (
+                  <SpecOptionRow
+                    key={hv.id}
+                    selected={config.hvacSystem === hv.id}
+                    danger={hv.renewableSharePct < 30}
+                    title={hv.name}
+                    subtitle={`${hv.brand} · SCOP ${hv.scop}${hv.hasSolarPv ? ' · PV paneli na krovu' : ''}`}
+                    rightPrimary={`OIE ${hv.renewableSharePct}%`}
+                    rightSecondary={`f_p ${hv.primaryEnergyFactor}`}
+                    onClick={() => onUpdateConfig({ hvacSystem: hv.id as HvacSystemId })}
+                  />
+                ))}
+              </div>
+            </SpecGroup>
+          </>
+        )}
+      </div>
+
+      {/* STICKY ARCHITECTURAL FOOTER */}
+      <div className="px-6 py-3.5 border-t border-[#141413]/10 bg-[#FCFBF8] flex items-center justify-between gap-3">
+        <button
+          disabled={activePhase === 0}
+          onClick={() => onChangePhase(activePhase - 1)}
+          className="flex items-center gap-1.5 text-xs font-medium text-[#53524D] hover:text-[#141413] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> Prethodna
+        </button>
+
+        {activePhase < 8 ? (
+          <button
+            disabled={!canAdvance}
+            onClick={() => onChangePhase(activePhase + 1)}
+            className={`px-4 py-2 rounded-[4px] text-xs font-medium flex items-center gap-2 transition ${
+              canAdvance
+                ? 'bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] cursor-pointer'
+                : 'bg-[#B42318]/10 text-[#B42318] border border-[#B42318]/30 cursor-not-allowed'
+            }`}
+          >
+            {canAdvance ? (
+              <>
+                <span>Nastavi na F{activePhase + 1}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  Riješi {currentPhaseErrors.length} {pluralError(currentPhaseErrors.length)} u F{activePhase}
+                </span>
+              </>
+            )}
+          </button>
+        ) : (
+          <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#1B6B40] font-semibold">
+            Sve faze dovršene
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---------- Atelier Monograph UI Primitives ---------- */
+
+function pluralError(n: number): string {
+  if (n === 1) return 'grešku';
+  if (n >= 2 && n <= 4) return 'greške';
+  return 'grešaka';
+}
+
+const SubLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div className="text-[10px] uppercase tracking-[0.09em] text-[#87857E] font-medium mb-1.5">
+    {children}
+  </div>
+);
+
+const SpecGroup: React.FC<{
+  title: string;
+  summary?: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}> = ({ title, summary, defaultOpen = true, children }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between py-1 text-left cursor-pointer group"
+      >
+        <span className="text-[11px] uppercase tracking-[0.09em] font-semibold text-[#141413]">
+          {title}
+        </span>
+        <span className="flex items-center gap-2">
+          {summary && (
+            <span className="text-[11px] font-mono text-[#87857E] group-hover:text-[#141413] transition">
+              {summary}
+            </span>
+          )}
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-[#87857E] transition-transform duration-200 ${
+              open ? 'rotate-180' : ''
+            }`}
+          />
+        </span>
+      </button>
+      {open && <div>{children}</div>}
+    </section>
+  );
+};
+
+const SpecOptionRow: React.FC<{
+  selected: boolean;
+  title: string;
+  subtitle?: string;
+  rightPrimary?: string;
+  rightSecondary?: string;
+  swatchHex?: string;
+  danger?: boolean;
+  onClick: () => void;
+}> = ({
+  selected,
+  title,
+  subtitle,
+  rightPrimary,
+  rightSecondary,
+  swatchHex,
+  danger,
+  onClick,
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`w-full text-left py-2.5 pl-3 pr-2 transition-colors cursor-pointer flex items-start justify-between gap-3 border-l-2 ${
+      selected
+        ? danger
+          ? 'border-l-[#B42318] bg-[#B42318]/[0.06]'
+          : 'border-l-[#141413] bg-[#EFEDE8]/80'
+        : 'border-l-transparent hover:bg-[#EFEDE8]/45'
+    }`}
+  >
+    <div className="flex items-start gap-2.5 min-w-0">
+      {swatchHex && (
+        <span
+          className="w-3.5 h-3.5 mt-0.5 rounded-[2px] border border-black/15 shrink-0"
+          style={{ backgroundColor: swatchHex }}
+        />
+      )}
+      <div className="min-w-0">
+        <div
+          className={`text-[12.5px] leading-snug ${
+            selected ? 'font-semibold text-[#141413]' : 'font-medium text-[#2A2927]'
+          } ${danger ? 'text-[#B42318]' : ''}`}
+        >
+          {title}
+        </div>
+        {subtitle && (
+          <div className="text-[11px] text-[#6B6A64] mt-0.5 leading-snug">{subtitle}</div>
+        )}
+      </div>
+    </div>
+    {(rightPrimary || rightSecondary) && (
+      <div className="text-right shrink-0 font-mono leading-tight">
+        {rightPrimary && (
+          <div className={`text-[11px] font-medium ${selected ? 'text-[#141413]' : 'text-[#53524D]'}`}>
+            {rightPrimary}
+          </div>
+        )}
+        {rightSecondary && (
+          <div className="text-[10px] text-[#87857E] mt-0.5">{rightSecondary}</div>
+        )}
+      </div>
+    )}
+  </button>
+);
+
+const SliderField: React.FC<{
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  unit: string;
+  onChange: (v: number) => void;
+}> = ({ label, value, min, max, step, unit, onChange }) => (
+  <label className="block space-y-2">
+    <div className="flex items-baseline justify-between text-xs">
+      <span className="text-[#53524D]">{label}</span>
+      <span className="font-mono font-semibold text-[#141413]">
+        {value} <span className="text-[10px] font-normal text-[#87857E]">{unit}</span>
+      </span>
+    </div>
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      onChange={(e) => onChange(Number(e.target.value))}
+      className="w-full"
+    />
+  </label>
+);
+
+const ThicknessStrip: React.FC<{
+  label: string;
+  options: number[];
+  value: number;
+  unit: string;
+  onChange: (v: number) => void;
+}> = ({ label, options, value, unit, onChange }) => (
+  <div className="space-y-1.5">
+    <div className="flex items-baseline justify-between">
+      <SubLabel>{label}</SubLabel>
+      <span className="font-mono text-xs font-semibold text-[#141413]">
+        {value} {unit}
+      </span>
+    </div>
+    <div className="flex flex-wrap gap-1">
+      {options.map((opt) => {
+        const active = value === opt;
+        return (
+          <button
+            key={opt}
+            type="button"
+            onClick={() => onChange(opt)}
+            className={`px-2.5 py-1 rounded-[3px] text-[11px] font-mono transition cursor-pointer border ${
+              active
+                ? 'bg-[#141413] text-[#F6F5F1] border-[#141413] font-semibold'
+                : 'bg-transparent text-[#53524D] border-[#141413]/12 hover:border-[#141413]/40'
+            }`}
+          >
+            {opt}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
+const SegmentedControl: React.FC<{
+  label: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (v: string) => void;
+}> = ({ label, options, value, onChange }) => (
+  <div>
+    <SubLabel>{label}</SubLabel>
+    <div className="flex p-0.5 rounded-[4px] bg-[#EFEDE8] border border-[#141413]/8">
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onChange(opt.value)}
+            className={`flex-1 py-1.5 px-2 rounded-[3px] text-[11px] font-medium transition cursor-pointer ${
+              active
+                ? 'bg-[#FFFFFF] text-[#141413] shadow-xs font-semibold'
+                : 'text-[#53524D] hover:text-[#141413]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
+const NumericSegmented: React.FC<{
+  label: string;
+  options: { value: string; label: string; sub?: string }[];
+  value: string;
+  onChange: (v: string) => void;
+}> = ({ label, options, value, onChange }) => (
+  <div>
+    <SubLabel>{label}</SubLabel>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onChange(opt.value)}
+            className={`py-1.5 px-2 rounded-[3px] text-center transition cursor-pointer border ${
+              active
+                ? 'bg-[#141413] text-[#F6F5F1] border-[#141413]'
+                : 'bg-transparent text-[#141413] border-[#141413]/12 hover:border-[#141413]/35'
+            }`}
+          >
+            <div className="text-[11px] font-mono font-semibold leading-tight">{opt.label}</div>
+            {opt.sub && (
+              <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/70' : 'text-[#87857E]'}`}>
+                {opt.sub}
+              </div>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
+const ToggleRow: React.FC<{
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}> = ({ label, description, checked, onChange }) => (
+  <div
+    onClick={() => onChange(!checked)}
+    className="flex items-center justify-between gap-3 cursor-pointer"
+  >
+    <div>
+      <div className="text-xs font-medium text-[#141413]">{label}</div>
+      <div className="text-[11px] text-[#6B6A64]">{description}</div>
+    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      data-checked={checked}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+      className="arch-toggle cursor-pointer"
+    >
+      <span className="arch-toggle-thumb" />
+    </button>
+  </div>
+);

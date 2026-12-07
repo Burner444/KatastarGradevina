@@ -1,0 +1,339 @@
+export type BuildingTypeId = 'house' | 'villa' | 'apartment' | 'bungalow';
+
+export type ConstructionMode = 'guided_strict' | 'guided_free' | 'sandbox';
+
+export type ViewMode =
+  | 'realistic'
+  | 'section'
+  | 'xray_rebar'
+  | 'thermal'
+  | 'simulation';
+
+export type SimulationType = 'none' | 'seismic' | 'snow' | 'wind';
+
+export type SoilClassId = 'A' | 'B' | 'C' | 'D';
+export type GroundwaterLevel = 'deep' | 'medium' | 'high';
+export type SeismicZoneId = 'slavonia' | 'istria' | 'zagreb' | 'dalmatia';
+export type ClimateZoneId = 'continental' | 'mountain' | 'coastal';
+export type SlopeDirection = 'north_south' | 'east_west';
+
+export type FacadeSide = 'south' | 'north' | 'east' | 'west';
+
+export type OpeningKind = 'window' | 'balcony_door' | 'sliding_wall' | 'entrance_door';
+
+export interface FloorplanOpening {
+  id: string;
+  side: FacadeSide;
+  /** Position along facade from left/start corner as fraction 0.08..0.92 */
+  positionRatio: number;
+  widthM: number;
+  heightM: number;
+  sillHeightM: number;
+  kind: OpeningKind;
+  /** Which floors have this opening: 'all' | 'ground' | 'upper' */
+  floors: 'all' | 'ground' | 'upper';
+}
+
+export interface InternalWall {
+  id: string;
+  /** Normalized coordinates (0..1) inside building footprint */
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  loadBearing: boolean;
+  label?: string;
+}
+
+export interface StructuralColumn {
+  id: string;
+  /** Normalized coordinates (0..1) inside building footprint */
+  x: number;
+  y: number;
+  sizeMm: number; // e.g., 300x300
+}
+
+export interface FloorplanLayout {
+  openings: FloorplanOpening[];
+  internalWalls: InternalWall[];
+  columns: StructuralColumn[];
+}
+
+export type FoundationTypeId = 'strip' | 'raft' | 'piles_raft';
+export type ConcreteClassId = 'C20_25' | 'C25_30' | 'C30_37' | 'C35_45';
+export type RebarMeshId = 'Q188' | 'Q257' | 'Q335' | 'Q503';
+export type RebarBarConfigId = '4x12' | '6x12' | '6x14' | '8x16';
+
+export type WaterproofingId = 'bitumen_1' | 'bitumen_2' | 'sika_fpo' | 'white_tank';
+export type FoundationXpsId = 'xps_300' | 'xps_500' | 'xps_700';
+
+export type MasonryId =
+  | 'porotherm_25_s'
+  | 'porotherm_30_s'
+  | 'porotherm_25_profi'
+  | 'porotherm_30_profi'
+  | 'porotherm_38_izo'
+  | 'porotherm_44_izo'
+  | 'nexe_25'
+  | 'nexe_30'
+  | 'ytong_250'
+  | 'ytong_300'
+  | 'ytong_365'
+  | 'ytong_400'
+  | 'beton_blok_200'
+  | 'beton_blok_250'
+  | 'ab_zid_200'
+  | 'ab_zid_250'
+  | 'porotherm_115_trap';
+
+export type MortarId = 'cement_m5' | 'thermo_m5' | 'dryfix_thin';
+export type TieColumnRebarId = 'none' | '4x12' | '4x14' | '4x16';
+export type PartitionWallId = 'porotherm_115' | 'ytong_125' | 'knauf_w112';
+
+export type SlabTypeId = 'rc_monolithic' | 'semi_prefab_porotherm';
+
+export type RoofShapeId = 'gable' | 'hip' | 'mono' | 'flat';
+export type RoofStructureId = 'timber_c24_10x14' | 'timber_c24_12x18' | 'glulam_gl24_14x22' | 'rc_sloped_180' | 'rc_flat_220';
+export type RoofCoveringId =
+  | 'tondach_kontinental'
+  | 'tondach_mediteran'
+  | 'bramac_tegalit'
+  | 'lindab_standing_seam'
+  | 'sika_flat_gravel'
+  | 'bauder_green_roof';
+export type RoofInsulationId = 'rockwool_roof' | 'knauf_glass_wool' | 'bachl_pir' | 'steico_wood_fiber';
+
+export type WindowProfileId =
+  | 'gealan_s8000'
+  | 'rehau_synego'
+  | 'rehau_geneo'
+  | 'salamander_bluevo92'
+  | 'feal_termo85'
+  | 'schuco_aws75'
+  | 'schuco_aws90'
+  | 'lokve_wood78'
+  | 'internorm_wood_alu';
+
+export type GlazingId =
+  | 'double_lowe'
+  | 'triple_lowe_44'
+  | 'triple_passive_48'
+  | 'triple_acoustic_45db'
+  | 'triple_solar_control';
+
+export type WindowInstallId = 'pur_foam' | 'ral_tape';
+export type ShadingId = 'none' | 'alu_shutters' | 'raffstore';
+export type WindowColorId = 'white_9016' | 'anthracite_7016' | 'golden_oak' | 'dark_walnut' | 'anodized_alu';
+
+export type FacadeInsulationId =
+  | 'none'
+  | 'eps_white_70'
+  | 'eps_graphite_031'
+  | 'rockwool_frontrock'
+  | 'baumit_open_reflect'
+  | 'ventilated_hpl';
+
+export type FacadeRenderId = 'silicone_baumit' | 'silicate_rofix' | 'lotusan_sto' | 'acrylic_basic';
+
+export type InteriorPlasterId = 'lime_cement_vc40' | 'gypsum_knauf_mp75';
+export type FloorScreedId = 'eps_t_cement' | 'rockwool_steprock_cement' | 'rockwool_anhydrite';
+export type HvacSystemId = 'heat_pump_daikin' | 'heat_pump_pv' | 'gas_condensing' | 'heat_pump_pv_hrv';
+
+export interface BuildingConfig {
+  projectName: string;
+  buildingType: BuildingTypeId;
+
+  // Phase 0: Site, Dimensions & Geotechnics
+  widthM: number; // X axis (6..20m)
+  lengthM: number; // Z axis (6..16m)
+  floors: number; // above ground (1..5)
+  floorHeightM: number; // clear height (2.6..3.4m)
+  hasBasement: boolean;
+  terrainSlopeDeg: number; // 0..30 deg
+  slopeDirection: SlopeDirection;
+  soilClass: SoilClassId;
+  groundwaterLevel: GroundwaterLevel;
+  seismicZone: SeismicZoneId;
+  climateZone: ClimateZoneId;
+  floorplan: FloorplanLayout;
+
+  // Phase 1: Foundations & Rebar
+  foundationType: FoundationTypeId;
+  concreteClass: ConcreteClassId;
+  stripWidthMm: number; // 500..1000
+  raftThicknessMm: number; // 250..500
+  foundationDepthMm: number; // 800..1400
+  foundationRebarMesh: RebarMeshId;
+  foundationRebarBars: RebarBarConfigId;
+  concreteCoverMm: number; // 30..60
+  retainingWallThicknessMm: number; // 200..350
+
+  // Phase 2: Waterproofing & Sub-slab Thermal
+  waterproofing: WaterproofingId;
+  foundationXpsGrade: FoundationXpsId;
+  foundationXpsThicknessMm: number; // 0..200
+
+  // Phase 3: Masonry, Tie-Columns & Partitions
+  masonry: MasonryId;
+  mortar: MortarId;
+  tieColumnRebar: TieColumnRebarId;
+  tieColumnSizeMm: number; // 200..300
+  partitionWall: PartitionWallId;
+
+  // Phase 4: Slabs
+  slabType: SlabTypeId;
+  slabThicknessMm: number; // 160..260
+  slabConcreteClass: ConcreteClassId;
+  slabRebarMesh: RebarMeshId;
+
+  // Phase 5: Roof
+  roofShape: RoofShapeId;
+  roofPitchDeg: number; // 2..45
+  roofStructure: RoofStructureId;
+  roofCovering: RoofCoveringId;
+  roofInsulation: RoofInsulationId;
+  roofInsulationThicknessMm: number; // 100..320
+  hasVaporBarrier: boolean;
+  veluxCount: number; // 0..6
+
+  // Phase 6: Windows, Doors & Glazing
+  windowProfile: WindowProfileId;
+  glazing: GlazingId;
+  windowInstall: WindowInstallId;
+  shading: ShadingId;
+  windowColor: WindowColorId;
+
+  // Phase 7: Facade (ETICS / Ventilated)
+  facadeInsulation: FacadeInsulationId;
+  facadeInsulationThicknessMm: number; // 0..240
+  facadeRender: FacadeRenderId;
+  facadeColorHex: string;
+  facadePlinthColorHex: string;
+
+  // Phase 8: Interior & HVAC
+  interiorPlaster: InteriorPlasterId;
+  floorScreed: FloorScreedId;
+  hvacSystem: HvacSystemId;
+}
+
+export type CheckSeverity = 'pass' | 'warning' | 'error';
+
+export interface EngineeringCheck {
+  id: string;
+  phase: number; // 0..8
+  codeRef: string; // e.g. 'HRN EN 1998-1 (EC8)'
+  title: string;
+  status: CheckSeverity;
+  utilizationPct?: number; // 0..200%
+  actualValue: string;
+  limitValue: string;
+  explanation: string;
+  recommendation?: string;
+}
+
+export interface StructuralReport {
+  checks: EngineeringCheck[];
+  overallStatus: CheckSeverity;
+  totalDeadLoadKn: number;
+  totalLiveLoadKn: number;
+  snowLoadKnM2: number;
+  windPressureKnM2: number;
+  totalBuildingMassTons: number;
+  foundationContactStressKpa: number;
+  soilAllowableStressKpa: number;
+  seismicBaseShearKn: number;
+  seismicShearCapacityKn: number;
+  estimatedInterStoreyDriftPct: number;
+  maxClearSpanM: number;
+  excavationVolumeM3: number;
+  needsRetainingWall: boolean;
+  buildingHeightM: number;
+}
+
+export interface WallLayerSpec {
+  name: string;
+  thicknessMm: number;
+  lambda: number;
+  mu: number;
+  rValue: number;
+  sdValue: number;
+  tempStartC: number;
+  tempEndC: number;
+  dewPointEndC: number;
+  colorHex: string;
+}
+
+export type EnergyClass = 'A+' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G';
+
+export interface PhysicsReport {
+  wallLayers: WallLayerSpec[];
+  uWall: number;
+  uWallLimit: number;
+  uRoof: number;
+  uRoofLimit: number;
+  uFloor: number;
+  uFloorLimit: number;
+  uWindow: number;
+  uWindowLimit: number;
+  thermalBridgePsi: number;
+  heatedAreaM2: number;
+  envelopeAreaM2: number;
+  glazingRatioPct: number;
+  qHndKwhM2a: number;
+  ePrimKwhM2a: number;
+  energyClass: EnergyClass;
+  nzebPass: boolean;
+  facadeRwDb: number;
+  wallRwDb: number;
+  windowRwDb: number;
+  impactSoundLnwDb: number;
+  phaseShiftHours: number;
+  condensationRisk: 'none' | 'moderate' | 'high';
+  condensationNote: string;
+  annualHeatingCostEur: number;
+  checks: EngineeringCheck[];
+}
+
+export interface BomItem {
+  code: string;
+  phase: number;
+  phaseName: string;
+  name: string;
+  brand: string;
+  spec: string;
+  quantity: number;
+  unit: string;
+  unitPriceEur: number;
+  totalEur: number;
+  massTons: number;
+}
+
+export interface BomReport {
+  items: BomItem[];
+  byPhase: { phase: number; phaseName: string; totalEur: number; pct: number }[];
+  subtotalMaterialAndWorkEur: number;
+  vat25Eur: number;
+  grandTotalEur: number;
+  costPerM2GrossEur: number;
+  grossAreaM2: number;
+  netAreaM2: number;
+  totalConcreteM3: number;
+  totalRebarKg: number;
+  totalMasonryUnits: number;
+  totalInsulationM2: number;
+  totalGlazingM2: number;
+}
+
+export interface InspectionSettings {
+  viewMode: ViewMode;
+  sectionYRatio: number; // 0..1 (horizontal cut height)
+  sectionXRatio: number; // 0..1 (vertical cut slice)
+  enableSectionY: boolean;
+  enableSectionX: boolean;
+  sunAzimuthDeg: number; // 0..360
+  sunElevationDeg: number; // 15..75
+  simulation: SimulationType;
+  simulationIntensity: number; // 0.2..1.5
+  showDimensions: boolean;
+  showTerrain: boolean;
+}
