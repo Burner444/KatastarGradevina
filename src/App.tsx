@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeftRight,
   Box,
+  FolderOpen,
   Grid,
   Layers,
   Lock,
   PanelLeft,
   SlidersHorizontal,
 } from 'lucide-react';
+import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
+import { ProjectsModal } from './components/ProjectsModal';
 import { Viewport3D, type InspectorTabId } from './components/Viewport3D';
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
@@ -24,6 +28,13 @@ import type {
   InspectionSettings,
   ViewMode,
 } from './types/building';
+import {
+  deleteSavedProject,
+  duplicateSavedProject,
+  loadSavedProjects,
+  upsertSavedProject,
+  type SavedProject,
+} from './utils/projectStorage';
 
 type MobilePane = 'viewport' | 'materials' | 'engineering';
 
@@ -39,6 +50,16 @@ export function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('statics');
   const [showFloorplan, setShowFloorplan] = useState(false);
+  const [showProjects, setShowProjects] = useState(false);
+  const [showCompare, setShowCompare] = useState(false);
+  const [compareInitialB, setCompareInitialB] = useState<{
+    label: string;
+    config: BuildingConfig;
+  } | null>(null);
+
+  // Saved projects persistence
+  const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() => loadSavedProjects());
+  const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
 
   // Dedicated mobile workspace navigation
   const [mobilePane, setMobilePane] = useState<MobilePane>('viewport');
@@ -103,9 +124,50 @@ export function App() {
 
   const handleSelectPreset = (typeId: BuildingTypeId) => {
     setConfig(structuredClone(BUILDING_PRESETS[typeId].config));
+    setActiveSavedId(null);
     if (mode === 'guided_strict') {
       setCurrentPhase(0);
     }
+  };
+
+  const handleSaveProject = (name: string, overwriteId?: string) => {
+    const { projects, saved } = upsertSavedProject(name, config, overwriteId);
+    setSavedProjects(projects);
+    setActiveSavedId(saved.id);
+    setConfig((prev) => ({ ...prev, projectName: saved.name }));
+  };
+
+  const handleSaveVariantFromCompare = (name: string, variantConfig: BuildingConfig) => {
+    const { projects } = upsertSavedProject(name, variantConfig);
+    setSavedProjects(projects);
+  };
+
+  const handleLoadSavedProject = (project: SavedProject) => {
+    setConfig(structuredClone(project.config));
+    setActiveSavedId(project.id);
+    setShowProjects(false);
+  };
+
+  const handleImportProject = (name: string, importedConfig: BuildingConfig) => {
+    const { projects, saved } = upsertSavedProject(name, importedConfig);
+    setSavedProjects(projects);
+    setActiveSavedId(saved.id);
+    setConfig(structuredClone(saved.config));
+  };
+
+  const handleDeleteSavedProject = (id: string) => {
+    setSavedProjects(deleteSavedProject(id));
+    if (activeSavedId === id) setActiveSavedId(null);
+  };
+
+  const handleDuplicateSavedProject = (id: string) => {
+    setSavedProjects(duplicateSavedProject(id));
+  };
+
+  const handleCompareWithSavedProject = (project: SavedProject) => {
+    setCompareInitialB({ label: project.name, config: project.config });
+    setShowProjects(false);
+    setShowCompare(true);
   };
 
   const handleStartFromScratch = () => {
@@ -132,7 +194,9 @@ export function App() {
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
       if (e.key === 'Escape') {
-        if (showFloorplan) setShowFloorplan(false);
+        if (showCompare) setShowCompare(false);
+        else if (showProjects) setShowProjects(false);
+        else if (showFloorplan) setShowFloorplan(false);
         else if (inspectorOpen) setInspectorOpen(false);
         return;
       }
@@ -156,6 +220,11 @@ export function App() {
         setShowFloorplan((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
+      } else if (e.key.toLowerCase() === 'c') {
+        setCompareInitialB(null);
+        setShowCompare((v) => !v);
+      } else if (e.key.toLowerCase() === 's') {
+        setShowProjects((v) => !v);
       } else if (e.key === '[') {
         setCurrentPhase((p) => Math.max(0, p - 1));
       } else if (e.key === ']') {
@@ -167,7 +236,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showFloorplan, inspectorOpen, canEnterPhase, handleUpdateInspection, inspection.simulation]);
+  }, [showCompare, showProjects, showFloorplan, inspectorOpen, canEnterPhase, handleUpdateInspection, inspection.simulation]);
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#EAE8E2] text-[#141413]">
@@ -207,7 +276,7 @@ export function App() {
             aria-label="Predložak građevine"
             value={config.buildingType}
             onChange={(e) => handleSelectPreset(e.target.value as BuildingTypeId)}
-            className="text-xs font-medium text-[#141413] bg-transparent hover:bg-[#EFEDE8]/70 px-2 py-1 rounded-[4px] cursor-pointer truncate max-w-[165px] sm:max-w-[215px] transition"
+            className="text-xs font-medium text-[#141413] bg-transparent hover:bg-[#EFEDE8]/70 px-2 py-1 rounded-[4px] cursor-pointer truncate max-w-[140px] sm:max-w-[195px] transition"
           >
             {Object.values(BUILDING_PRESETS).map((pr) => (
               <option key={pr.id} value={pr.id}>
@@ -215,6 +284,18 @@ export function App() {
               </option>
             ))}
           </select>
+
+          <button
+            onClick={() => setShowProjects(true)}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] text-xs font-medium text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer shrink-0"
+            title="Spremi / učitaj projekte (tipka S)"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Projekti</span>
+            {savedProjects.length > 0 && (
+              <span className="font-mono text-[10px] text-[#87857E]">{savedProjects.length}</span>
+            )}
+          </button>
         </div>
 
         {/* Center: Porsche-Style Horizontal Phase Progression Timeline (Desktop lg+) */}
@@ -294,6 +375,18 @@ export function App() {
             title="Pokreni strogu gradnju korak po korak od parcele i temelja"
           >
             Od temelja
+          </button>
+
+          <button
+            onClick={() => {
+              setCompareInitialB(null);
+              setShowCompare(true);
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
+            title="Usporedi Varijantu A i Varijantu B (tipka C)"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5 text-[#B8502A]" />
+            <span className="hidden sm:inline">A / B</span>
           </button>
 
           <button
@@ -511,6 +604,37 @@ export function App() {
           maxClearSpanM={structural.maxClearSpanM}
           onUpdateFloorplan={(layout) => handleUpdateConfig({ floorplan: layout })}
           onClose={() => setShowFloorplan(false)}
+        />
+      )}
+
+      {/* PROJECTS ARCHIVE & JSON IMPORT MODAL */}
+      {showProjects && (
+        <ProjectsModal
+          currentConfig={config}
+          activeSavedId={activeSavedId}
+          savedProjects={savedProjects}
+          onSaveProject={handleSaveProject}
+          onLoadProject={handleLoadSavedProject}
+          onImportProject={handleImportProject}
+          onDeleteProject={handleDeleteSavedProject}
+          onDuplicateProject={handleDuplicateSavedProject}
+          onCompareWithProject={handleCompareWithSavedProject}
+          onClose={() => setShowProjects(false)}
+        />
+      )}
+
+      {/* VARIANT A vs VARIANT B ENGINEERING COMPARISON WORKSPACE */}
+      {showCompare && (
+        <CompareVariantsModal
+          currentConfig={config}
+          initialVariantB={compareInitialB}
+          savedProjects={savedProjects}
+          onApplyToScene={(nextCfg) => {
+            setConfig(structuredClone(nextCfg));
+            setActiveSavedId(null);
+          }}
+          onSaveVariant={handleSaveVariantFromCompare}
+          onClose={() => setShowCompare(false)}
         />
       )}
     </div>
