@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
@@ -6,14 +6,17 @@ import {
   Camera,
   CloudSnow,
   Compass,
+  Footprints,
   Pause,
   Play,
   RotateCcw,
   Sun,
   Wind,
+  X,
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
+import { computeSolarState, formatSolarHour } from '../scene/solar';
 import type {
   BomReport,
   BuildingConfig,
@@ -21,6 +24,7 @@ import type {
   PhysicsReport,
   PickablePartId,
   SimulationType,
+  SolarSeason,
   StructuralReport,
   ViewMode,
 } from '../types/building';
@@ -77,24 +81,98 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const clipPlaneXRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 12));
   const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  const lastDragRef = useRef<{ x: number; y: number } | null>(null);
   const isPointerDownRef = useRef(false);
+
+  // First-Person Walk-Through Camera State Refs (zero React re-renders at 60 FPS!)
+  const fpStateRef = useRef({
+    yaw: Math.PI, // looking toward +Z (South glass wall & garden!)
+    pitch: -0.05,
+    pos: new THREE.Vector3(-2.4, 1.68, 0.2),
+    savedCamPos: new THREE.Vector3(17.5, 12.5, 19.5),
+    savedTarget: new THREE.Vector3(0, 3.0, 0),
+    keys: new Set<string>(),
+  });
 
   const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse'>('none');
   const [selectedPart, setSelectedPart] = useState<PickablePartId | null>(null);
   const [hoveredPart, setHoveredPart] = useState<PickablePartId | null>(null);
+  const [walkFloor, setWalkFloor] = useState<number>(0);
+  const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
+
+  const solar = useMemo(
+    () => computeSolarState(inspection.sunHour, inspection.sunSeason, config.climateZone),
+    [inspection.sunHour, inspection.sunSeason, config.climateZone],
+  );
 
   const animStateRef = useRef({
     inspection,
     structural,
     config,
     timelapsePlaying,
+    walkFloor,
   });
-  animStateRef.current = { inspection, structural, config, timelapsePlaying };
+  animStateRef.current = { inspection, structural, config, timelapsePlaying, walkFloor };
 
   const isDarkStage =
-    inspection.viewMode === 'xray_rebar' || inspection.viewMode === 'thermal';
+    inspection.viewMode === 'xray_rebar' ||
+    inspection.viewMode === 'thermal' ||
+    !solar.isDaylight;
 
-  // Close selected 3D quick inspector on Esc
+  // Clamp walkFloor if user reduces building floors
+  useEffect(() => {
+    if (walkFloor >= config.floors) {
+      setWalkFloor(Math.max(0, config.floors - 1));
+    }
+  }, [config.floors, walkFloor]);
+
+  // Day-cycle animation (06:00 -> 20:30 smooth sweep)
+  useEffect(() => {
+    if (!sunCyclePlaying) return;
+    const id = window.setInterval(() => {
+      onUpdateInspection({
+        sunHour:
+          inspection.sunHour >= 20.3
+            ? 6.0
+            : Number((inspection.sunHour + 0.12).toFixed(2)),
+      });
+    }, 85);
+    return () => window.clearInterval(id);
+  }, [sunCyclePlaying, inspection.sunHour, onUpdateInspection]);
+
+  // Track WASD / Arrow keys when inside First-Person Walk-Through
+  useEffect(() => {
+    if (!inspection.walkthroughActive) {
+      fpStateRef.current.keys.clear();
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape') {
+        onUpdateInspection({ walkthroughActive: false });
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
+        fpStateRef.current.keys.add(k);
+        if (k.startsWith('arrow')) e.preventDefault();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      fpStateRef.current.keys.delete(e.key.toLowerCase());
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      fpStateRef.current.keys.clear();
+    };
+  }, [inspection.walkthroughActive, onUpdateInspection]);
+
+  // Close popovers on Esc outside walkthrough
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -118,9 +196,69 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   useEffect(() => {
     const ctrl = controlsRef.current;
     if (!ctrl) return;
-    ctrl.autoRotate = timelapsePlaying;
+    ctrl.autoRotate = timelapsePlaying && !inspection.walkthroughActive;
     ctrl.autoRotateSpeed = 1.15;
-  }, [timelapsePlaying]);
+  }, [timelapsePlaying, inspection.walkthroughActive]);
+
+  // Helper to teleport inside a room at eye height (1.68 m)
+  const teleportWalkRoom = (
+    room: 'living' | 'kitchen' | 'east_room' | 'terrace',
+    floorOverride?: number,
+  ) => {
+    const f = floorOverride ?? walkFloor;
+    const storyStep = config.floorHeightM + config.slabThicknessMm / 1000;
+    const eyeY = f * storyStep + 1.68;
+    const fp = fpStateRef.current;
+
+    if (room === 'living') {
+      fp.pos.set(-config.widthM * 0.22, eyeY, -config.lengthM * 0.04);
+      fp.yaw = Math.PI; // Facing South (+Z) sliding glass wall!
+      fp.pitch = -0.04;
+    } else if (room === 'kitchen') {
+      fp.pos.set(-config.widthM * 0.22, eyeY, -config.lengthM * 0.14);
+      fp.yaw = 0.25; // Facing North (-Z) entrance & street
+      fp.pitch = -0.06;
+    } else if (room === 'east_room') {
+      fp.pos.set(config.widthM * 0.14, eyeY, config.lengthM * 0.12);
+      fp.yaw = -Math.PI * 0.55; // Facing East (+X) morning sun window
+      fp.pitch = -0.04;
+    } else {
+      // Terrace outdoors looking at South glass facade & garden
+      fp.pos.set(0, 1.68, config.lengthM / 2 + 1.6);
+      fp.yaw = 0; // Looking North (-Z) back toward the facade
+      fp.pitch = 0.06;
+      setWalkFloor(0);
+    }
+  };
+
+  // Enter / Exit First-Person Walk-Through cleanly
+  useEffect(() => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+
+    if (inspection.walkthroughActive) {
+      // Save exterior orbit view
+      fpStateRef.current.savedCamPos.copy(cam.position);
+      fpStateRef.current.savedTarget.copy(ctrl.target);
+      ctrl.enabled = false;
+      ctrl.autoRotate = false;
+      setSelectedPart(null);
+      setOpenPopover('none');
+      cam.fov = 64;
+      cam.updateProjectionMatrix();
+      setWalkFloor(0);
+      teleportWalkRoom('living', 0);
+    } else {
+      ctrl.enabled = true;
+      cam.fov = 40;
+      cam.position.copy(fpStateRef.current.savedCamPos);
+      ctrl.target.copy(fpStateRef.current.savedTarget);
+      cam.updateProjectionMatrix();
+      ctrl.update();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspection.walkthroughActive]);
 
   // Initialize Three.js WebGLRenderer, Camera, Controls, Architectural Daylight Studio
   useEffect(() => {
@@ -135,7 +273,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 220);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.12, 220);
     camera.position.set(17.5, 12.5, 19.5);
     cameraRef.current = camera;
 
@@ -200,16 +338,58 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     let animId = 0;
     const clock = new THREE.Clock();
+    const forwardVec = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
       const dt = Math.min(0.05, clock.getDelta());
       const t = clock.elapsedTime;
-      controls.update();
+
+      const { inspection: insp, structural: str, config: cfg, walkFloor: wf } = animStateRef.current;
+
+      if (insp.walkthroughActive) {
+        const fp = fpStateRef.current;
+        const speed = (fp.keys.has('shift') ? 5.4 : 3.4) * dt;
+
+        // Horizontal look direction in Three.js (-Z when yaw=0, +Z when yaw=PI)
+        forwardVec.set(-Math.sin(fp.yaw), 0, -Math.cos(fp.yaw)).normalize();
+        rightVec.set(Math.cos(fp.yaw), 0, -Math.sin(fp.yaw)).normalize();
+
+        if (fp.keys.has('w') || fp.keys.has('arrowup')) {
+          fp.pos.addScaledVector(forwardVec, speed);
+        }
+        if (fp.keys.has('s') || fp.keys.has('arrowdown')) {
+          fp.pos.addScaledVector(forwardVec, -speed);
+        }
+        if (fp.keys.has('d') || fp.keys.has('arrowright')) {
+          fp.pos.addScaledVector(rightVec, speed);
+        }
+        if (fp.keys.has('a') || fp.keys.has('arrowleft')) {
+          fp.pos.addScaledVector(rightVec, -speed);
+        }
+
+        // Keep user comfortably inside interior + southern terrace bounds
+        const maxX = cfg.widthM / 2 - 0.55;
+        const minZ = -cfg.lengthM / 2 + 0.55;
+        const maxZ = wf === 0 ? cfg.lengthM / 2 + 2.4 : cfg.lengthM / 2 - 0.55;
+        fp.pos.x = Math.max(-maxX, Math.min(maxX, fp.pos.x));
+        fp.pos.z = Math.max(minZ, Math.min(maxZ, fp.pos.z));
+
+        const storyStep = cfg.floorHeightM + cfg.slabThicknessMm / 1000;
+        const targetEyeY = wf * storyStep + 1.68;
+        fp.pos.y += (targetEyeY - fp.pos.y) * 0.18;
+
+        camera.position.copy(fp.pos);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = fp.yaw;
+        camera.rotation.x = fp.pitch;
+        camera.rotation.z = 0;
+      } else {
+        controls.update();
+      }
 
       const h = handlesRef.current;
-      const { inspection: insp, structural: str } = animStateRef.current;
-
       if (h) {
         if (insp.viewMode === 'simulation' && insp.simulation === 'seismic') {
           const driftAmp =
@@ -271,7 +451,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
   }, []);
 
-  // Update Studio Atmosphere & Sun Position
+  // Update Astronomical Sun Position, Sky Atmosphere & Dynamic Interior Dusk Lamps!
   useEffect(() => {
     const scene = sceneRef.current;
     const sun = sunLightRef.current;
@@ -283,32 +463,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         ? '#0B0C12'
         : inspection.viewMode === 'xray_rebar'
           ? '#16181C'
-          : '#EAE8E2';
+          : solar.skyColorHex;
     scene.background = new THREE.Color(bgHex);
     scene.fog = new THREE.Fog(bgHex, 52, 132);
 
-    hemi.intensity =
-      inspection.viewMode === 'thermal'
-        ? 0.55
-        : inspection.viewMode === 'xray_rebar'
-          ? 0.72
-          : 1.08;
-    sun.intensity =
-      inspection.viewMode === 'thermal'
-        ? 0.9
-        : inspection.viewMode === 'xray_rebar'
-          ? 1.25
-          : 2.05;
+    if (inspection.viewMode === 'thermal') {
+      hemi.intensity = 0.55;
+      sun.intensity = 0.9;
+      sun.color.set('#ffffff');
+    } else if (inspection.viewMode === 'xray_rebar') {
+      hemi.intensity = 0.72;
+      sun.intensity = 1.25;
+      sun.color.set('#ffffff');
+    } else {
+      hemi.intensity = solar.hemiIntensity;
+      sun.intensity = solar.sunIntensity;
+      sun.color.set(solar.sunColorHex);
+    }
 
-    const az = (inspection.sunAzimuthDeg * Math.PI) / 180;
-    const el = (inspection.sunElevationDeg * Math.PI) / 180;
-    const dist = 34;
-    sun.position.set(
-      Math.cos(el) * Math.sin(az) * dist,
-      Math.sin(el) * dist,
-      Math.cos(el) * Math.cos(az) * dist,
-    );
-  }, [inspection.viewMode, inspection.sunAzimuthDeg, inspection.sunElevationDeg]);
+    sun.position.set(...solar.position);
+
+    // Dynamically adjust warm interior ceiling lights at dusk/evening!
+    const handles = handlesRef.current;
+    if (handles) {
+      handles.interiorLights.forEach((light) => {
+        light.intensity =
+          inspection.viewMode === 'realistic' || inspection.viewMode === 'section'
+            ? solar.interiorLampIntensity * (inspection.walkthroughActive ? 1.5 : 1.0)
+            : 0;
+      });
+    }
+  }, [inspection.viewMode, inspection.walkthroughActive, solar]);
 
   // Smooth Clipping Plane Updates
   useEffect(() => {
@@ -363,6 +548,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       ? -halfW + inspection.sectionXRatio * (halfW * 2)
       : 999;
 
+    // Apply current dusk lamp intensity immediately on newly built lights
+    built.interiorLights.forEach((light) => {
+      light.intensity =
+        inspection.viewMode === 'realistic' || inspection.viewMode === 'section'
+          ? solar.interiorLampIntensity * (inspection.walkthroughActive ? 1.5 : 1.0)
+          : 0;
+    });
+
     scene.add(built.root);
     handlesRef.current = built;
   }, [
@@ -375,9 +568,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.simulationIntensity,
     inspection.showTerrain,
     inspection.showEnvironment,
+    inspection.walkthroughActive,
+    solar.interiorLampIntensity,
   ]);
 
-  // Raycast helper (respects active section clipping planes so hidden clipped meshes are skipped!)
+  // Raycast helper (respects active section clipping planes)
   const pickPartAtPointer = (clientX: number, clientY: number): PickablePartId | null => {
     const container = mountRef.current;
     const camera = cameraRef.current;
@@ -412,26 +607,40 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     isPointerDownRef.current = true;
     pointerDownRef.current = { x: e.clientX, y: e.clientY };
+    lastDragRef.current = { x: e.clientX, y: e.clientY };
     if (openPopover === 'camera' || openPopover === 'sun') {
       setOpenPopover('none');
     }
-    // Pause auto-rotate if user manually grabs the camera during timelapse
     if (controlsRef.current?.autoRotate) {
       controlsRef.current.autoRotate = false;
     }
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isPointerDownRef.current) return;
+    // Inside Walk-Through: Drag-to-Look 360!
+    if (inspection.walkthroughActive && isPointerDownRef.current && lastDragRef.current) {
+      const dx = e.clientX - lastDragRef.current.x;
+      const dy = e.clientY - lastDragRef.current.y;
+      lastDragRef.current = { x: e.clientX, y: e.clientY };
+      fpStateRef.current.yaw -= dx * 0.0042;
+      fpStateRef.current.pitch = Math.max(
+        -1.08,
+        Math.min(1.08, fpStateRef.current.pitch - dy * 0.0038),
+      );
+      return;
+    }
+
+    if (isPointerDownRef.current || inspection.walkthroughActive) return;
     const part = pickPartAtPointer(e.clientX, e.clientY);
     if (part !== hoveredPart) setHoveredPart(part);
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     isPointerDownRef.current = false;
+    lastDragRef.current = null;
     const down = pointerDownRef.current;
     pointerDownRef.current = null;
-    if (!down) return;
+    if (!down || inspection.walkthroughActive) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     if (moved < 5) {
       const part = pickPartAtPointer(e.clientX, e.clientY);
@@ -440,6 +649,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   };
 
   const setCameraPreset = (preset: 'iso' | 'south' | 'top' | 'section' | 'foundation') => {
+    if (inspection.walkthroughActive) {
+      onUpdateInspection({ walkthroughActive: false });
+    }
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
@@ -480,52 +692,65 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     { id: 'wind', label: 'Bura / Vjetar', icon: <Wind className="w-3.5 h-3.5" /> },
   ];
 
+  const seasonOptions: { id: SolarSeason; label: string }[] = [
+    { id: 'winter', label: 'Zima (21.12.)' },
+    { id: 'equinox', label: 'Proljeće / Jesen' },
+    { id: 'summer', label: 'Ljeto (21.6.)' },
+  ];
+
   const allChecks = [...structural.checks, ...physics.checks];
   const errorCount = allChecks.filter((c) => c.status === 'error').length;
   const warningCount = allChecks.filter((c) => c.status === 'warning').length;
 
   const dockClass = isDarkStage ? 'spatial-dock-dark text-white' : 'spatial-dock text-[#141413]';
-  const mutedText = isDarkStage ? 'text-white/60' : 'text-[#53524D]';
+  const mutedText = isDarkStage ? 'text-white/65' : 'text-[#53524D]';
   const hairlineSep = isDarkStage ? 'bg-white/15' : 'bg-[#141413]/12';
 
   return (
     <div className="relative w-full h-full overflow-hidden select-none">
-      {/* 3D WebGL Canvas with Direct Click Raycasting */}
+      {/* 3D WebGL Canvas */}
       <div
         ref={mountRef}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
-        onPointerLeave={() => setHoveredPart(null)}
+        onPointerLeave={() => {
+          isPointerDownRef.current = false;
+          setHoveredPart(null);
+        }}
         className={`w-full h-full ${
-          hoveredPart ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+          inspection.walkthroughActive
+            ? 'cursor-move'
+            : hoveredPart
+              ? 'cursor-pointer'
+              : 'cursor-grab active:cursor-grabbing'
         }`}
       />
 
-      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION + SUBTLE HOVER CUE */}
+      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION + SOLAR CLOCK */}
       <div className="absolute top-4 left-4 z-10 pointer-events-none hidden xl:flex items-center gap-3 text-[11px] font-mono tracking-tight">
         <span
-          className={`flex items-center gap-1.5 ${isDarkStage ? 'text-white/70' : 'text-[#53524D]'}`}
+          className={`flex items-center gap-1.5 ${isDarkStage ? 'text-white/75' : 'text-[#53524D]'}`}
         >
           <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
           <span>JUG +Z</span>
         </span>
         <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={isDarkStage ? 'text-white/85' : 'text-[#141413]'}>
+        <span className={isDarkStage ? 'text-white/90' : 'text-[#141413]'}>
           {config.widthM.toFixed(1)} × {config.lengthM.toFixed(1)} m
         </span>
         <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={mutedText}>H {structural.buildingHeightM} m</span>
-        <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={mutedText}>Nagib {config.terrainSlopeDeg}°</span>
+        <span className={mutedText}>
+          {formatSolarHour(inspection.sunHour)} · {solar.elevationDeg}° {solar.compassLabel}
+        </span>
         <span className={`w-px h-3 ${hairlineSep}`} />
         <span className="text-[#B8502A] font-medium">F{visiblePhase}/F8</span>
-        {hoveredPart && !selectedPart && (
+        {hoveredPart && !selectedPart && !inspection.walkthroughActive && (
           <>
             <span className={`w-px h-3 ${hairlineSep}`} />
             <span
               className={`font-sans text-[11px] font-medium ${
-                isDarkStage ? 'text-white/90' : 'text-[#141413]'
+                isDarkStage ? 'text-white/95' : 'text-[#141413]'
               }`}
             >
               Klikni: {PART_META[hoveredPart].title}
@@ -535,7 +760,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       </div>
 
       {/* CONTEXTUAL 3D CLICKED ELEMENT QUICK-INSPECTOR */}
-      {selectedPart && (
+      {selectedPart && !inspection.walkthroughActive && (
         <PartQuickInspector
           part={selectedPart}
           config={config}
@@ -656,10 +881,139 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </button>
       </div>
 
-      {/* BOTTOM-CENTER SPATIAL FLOATING STACK (Contextual Sub-Tray + Unified Main Dock) */}
+      {/* BOTTOM-CENTER SPATIAL FLOATING STACK */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 max-w-[94%]">
+        {/* FIRST-PERSON WALK-THROUGH HUD (Rooms, Floors & Live Sun-Hour Sweep) */}
+        {inspection.walkthroughActive && (
+          <div className={`rounded-md px-4 py-3 w-[min(94vw,590px)] space-y-2.5 text-xs ${dockClass}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Footprints className="w-3.5 h-3.5 text-[#B8502A]" />
+                <span className="font-semibold">3D Šetnja interijerom</span>
+                <span className={`text-[10.5px] hidden sm:inline ${mutedText}`}>
+                  WASD / strelice: hodanje · Povuci mišem: pogled
+                </span>
+              </div>
+              <button
+                onClick={() => onUpdateInspection({ walkthroughActive: false })}
+                className={`flex items-center gap-1 px-2 py-1 rounded-[3px] text-[11px] font-medium cursor-pointer transition ${
+                  isDarkStage ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-[#141413]/8 hover:bg-[#141413]/15 text-[#141413]'
+                }`}
+              >
+                <X className="w-3 h-3" /> Izađi
+              </button>
+            </div>
+
+            {/* Floor Selector + Instant Room Teleports */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-current/10 text-[11px]">
+              <div className="flex items-center gap-1">
+                {Array.from({ length: config.floors }, (_, i) => (
+                  <button
+                    key={i}
+                    onClick={() => {
+                      setWalkFloor(i);
+                      teleportWalkRoom('living', i);
+                    }}
+                    className={`px-2 py-1 rounded-[3px] font-medium cursor-pointer transition ${
+                      walkFloor === i
+                        ? isDarkStage
+                          ? 'bg-white text-[#141413] font-semibold'
+                          : 'bg-[#141413] text-white font-semibold'
+                        : isDarkStage
+                          ? 'text-white/75 hover:bg-white/10'
+                          : 'text-[#53524D] hover:bg-[#141413]/8'
+                    }`}
+                  >
+                    {i === 0 ? 'Prizemlje' : `Kat ${i}`}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 flex-wrap">
+                {(
+                  [
+                    ['living', 'Dnevni (Jug)'],
+                    ['kitchen', 'Kuhinja (Sjever)'],
+                    ['east_room', 'Soba (Istok)'],
+                    ['terrace', 'Terasa'],
+                  ] as const
+                ).map(([rm, lbl]) => (
+                  <button
+                    key={rm}
+                    onClick={() => teleportWalkRoom(rm)}
+                    className={`px-2 py-1 rounded-[3px] border cursor-pointer transition ${
+                      isDarkStage
+                        ? 'border-white/20 text-white/85 hover:bg-white/15'
+                        : 'border-[#141413]/15 text-[#141413] hover:bg-[#141413]/8'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Inline Sun-Hour Simulator inside Walk-Through */}
+            <div className="pt-2 border-t border-current/10 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setSunCyclePlaying((v) => !v)}
+                    className={`p-1 rounded-full cursor-pointer transition ${
+                      sunCyclePlaying
+                        ? 'bg-[#B8502A] text-white'
+                        : isDarkStage
+                          ? 'bg-white/15 text-white'
+                          : 'bg-[#141413] text-white'
+                    }`}
+                    title="Animiraj sunce kroz dan (06:00 → 20:30)"
+                  >
+                    {sunCyclePlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  </button>
+                  <span className="font-mono font-semibold text-xs">
+                    {formatSolarHour(inspection.sunHour)}
+                  </span>
+                  <span className={`font-mono text-[10.5px] ${mutedText}`}>
+                    ({solar.elevationDeg}° {solar.compassLabel})
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 text-[10.5px]">
+                  {seasonOptions.map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => onUpdateInspection({ sunSeason: s.id })}
+                      className={`px-2 py-0.5 rounded-[3px] cursor-pointer transition ${
+                        inspection.sunSeason === s.id
+                          ? 'bg-[#B8502A] text-white font-semibold'
+                          : mutedText
+                      }`}
+                    >
+                      {s.label.split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                type="range"
+                min={6.0}
+                max={20.5}
+                step={0.1}
+                value={inspection.sunHour}
+                onChange={(e) => {
+                  setSunCyclePlaying(false);
+                  onUpdateInspection({ sunHour: Number(e.target.value) });
+                }}
+                className={`w-full ${isDarkStage ? 'slider-dark' : ''}`}
+              />
+              <div className={`text-[10.5px] ${mutedText}`}>{solar.sunlitRoomsNote}</div>
+            </div>
+          </div>
+        )}
+
         {/* TIME-LAPSE CONSTRUCTION PLAYER TRAY */}
-        {openPopover === 'timelapse' && (
+        {!inspection.walkthroughActive && openPopover === 'timelapse' && (
           <div className={`rounded-md px-4 py-3 w-[min(92vw,520px)] space-y-2.5 text-xs ${dockClass}`}>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -708,7 +1062,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               </div>
             </div>
 
-            {/* 9-Segment Clickable Phase Progress Track */}
             <div className="grid grid-cols-9 gap-1">
               {PHASES.map((p) => {
                 const done = p.id <= visiblePhase;
@@ -741,7 +1094,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         )}
 
         {/* CAMERA PRESETS POPOVER */}
-        {openPopover === 'camera' && (
+        {!inspection.walkthroughActive && openPopover === 'camera' && (
           <div className={`rounded-md px-2 py-1.5 flex items-center gap-1 text-xs ${dockClass}`}>
             {(
               [
@@ -767,42 +1120,76 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {/* SUN, TERRAIN & ENVIRONMENT POPOVER */}
-        {openPopover === 'sun' && (
-          <div className={`rounded-md px-4 py-3 w-[320px] sm:w-[390px] space-y-2.5 text-xs ${dockClass}`}>
-            <div className="grid grid-cols-2 gap-4">
-              <label className="space-y-1.5">
-                <div className="flex justify-between text-[11px]">
-                  <span className={mutedText}>Azimut sunca</span>
-                  <span className="font-mono font-medium">{inspection.sunAzimuthDeg}°</span>
+        {/* ASTRONOMICAL HOURLY SUN, SEASON, TERRAIN & ENVIRONMENT POPOVER */}
+        {!inspection.walkthroughActive && openPopover === 'sun' && (
+          <div className={`rounded-md px-4 py-3.5 w-[min(92vw,420px)] space-y-3 text-xs ${dockClass}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setSunCyclePlaying((v) => !v)}
+                  className={`p-1.5 rounded-full cursor-pointer transition ${
+                    sunCyclePlaying
+                      ? 'bg-[#B8502A] text-white'
+                      : isDarkStage
+                        ? 'bg-white text-[#141413]'
+                        : 'bg-[#141413] text-white'
+                  }`}
+                  title="Animiraj sunce kroz dan"
+                >
+                  {sunCyclePlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                </button>
+                <div>
+                  <div className="font-mono font-semibold text-sm leading-none">
+                    {formatSolarHour(inspection.sunHour)}
+                  </div>
+                  <div className={`text-[10px] font-mono mt-0.5 ${mutedText}`}>
+                    Visina {solar.elevationDeg}° · Azimut {solar.azimuthCompassDeg}° ({solar.compassLabel})
+                  </div>
                 </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={360}
-                  step={5}
-                  value={inspection.sunAzimuthDeg}
-                  onChange={(e) => onUpdateInspection({ sunAzimuthDeg: Number(e.target.value) })}
-                  className={`w-full ${isDarkStage ? 'slider-dark' : ''}`}
-                />
-              </label>
-              <label className="space-y-1.5">
-                <div className="flex justify-between text-[11px]">
-                  <span className={mutedText}>Visina sunca</span>
-                  <span className="font-mono font-medium">{inspection.sunElevationDeg}°</span>
-                </div>
-                <input
-                  type="range"
-                  min={15}
-                  max={75}
-                  step={2}
-                  value={inspection.sunElevationDeg}
-                  onChange={(e) => onUpdateInspection({ sunElevationDeg: Number(e.target.value) })}
-                  className={`w-full ${isDarkStage ? 'slider-dark' : ''}`}
-                />
-              </label>
+              </div>
+
+              <div className="flex items-center gap-1 text-[10.5px]">
+                {seasonOptions.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => onUpdateInspection({ sunSeason: s.id })}
+                    className={`px-2 py-1 rounded-[3px] cursor-pointer transition ${
+                      inspection.sunSeason === s.id
+                        ? 'bg-[#B8502A] text-white font-semibold'
+                        : isDarkStage
+                          ? 'text-white/70 hover:bg-white/10'
+                          : 'text-[#53524D] hover:bg-[#141413]/8'
+                    }`}
+                  >
+                    {s.label.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="pt-2 border-t border-current/10 space-y-2 text-[11px]">
+
+            <div className="space-y-1">
+              <input
+                type="range"
+                min={6.0}
+                max={20.5}
+                step={0.1}
+                value={inspection.sunHour}
+                onChange={(e) => {
+                  setSunCyclePlaying(false);
+                  onUpdateInspection({ sunHour: Number(e.target.value) });
+                }}
+                className={`w-full ${isDarkStage ? 'slider-dark' : ''}`}
+              />
+              <div className={`flex justify-between text-[9.5px] font-mono ${mutedText}`}>
+                <span>06:00 Istok</span>
+                <span>12:30 Jug</span>
+                <span>20:30 Zapad</span>
+              </div>
+            </div>
+
+            <div className={`text-[11px] leading-snug ${mutedText}`}>{solar.sunlitRoomsNote}</div>
+
+            <div className="pt-2.5 border-t border-current/10 space-y-2 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className={mutedText}>Prikaži 3D teren i geološki presjek</span>
                 <button
@@ -836,7 +1223,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         )}
 
         {/* CONTEXTUAL VIEW MODE TRAYS */}
-        {openPopover === 'none' && inspection.viewMode === 'section' && (
+        {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'section' && (
           <div className={`rounded-md px-4 py-2.5 w-[min(92vw,470px)] grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs ${dockClass}`}>
             <label className="space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
@@ -859,7 +1246,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 value={inspection.sectionYRatio}
                 disabled={!inspection.enableSectionY}
                 onChange={(e) => onUpdateInspection({ sectionYRatio: Number(e.target.value) })}
-                className="w-full"
+                className={`w-full ${isDarkStage ? 'slider-dark' : ''}`}
               />
             </label>
             <label className="space-y-1.5">
@@ -883,13 +1270,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 value={inspection.sectionXRatio}
                 disabled={!inspection.enableSectionX}
                 onChange={(e) => onUpdateInspection({ sectionXRatio: Number(e.target.value) })}
-                className="w-full"
+                className={`w-full ${isDarkStage ? 'slider-dark' : ''}`}
               />
             </label>
           </div>
         )}
 
-        {openPopover === 'none' && inspection.viewMode === 'thermal' && (
+        {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'thermal' && (
           <div className={`rounded-md px-4 py-2.5 w-[min(92vw,470px)] space-y-2 text-xs ${dockClass}`}>
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-medium tracking-wide uppercase text-[10px] text-white/80">
@@ -914,7 +1301,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {openPopover === 'none' && inspection.viewMode === 'xray_rebar' && (
+        {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'xray_rebar' && (
           <div className={`rounded-md px-4 py-2 flex items-center gap-4 text-[11px] ${dockClass}`}>
             <span className="flex items-center gap-1.5 text-white/90">
               <span className="w-2 h-2 rounded-full bg-[#e07838]" />
@@ -928,7 +1315,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {openPopover === 'none' && inspection.viewMode === 'simulation' && (
+        {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'simulation' && (
           <div className={`rounded-md px-4 py-2.5 w-[min(92vw,520px)] space-y-2 text-xs ${dockClass}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">
@@ -938,8 +1325,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     onClick={() => onUpdateInspection({ simulation: sm.id })}
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition ${
                       inspection.simulation === sm.id
-                        ? 'bg-[#141413] text-white'
-                        : 'text-[#53524D] hover:bg-[#141413]/8'
+                        ? isDarkStage
+                          ? 'bg-white text-[#141413]'
+                          : 'bg-[#141413] text-white'
+                        : isDarkStage
+                          ? 'text-white/75 hover:bg-white/10'
+                          : 'text-[#53524D] hover:bg-[#141413]/8'
                     }`}
                   >
                     {sm.icon}
@@ -956,19 +1347,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   step={0.1}
                   value={inspection.simulationIntensity}
                   onChange={(e) => onUpdateInspection({ simulationIntensity: Number(e.target.value) })}
-                  className="w-20"
+                  className={`w-20 ${isDarkStage ? 'slider-dark' : ''}`}
                 />
                 <span className="font-mono font-medium">
                   {Math.round(inspection.simulationIntensity * 100)}%
                 </span>
               </div>
             </div>
-            <div className="flex items-center justify-between text-[11px] font-mono pt-1.5 border-t border-[#141413]/10 text-[#53524D]">
+            <div className={`flex items-center justify-between text-[11px] font-mono pt-1.5 border-t border-current/10 ${mutedText}`}>
               {inspection.simulation === 'seismic' && (
                 <>
                   <span>
-                    F_b = <strong className="text-[#141413]">{structural.seismicBaseShearKn} kN</strong> / V_Rd ={' '}
-                    <strong className="text-[#141413]">{structural.seismicShearCapacityKn} kN</strong>
+                    F_b = <strong>{structural.seismicBaseShearKn} kN</strong> / V_Rd ={' '}
+                    <strong>{structural.seismicShearCapacityKn} kN</strong>
                   </span>
                   <span className="text-[#B8502A] font-medium">
                     Pomak {structural.estimatedInterStoreyDriftPct}% h
@@ -978,7 +1369,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               {inspection.simulation === 'snow' && (
                 <>
                   <span>
-                    Snijeg s = <strong className="text-[#141413]">{structural.snowLoadKnM2} kN/m²</strong>
+                    Snijeg s = <strong>{structural.snowLoadKnM2} kN/m²</strong>
                   </span>
                   <span>EC1-1-3 provjera krovišta</span>
                 </>
@@ -986,7 +1377,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               {inspection.simulation === 'wind' && (
                 <>
                   <span>
-                    Vršni tlak q_p = <strong className="text-[#141413]">{structural.windPressureKnM2} kN/m²</strong>
+                    Vršni tlak q_p = <strong>{structural.windPressureKnM2} kN/m²</strong>
                   </span>
                   <span>EC1-1-4 bura / stolarija</span>
                 </>
@@ -1000,13 +1391,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           className={`rounded-full p-1 flex items-center gap-0.5 max-w-full overflow-x-auto no-scrollbar ${dockClass}`}
         >
           {viewModes.map((vm) => {
-            const active = inspection.viewMode === vm.id;
+            const active = !inspection.walkthroughActive && inspection.viewMode === vm.id;
             return (
               <button
                 key={vm.id}
                 onClick={() => {
                   setOpenPopover('none');
                   onUpdateInspection({
+                    walkthroughActive: false,
                     viewMode: vm.id,
                     simulation:
                       vm.id === 'simulation' && inspection.simulation === 'none'
@@ -1032,8 +1424,33 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
           <div className={`w-px h-4 mx-0.5 sm:mx-1 shrink-0 ${hairlineSep}`} />
 
+          {/* FIRST-PERSON WALK-THROUGH BUTTON */}
           <button
             onClick={() => {
+              setOpenPopover('none');
+              onUpdateInspection({
+                walkthroughActive: !inspection.walkthroughActive,
+                viewMode: 'realistic',
+              });
+            }}
+            title="3D Šetnja interijerom (WASD + pogled kroz prozore, tipka W)"
+            className={`px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+              inspection.walkthroughActive
+                ? 'bg-[#B8502A] text-white font-semibold'
+                : isDarkStage
+                  ? 'text-white/80 hover:bg-white/10'
+                  : 'text-[#141413] hover:bg-[#141413]/8'
+            }`}
+          >
+            <Footprints className="w-3.5 h-3.5" />
+            <span>Šetnja</span>
+          </button>
+
+          <button
+            onClick={() => {
+              if (inspection.walkthroughActive) {
+                onUpdateInspection({ walkthroughActive: false });
+              }
               if (openPopover === 'timelapse' && !timelapsePlaying) {
                 setOpenPopover('none');
               } else {
@@ -1071,12 +1488,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
           <button
             onClick={() => setOpenPopover((p) => (p === 'sun' ? 'none' : 'sun'))}
-            title="Osvjetljenje, sunce i okoliš"
+            title="Simulacija sunca po satima (ljeto/zima) i okoliš"
             className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
-              openPopover === 'sun'
-                ? isDarkStage
-                  ? 'bg-white text-[#141413]'
-                  : 'bg-[#141413] text-white'
+              openPopover === 'sun' || sunCyclePlaying
+                ? 'bg-[#B8502A] text-white'
                 : isDarkStage
                   ? 'text-white/75 hover:bg-white/10'
                   : 'text-[#53524D] hover:bg-[#141413]/8'

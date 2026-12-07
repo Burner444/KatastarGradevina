@@ -39,6 +39,7 @@ export interface BuiltSceneHandles {
   roofGroup: THREE.Group;
   simulationGroup: THREE.Group;
   pickableMeshes: THREE.Object3D[];
+  interiorLights: THREE.PointLight[];
   windParticles: THREE.Mesh[];
   stressPulses: THREE.Mesh[];
   totalHeightM: number;
@@ -121,6 +122,7 @@ export function buildBuildingScene(
   const roofGroup = new THREE.Group();
   const simulationGroup = new THREE.Group();
   const pickableMeshes: THREE.Object3D[] = [];
+  const interiorLights: THREE.PointLight[] = [];
   const windParticles: THREE.Mesh[] = [];
   const stressPulses: THREE.Mesh[] = [];
 
@@ -800,6 +802,29 @@ export function buildBuildingScene(
         fGroup.add(wallMesh);
         tagPickable(wallMesh, 'wall');
 
+        // Phase 8: Crisp warm-white interior architectural plaster liner on interior wall face!
+        if (visiblePhase >= 8 && !isXray && !isThermal) {
+          const intT = 0.016;
+          const intSpan = Math.max(1, sm.span - wallT * 0.4);
+          const intGeo = trackGeom(
+            createWallWithOpeningsGeometry(intSpan, floorH - 0.04, intT, localOps),
+          );
+          const intMat = makeMat({
+            color: '#f3f1eb',
+            roughness: 0.92,
+            metalness: 0.0,
+          });
+          const intMesh = new THREE.Mesh(intGeo, intMat);
+          intMesh.position.set(
+            sm.pos[0] - sm.normalOut[0] * (wallT / 2 + intT / 2 + 0.002),
+            0.03,
+            sm.pos[2] - sm.normalOut[1] * (wallT / 2 + intT / 2 + 0.002),
+          );
+          intMesh.rotation.y = sm.rotY;
+          intMesh.receiveShadow = true;
+          fGroup.add(intMesh);
+        }
+
         // If Phase 7: ETICS Insulation Layer + Render Coat wrapping outside!
         if (visiblePhase >= 7) {
           const outerSpan = sm.side === 'south' || sm.side === 'north' ? W + facadeInsT * 2 + 0.04 : L + facadeInsT * 2 + 0.04;
@@ -1035,6 +1060,121 @@ export function buildBuildingScene(
           pipe.rotation.z = Math.PI / 2;
           pipe.position.set(0, 0.075, pz);
           fGroup.add(pipe);
+        }
+      }
+
+      // Interior ceiling liner, warm dusk lamps & minimalist architectural scale furniture
+      if (!isXray && !isThermal) {
+        const ceilMesh = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(W - wallT * 2.05, 0.02, L - wallT * 2.05)),
+          makeMat({ color: '#f7f6f2', roughness: 0.95 }),
+        );
+        ceilMesh.position.y = floorH - 0.015;
+        fGroup.add(ceilMesh);
+
+        // Two warm architectural ceiling lights per floor (dynamically dimmed/brightened with solar hour!)
+        const lampShadeMat = makeMat({
+          color: '#fff8e8',
+          emissive: '#ffcf87',
+          emissiveIntensity: 0.35,
+          roughness: 0.4,
+        });
+        for (const lx of [-W * 0.24, W * 0.24]) {
+          const fixture = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.18, 0.18, 0.04, 14)),
+            lampShadeMat,
+          );
+          fixture.position.set(lx, floorH - 0.04, 0.2);
+          fGroup.add(fixture);
+
+          const pLight = new THREE.PointLight('#ffdda8', 0, 14, 1.7);
+          pLight.position.set(lx, floorH - 0.35, 0.2);
+          fGroup.add(pLight);
+          interiorLights.push(pLight);
+        }
+
+        // Minimalist architectural furniture for human-scale interior walkthrough
+        const matOak = makeMat({ color: '#a88156', roughness: 0.72 });
+        const matLinen = makeMat({ color: '#dfdbd2', roughness: 0.92 });
+        const matRug = makeMat({ color: '#d5d0c4', roughness: 0.98 });
+        const matKitchen = makeMat({ color: '#33363b', roughness: 0.52, metalness: 0.15 });
+
+        if (f === 0) {
+          // Living area (South-West facing glass sliding wall)
+          const livX = -W * 0.24;
+          const livZ = L * 0.22;
+          const rug = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.8, 0.015, 2.0)), matRug);
+          rug.position.set(livX, 0.072, livZ);
+          rug.receiveShadow = true;
+          fGroup.add(rug);
+
+          const sofaBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.3, 0.42, 0.92)), matLinen);
+          sofaBase.position.set(livX, 0.28, livZ - 0.65);
+          sofaBase.castShadow = true;
+          sofaBase.receiveShadow = true;
+          fGroup.add(sofaBase);
+
+          const sofaBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.3, 0.42, 0.22)), matLinen);
+          sofaBack.position.set(livX, 0.62, livZ - 1.0);
+          sofaBack.castShadow = true;
+          fGroup.add(sofaBack);
+
+          const coffeeTbl = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.15, 0.34, 0.62)), matOak);
+          coffeeTbl.position.set(livX, 0.24, livZ + 0.25);
+          coffeeTbl.castShadow = true;
+          coffeeTbl.receiveShadow = true;
+          fGroup.add(coffeeTbl);
+
+          // Kitchen island (North-West)
+          const kitX = -W * 0.24;
+          const kitZ = -L * 0.26;
+          const island = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.2, 0.88, 0.85)), matKitchen);
+          island.position.set(kitX, 0.51, kitZ);
+          island.castShadow = true;
+          island.receiveShadow = true;
+          fGroup.add(island);
+          const worktop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.26, 0.05, 0.9)), matOak);
+          worktop.position.set(kitX, 0.97, kitZ);
+          fGroup.add(worktop);
+
+          // Dining table (South-East)
+          const dinX = W * 0.24;
+          const dinZ = L * 0.22;
+          const tableTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.75, 0.06, 0.92)), matOak);
+          tableTop.position.set(dinX, 0.78, dinZ);
+          tableTop.castShadow = true;
+          tableTop.receiveShadow = true;
+          fGroup.add(tableTop);
+          for (const [lx, lz] of [
+            [-0.76, -0.36],
+            [0.76, -0.36],
+            [-0.76, 0.36],
+            [0.76, 0.36],
+          ]) {
+            const leg = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.06, 0.72, 0.06)), matKitchen);
+            leg.position.set(dinX + lx, 0.42, dinZ + lz);
+            fGroup.add(leg);
+          }
+        } else {
+          // Upper floor: Master bedroom silhouette facing South window
+          const bedX = -W * 0.24;
+          const bedZ = L * 0.16;
+          const bedFrame = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.85, 0.44, 2.1)), matLinen);
+          bedFrame.position.set(bedX, 0.29, bedZ);
+          bedFrame.castShadow = true;
+          bedFrame.receiveShadow = true;
+          fGroup.add(bedFrame);
+
+          const headboard = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.95, 0.92, 0.14)), matOak);
+          headboard.position.set(bedX, 0.54, bedZ - 1.02);
+          headboard.castShadow = true;
+          fGroup.add(headboard);
+
+          // Minimalist study desk near East window
+          const desk = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.4, 0.05, 0.65)), matOak);
+          desk.position.set(W * 0.26, 0.78, L * 0.22);
+          desk.castShadow = true;
+          fGroup.add(desk);
         }
       }
     }
@@ -1639,6 +1779,7 @@ export function buildBuildingScene(
     roofGroup,
     simulationGroup,
     pickableMeshes,
+    interiorLights,
     windParticles,
     stressPulses,
     totalHeightM,

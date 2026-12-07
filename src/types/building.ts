@@ -334,6 +334,8 @@ export type PickablePartId =
   | 'facade'
   | 'hvac';
 
+export type SolarSeason = 'summer' | 'equinox' | 'winter';
+
 export interface InspectionSettings {
   viewMode: ViewMode;
   sectionYRatio: number; // 0..1 (horizontal cut height)
@@ -342,6 +344,9 @@ export interface InspectionSettings {
   enableSectionX: boolean;
   sunAzimuthDeg: number; // 0..360
   sunElevationDeg: number; // 15..75
+  sunHour: number; // 6.0 .. 20.5 (decimal hour of day)
+  sunSeason: SolarSeason;
+  walkthroughActive: boolean;
   simulation: SimulationType;
   simulationIntensity: number; // 0.2..1.5
   showDimensions: boolean;

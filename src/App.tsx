@@ -76,6 +76,9 @@ export function App() {
     enableSectionX: false,
     sunAzimuthDeg: 38,
     sunElevationDeg: 46,
+    sunHour: 13.5,
+    sunSeason: 'equinox',
+    walkthroughActive: false,
     simulation: 'seismic',
     simulationIntensity: 1.0,
     showDimensions: true,
@@ -225,6 +228,10 @@ export function App() {
   };
 
   const handleUpdateInspection = useCallback((patch: Partial<InspectionSettings>) => {
+    if (patch.walkthroughActive) {
+      setTimelapsePlaying(false);
+      setCurrentPhase((p) => (p < 8 ? 8 : p));
+    }
     setInspection((prev) => ({ ...prev, ...patch }));
   }, []);
 
@@ -234,19 +241,26 @@ export function App() {
     setMobilePane('engineering');
   }, []);
 
-  // Keyboard accessibility & pro workflow shortcuts (1-5 view modes, F floorplan, E inspector, [/] phases, Esc close)
+  // Keyboard accessibility & pro workflow shortcuts (disabled for WASD when walking inside!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
       if (e.key === 'Escape') {
+        if (inspection.walkthroughActive) {
+          handleUpdateInspection({ walkthroughActive: false });
+          return;
+        }
         if (showCompare) setShowCompare(false);
         else if (showProjects) setShowProjects(false);
         else if (showFloorplan) setShowFloorplan(false);
         else if (inspectorOpen) setInspectorOpen(false);
         return;
       }
+
+      // While inside First-Person walkthrough, let WASD belong strictly to walking!
+      if (inspection.walkthroughActive) return;
 
       const modeMap: Record<string, ViewMode> = {
         '1': 'realistic',
@@ -274,6 +288,10 @@ export function App() {
         setShowProjects((v) => !v);
       } else if (e.key.toLowerCase() === 't') {
         handleToggleTimelapse();
+      } else if (e.key.toLowerCase() === 'w') {
+        setTimelapsePlaying(false);
+        setCurrentPhase(8);
+        handleUpdateInspection({ walkthroughActive: true, viewMode: 'realistic' });
       } else if (e.key === '[') {
         setCurrentPhase((p) => Math.max(0, p - 1));
       } else if (e.key === ']') {
@@ -285,7 +303,17 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showCompare, showProjects, showFloorplan, inspectorOpen, canEnterPhase, handleUpdateInspection, handleToggleTimelapse, inspection.simulation]);
+  }, [
+    showCompare,
+    showProjects,
+    showFloorplan,
+    inspectorOpen,
+    canEnterPhase,
+    handleUpdateInspection,
+    handleToggleTimelapse,
+    inspection.simulation,
+    inspection.walkthroughActive,
+  ]);
 
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#EAE8E2] text-[#141413]">
