@@ -232,8 +232,27 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
       ? (perimeterM + loadBearingM) * (config.stripWidthMm / 1000) * 0.55 * 24.5
       : footprintAreaM2 * (config.raftThicknessMm / 1000) * 24.5;
 
+  const balconyAreaM2 =
+    config.hasBalcony && config.floors >= 2
+      ? (config.balconySide === 'east' || config.balconySide === 'west' ? config.lengthM * 0.62 : config.widthM * 0.62) *
+        (config.balconyDepthM ?? 1.7) *
+        (config.floors - 1)
+      : 0;
+  const balconyDeadKn = balconyAreaM2 * 6.2;
+
+  const garageAreaM2 = config.hasGarage ? (config.garageWidthM ?? 4.2) * Math.min(config.lengthM, 6.4) : 0;
+  const garageDeadKn = garageAreaM2 * 14.5;
+
   const totalDeadLoadKn = Math.round(
-    wallsDeadKn + basementWallsDeadKn + partitionsDeadKn + slabsDeadKn + roofDeadKn + facadeDeadKn + foundationDeadKn,
+    wallsDeadKn +
+      basementWallsDeadKn +
+      partitionsDeadKn +
+      slabsDeadKn +
+      roofDeadKn +
+      facadeDeadKn +
+      foundationDeadKn +
+      balconyDeadKn +
+      garageDeadKn,
   );
   const totalLiveLoadKn = Math.round(footprintAreaM2 * config.floors * 2.0); // HRN EN 1991-1-1 kat A = 2.0 kN/m2
 
@@ -500,8 +519,14 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
     }
   }
 
-  // --- PHASE 3 CHECKS: MASONRY, MORTAR, SEISMIC & TIE COLUMNS (EC6 + EC8) ---
-  if (!masonry.isLoadBearingApproved || masonry.thicknessMm < 200) {
+  // --- PHASE 3 CHECKS: MASONRY, CLT (EC5), TIMBER FRAME (EC5), STEEL HALL (EC3) & SEISMIC (EC8) ---
+  const isEngineeredNonMasonry =
+    masonry.category === 'rc_wall' ||
+    masonry.category === 'clt_timber' ||
+    masonry.category === 'timber_frame' ||
+    masonry.category === 'steel_pir';
+
+  if (!masonry.isLoadBearingApproved || (!isEngineeredNonMasonry && masonry.thicknessMm < 200)) {
     checks.push({
       id: 'masonry-min-thickness',
       phase: 3,
@@ -510,11 +535,11 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
       status: 'error',
       utilizationPct: 210,
       actualValue: `${masonry.name} (${masonry.thicknessMm} mm)`,
-      limitValue: `≥ ${seismic.minMasonryMm} mm za ziđe (ili ≥ 200 mm za AB zid)`,
+      limitValue: `≥ ${seismic.minMasonryMm} mm za ziđe (ili AB / CLT / čelik)`,
       explanation: `${masonry.name} je pregradna opeka i ZABRANJENA je za nosive zidove! Prijeti trenutno izvijanje i urušavanje objekta.`,
-      recommendation: 'Odaberi nosivi blok debljine 250–440 mm (npr. Porotherm 25/30 PROFI, Nexe 25/30, Ytong 250/300 ili AB zid).',
+      recommendation: 'Odaberi nosivi blok 250–440 mm, AB zid, CLT masivno drvo ili čelični okvir.',
     });
-  } else if (masonry.category !== 'rc_wall' && masonry.thicknessMm < seismic.minMasonryMm) {
+  } else if (!isEngineeredNonMasonry && masonry.thicknessMm < seismic.minMasonryMm) {
     checks.push({
       id: 'masonry-ec8-thickness',
       phase: 3,
@@ -525,12 +550,41 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
       actualValue: `${masonry.thicknessMm} mm (${masonry.name})`,
       limitValue: `≥ ${seismic.minMasonryMm} mm u zoni ${seismic.agG}g`,
       explanation: `U potresnoj zoni ${seismic.name} Eurokod 8 zahtijeva minimalnu debljinu nosivog ziđa od ${seismic.minMasonryMm} mm.`,
-      recommendation: 'Odaberi debljinu ziđa ≥ 250 mm ili prijeđi na armiranobetonski zid (200/250 mm).',
+      recommendation: 'Odaberi debljinu ziđa ≥ 250 mm ili prijeđi na AB zid / CLT drvo.',
     });
   }
 
-  // Mortar compatibility
-  if (masonry.category !== 'rc_wall') {
+  // Timber frame & CLT storey rules (EC5)
+  if (masonry.category === 'timber_frame' && config.floors > 3) {
+    checks.push({
+      id: 'timber-frame-stories',
+      phase: 3,
+      codeRef: 'HRN EN 1995-1-1 (EC5) & EC8',
+      title: 'Montažni drveni okvir — ograničenje katnosti',
+      status: 'error',
+      utilizationPct: Math.round((config.floors / 3) * 100),
+      actualValue: `${config.floors} etaže na drvenom okviru`,
+      limitValue: 'Maks. 3 etaže za klasični drveni okvir',
+      explanation: 'Klasična montažna drvena okvirna konstrukcija (KVH) statički i protupožarno je ograničena na najviše 3 nadzemne etaže.',
+      recommendation: 'Za višekatnu drvenu gradnju prijeđi na CLT 160 mm ili AB zidove.',
+    });
+  } else if (config.masonry === 'clt_120' && config.floors > 3) {
+    checks.push({
+      id: 'clt120-stories',
+      phase: 3,
+      codeRef: 'HRN EN 1995-1-1 (EC5)',
+      title: 'CLT 120 mm — nedovoljna debljina za ≥ 4 etaže',
+      status: 'warning',
+      utilizationPct: 108,
+      actualValue: `CLT 120 mm za ${config.floors} etaže`,
+      limitValue: 'Preporučeno CLT 160 mm za ≥ 4 etaže',
+      explanation: 'Za zgrade od 4–5 etaža u potresnoj zoni potrebna je veća debljina masivnih CLT zidova radi krutosti i otpornosti na izvijanje.',
+      recommendation: 'Odaberi CLT 160 mm (5-slojni za višekatnice).',
+    });
+  }
+
+  // Mortar compatibility (only for brick / Ytong / concrete block masonry)
+  if (!isEngineeredNonMasonry) {
     if (mortar.forPrecisionOnly && !masonry.requiresPrecisionMortar) {
       checks.push({
         id: 'mortar-compat',
@@ -560,8 +614,8 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
     }
   }
 
-  // Tie columns check (EC8)
-  if (masonry.category !== 'rc_wall' && config.tieColumnRebar === 'none') {
+  // Tie columns check (EC8 — applies to masonry walls)
+  if (!isEngineeredNonMasonry && config.tieColumnRebar === 'none') {
     checks.push({
       id: 'tie-columns-missing',
       phase: 3,
@@ -575,7 +629,7 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
       recommendation: 'Uključi vertikalne serklaže (min. 4Ø14 u Zagrebu/Istri ili 4Ø16 u Dalmaciji).',
     });
   } else if (
-    masonry.category !== 'rc_wall' &&
+    !isEngineeredNonMasonry &&
     seismic.agG >= 0.25 &&
     config.tieColumnRebar === '4x12' &&
     config.floors >= 2
@@ -594,7 +648,7 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
     });
   }
 
-  // Ground-floor wall compressive stress check (EC6)
+  // Ground-floor wall compressive stress check (EC2 / EC3 / EC5 / EC6)
   const netGroundWallLengthM = Math.max(
     4,
     perimeterM + loadBearingM - openingsStats.groundOpeningWidthTotalM,
@@ -602,33 +656,59 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
   const groundWallCrossAreaM2 = netGroundWallLengthM * wallThickM;
   const designWallLoadKn = 1.35 * (totalDeadLoadKn - foundationDeadKn) + 1.5 * totalLiveLoadKn;
   const wallStressMpa = designWallLoadKn / (groundWallCrossAreaM2 * 1000);
-  const gammaM = masonry.category === 'rc_wall' ? 1.5 : 2.2;
+  const gammaM =
+    masonry.category === 'steel_pir'
+      ? 1.1
+      : masonry.category === 'clt_timber' || masonry.category === 'timber_frame'
+        ? 1.3
+        : masonry.category === 'rc_wall'
+          ? 1.5
+          : 2.2;
   const slendernessPhi = Math.max(0.55, 1 - 0.015 * (config.floorHeightM / Math.max(0.115, wallThickM)));
   const wallDesignStrengthMpa = (masonry.fkMpa / gammaM) * slendernessPhi;
   const wallCompUtilPct = Math.round((wallStressMpa / Math.max(0.1, wallDesignStrengthMpa)) * 100);
 
+  const wallCodeRef =
+    masonry.category === 'steel_pir'
+      ? 'HRN EN 1993-1-1 (EC3 Čelik)'
+      : masonry.category === 'clt_timber' || masonry.category === 'timber_frame'
+        ? 'HRN EN 1995-1-1 (EC5 Drvo)'
+        : masonry.category === 'rc_wall'
+          ? 'HRN EN 1992-1-1 (EC2)'
+          : 'HRN EN 1996-1-1 (EC6)';
+
   checks.push({
     id: 'wall-compression',
     phase: 3,
-    codeRef: masonry.category === 'rc_wall' ? 'HRN EN 1992-1-1 (EC2)' : 'HRN EN 1996-1-1 (EC6)',
-    title: 'Tlačna nosivost prizemnih nosivih zidova',
+    codeRef: wallCodeRef,
+    title: 'Nosivost prizemnih zidova / stupova',
     status: wallCompUtilPct > 100 ? 'error' : wallCompUtilPct > 82 ? 'warning' : 'pass',
     utilizationPct: wallCompUtilPct,
     actualValue: `σ_Ed = ${wallStressMpa.toFixed(2)} MPa`,
     limitValue: `≤ f_d = ${wallDesignStrengthMpa.toFixed(2)} MPa`,
     explanation:
       wallCompUtilPct > 100
-        ? 'Vertikalno naprezanje u zidovima prizemlja prelazi tlačnu čvrstoću zida (uzimajući u obzir otvore i vitkost)!'
-        : `Prizemni nosivi zidovi (${netGroundWallLengthM.toFixed(1)} m' neto dužine) sigurno nose ${config.floors} nadzemne etaže.`,
+        ? 'Vertikalno naprezanje u nosivoj konstrukciji prizemlja prelazi dopuštenu nosivost!'
+        : `Nosiva konstrukcija prizemlja (${netGroundWallLengthM.toFixed(1)} m' neto) sigurno nosi ${config.floors} nadzemne etaže.`,
     recommendation:
       wallCompUtilPct > 100
-        ? 'Povećaj debljinu zida, odaberi čvršći blok (Porotherm PROFI / Betonski blok / AB zid) ili smanji širinu otvora u prizemlju.'
+        ? 'Povećaj debljinu zida, odaberi čvršći sustav (Porotherm PROFI / CLT 160 / AB zid / Čelik) ili smanji otvore u prizemlju.'
         : undefined,
   });
 
   // --- SEISMIC BASE SHEAR & STOREY LIMIT (EC8 Lateral Force Method) ---
   const behaviorFactorQ =
-    masonry.category === 'rc_wall' ? 3.0 : config.tieColumnRebar === 'none' ? 1.5 : 2.5;
+    masonry.category === 'steel_pir'
+      ? 4.0
+      : masonry.category === 'rc_wall'
+        ? 3.0
+        : masonry.category === 'clt_timber'
+          ? 2.8
+          : masonry.category === 'timber_frame'
+            ? 2.5
+            : config.tieColumnRebar === 'none'
+              ? 1.5
+              : 2.5;
   const spectralPlateauSdG = (seismic.agG * soil.soilFactorS * 2.5) / behaviorFactorQ;
   const lambdaEC8 = config.floors <= 2 ? 0.85 : 1.0;
   const seismicMassTons = (totalDeadLoadKn - foundationDeadKn + 0.3 * totalLiveLoadKn) / 9.81;
@@ -637,23 +717,33 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
   // Shear capacity in weaker axis (~48% of net wall cross-section resists each direction)
   const effectiveAxisWallAreaM2 = groundWallCrossAreaM2 * 0.48;
   const normalStressOnWallMpa = (seismicMassTons * 9.81) / (groundWallCrossAreaM2 * 1000);
-  const fvdMpa =
-    masonry.category === 'rc_wall'
-      ? masonry.fvk0Mpa / 1.5
-      : Math.min(0.065 * masonry.fkMpa, (masonry.fvk0Mpa + 0.4 * normalStressOnWallMpa) / 1.8) *
-        tieRebar.shearBoostFactor;
+  const fvdMpa = isEngineeredNonMasonry
+    ? masonry.fvk0Mpa / 1.4
+    : Math.min(0.065 * masonry.fkMpa, (masonry.fvk0Mpa + 0.4 * normalStressOnWallMpa) / 1.8) *
+      tieRebar.shearBoostFactor;
   const seismicShearCapacityKn = Math.round(effectiveAxisWallAreaM2 * fvdMpa * 1000);
   const seismicUtilPct = Math.round((seismicBaseShearKn / Math.max(1, seismicShearCapacityKn)) * 100);
 
   // Estimate inter-storey drift (%) for live 3D earthquake animation
   const stiffnessFactor =
-    masonry.category === 'rc_wall' ? 0.14 : masonry.category === 'aac_ytong' ? 0.52 : 0.36;
+    masonry.category === 'rc_wall'
+      ? 0.14
+      : masonry.category === 'steel_pir'
+        ? 0.28
+        : masonry.category === 'clt_timber'
+          ? 0.24
+          : masonry.category === 'aac_ytong'
+            ? 0.52
+            : 0.36;
   const estimatedInterStoreyDriftPct = Number(
-    Math.min(2.8, (seismicUtilPct / 100) * stiffnessFactor * (config.tieColumnRebar === 'none' ? 2.1 : 1.0)).toFixed(2),
+    Math.min(
+      2.8,
+      (seismicUtilPct / 100) * stiffnessFactor * (!isEngineeredNonMasonry && config.tieColumnRebar === 'none' ? 2.1 : 1.0),
+    ).toFixed(2),
   );
 
   const masonryStoriesExceeded =
-    masonry.category !== 'rc_wall' && config.floors > seismic.maxMasonryFloorsNoRcCore;
+    !isEngineeredNonMasonry && config.floors > seismic.maxMasonryFloorsNoRcCore;
   const yTongHighSeismic =
     masonry.category === 'aac_ytong' && seismic.agG >= 0.25 && config.floors >= 3;
 
@@ -687,31 +777,46 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
         : undefined,
   });
 
-  // --- PHASE 4 CHECKS: SLAB SPAN, THICKNESS & REBAR (EC2) ---
+  // --- PHASE 4 CHECKS: SLAB SPAN, THICKNESS & REBAR (EC2 / EC4 / EC5) ---
   const maxClearSpanM = computeMaxClearSpanM(config);
+  const isSingleStorySteelPortal =
+    config.floors === 1 && config.roofStructure === 'steel_ipe_portal';
   const effectiveDepthMm = config.slabThicknessMm - 25;
   const actualSpanRatio = (maxClearSpanM * 1000) / Math.max(100, effectiveDepthMm);
   const slabLimitRatio = slabSpec.maxSpanToDepthRatio * (slabMesh.areaCm2PerM >= 3.35 ? 1.05 : 0.94);
-  const slabSpanUtilPct = Math.round((actualSpanRatio / slabLimitRatio) * 100);
-  const semiPrefabOverSpan = config.slabType === 'semi_prefab_porotherm' && maxClearSpanM > 6.2;
+  const slabSpanUtilPct = isSingleStorySteelPortal
+    ? Math.round((maxClearSpanM / 22) * 100)
+    : Math.round((actualSpanRatio / slabLimitRatio) * 100);
+  const semiPrefabOverSpan =
+    !isSingleStorySteelPortal && config.slabType === 'semi_prefab_porotherm' && maxClearSpanM > 6.2;
 
   checks.push({
     id: 'slab-span-deflection',
     phase: 4,
-    codeRef: 'HRN EN 1992-1-1 (7.4.2)',
-    title: 'Raspon i progib međukatne ploče',
+    codeRef: isSingleStorySteelPortal
+      ? 'HRN EN 1993-1-1 (EC3 Portal)'
+      : config.slabType === 'clt_slab'
+        ? 'HRN EN 1995-1-1 (EC5 CLT)'
+        : 'HRN EN 1992-1-1 (7.4.2)',
+    title: isSingleStorySteelPortal
+      ? 'Slobodni raspon čeličnog okvira hale'
+      : 'Raspon i progib međukatne ploče',
     status: slabSpanUtilPct > 100 || semiPrefabOverSpan ? 'error' : slabSpanUtilPct > 86 ? 'warning' : 'pass',
     utilizationPct: Math.max(slabSpanUtilPct, semiPrefabOverSpan ? 115 : 0),
     actualValue: `L_max = ${maxClearSpanM.toFixed(2)} m / d = ${config.slabThicknessMm} mm`,
-    limitValue: `L/d ≤ ${slabLimitRatio.toFixed(0)}${config.slabType === 'semi_prefab_porotherm' ? ' (max 6.2 m fert)' : ''}`,
-    explanation: semiPrefabOverSpan
-      ? `Polumontažni strop (Porotherm/Fert) ne može savladati čisti raspon od ${maxClearSpanM.toFixed(2)} m bez dodatnog nosivog zida ili grede!`
-      : slabSpanUtilPct > 100
-        ? `Ploča debljine ${config.slabThicknessMm} mm je pretanka za najveći tlocrtni raspon od ${maxClearSpanM.toFixed(2)} m — prijeti preveliki progib i pucanje pregrada!`
-        : `Međukatna ploča sigurno premošćuje maksimalni čisti raspon od ${maxClearSpanM.toFixed(2)} m.`,
+    limitValue: isSingleStorySteelPortal
+      ? 'Čelični portal IPE 300/360 do 22 m'
+      : `L/d ≤ ${slabLimitRatio.toFixed(0)}${config.slabType === 'semi_prefab_porotherm' ? ' (max 6.2 m fert)' : ''}`,
+    explanation: isSingleStorySteelPortal
+      ? `Čelični portalni okviri (IPE/HEA S355) bez problema premošćuju slobodni raspon hale od ${maxClearSpanM.toFixed(2)} m bez unutarnjih stupova.`
+      : semiPrefabOverSpan
+        ? `Polumontažni strop (Porotherm/Fert) ne može savladati čisti raspon od ${maxClearSpanM.toFixed(2)} m bez dodatnog nosivog zida ili grede!`
+        : slabSpanUtilPct > 100
+          ? `Ploča debljine ${config.slabThicknessMm} mm je pretanka za najveći tlocrtni raspon od ${maxClearSpanM.toFixed(2)} m — prijeti preveliki progib i pucanje pregrada!`
+          : `Međukatna ploča sigurno premošćuje maksimalni čisti raspon od ${maxClearSpanM.toFixed(2)} m.`,
     recommendation:
       slabSpanUtilPct > 100 || semiPrefabOverSpan
-        ? 'Povećaj debljinu AB ploče (220–260 mm), prijeđi na monolitnu AB ploču, ILI dodaj nosivi zid / AB stup u 2D tlocrtu!'
+        ? 'Povećaj debljinu ploče (220–260 mm), prijeđi na monolitnu AB/čeličnu spregnutu ploču, ILI dodaj nosivi zid / AB stup u 2D tlocrtu!'
         : undefined,
   });
 

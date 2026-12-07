@@ -70,8 +70,23 @@ export function computeBom(
   const { loadBearingM, partitionM } = getInternalWallsLengthM(config);
   const openingsStats = getTotalOpeningsStats(config);
   const totalStories = config.floors + (config.hasBasement ? 1 : 0);
-  const grossAreaM2 = Number((footprintM2 * totalStories).toFixed(1));
-  const netAreaM2 = Number((grossAreaM2 * 0.85).toFixed(1));
+  const garageAreaM2 = config.hasGarage
+    ? Number(((config.garageWidthM ?? 4.2) * Math.min(config.lengthM, 6.4)).toFixed(1))
+    : 0;
+  const balconyAreaM2 =
+    config.hasBalcony && config.floors >= 2
+      ? Number(
+          (
+            (config.balconySide === 'east' || config.balconySide === 'west'
+              ? config.lengthM * 0.62
+              : config.widthM * 0.62) *
+            (config.balconyDepthM ?? 1.7) *
+            (config.floors - 1)
+          ).toFixed(1),
+        )
+      : 0;
+  const grossAreaM2 = Number((footprintM2 * totalStories + garageAreaM2 + balconyAreaM2 * 0.5).toFixed(1));
+  const netAreaM2 = Number((footprintM2 * totalStories * 0.85 + garageAreaM2 * 0.9).toFixed(1));
 
   let totalConcreteM3 = 0;
   let totalRebarKg = 0;
@@ -225,12 +240,30 @@ export function computeBom(
     (perimeterM + loadBearingM) * config.floorHeightM * config.floors - openingsStats.totalAreaM2,
   );
 
+  const isNonMasonry =
+    masonry.category === 'rc_wall' ||
+    masonry.category === 'clt_timber' ||
+    masonry.category === 'timber_frame' ||
+    masonry.category === 'steel_pir';
+
   if (masonry.category === 'rc_wall') {
     const rcWallConcM3 = netMasonryAreaM2 * (masonry.thicknessMm / 1000);
     const rcWallSteelKg = rcWallConcM3 * 125;
     totalConcreteM3 += rcWallConcM3;
     totalRebarKg += rcWallSteelKg;
     add('3.01', 3, masonry.name, masonry.brand, `d=${masonry.thicknessMm} mm, oplata + beton`, netMasonryAreaM2, 'm²', masonry.priceEurM2, rcWallConcM3 * 2.5);
+  } else if (isNonMasonry) {
+    add(
+      '3.01',
+      3,
+      masonry.name,
+      masonry.brand,
+      `d=${masonry.thicknessMm} mm, λ=${masonry.lambda}, montaža + spojna sredstva`,
+      netMasonryAreaM2,
+      'm²',
+      masonry.priceEurM2,
+      netMasonryAreaM2 * (masonry.thicknessMm / 1000) * (masonry.densityKgM3 / 1000),
+    );
   } else {
     const unitsCount = Math.ceil(netMasonryAreaM2 * masonry.unitsPerM2 * 1.05); // +5% lom/rezanje
     totalMasonryUnits += unitsCount;
@@ -248,8 +281,8 @@ export function computeBom(
     add('3.02', 3, mortar.name, mortar.brand, 'Vezivo za nosivo ziđe', netMasonryAreaM2, 'm²', mortar.priceEurM2, netMasonryAreaM2 * 0.015);
   }
 
-  // Tie columns (Vertikalni serklaži + horizontalni)
-  if (masonry.category !== 'rc_wall' && config.tieColumnRebar !== 'none') {
+  // Tie columns (Vertikalni serklaži + horizontalni — only for masonry walls)
+  if (!isNonMasonry && config.tieColumnRebar !== 'none') {
     const colCount = Math.max(6, Math.ceil(perimeterM / 4.2) + Math.ceil(loadBearingM / 4.5));
     const totalTieLenM = colCount * config.floorHeightM * config.floors + (perimeterM + loadBearingM) * config.floors * 0.5;
     const tieConcM3 = totalTieLenM * (config.tieColumnSizeMm / 1000) * (config.tieColumnSizeMm / 1000);
@@ -302,6 +335,70 @@ export function computeBom(
 
   if (totalStories >= 2) {
     add('4.03', 4, `AB unutarnje stubište (${totalStories - 1} kraka)`, 'Cemex C25/30 + B500B', 'Oplata, betoniranje, armatura', totalStories - 1, 'kpl', 3800, (totalStories - 1) * 5.2);
+  }
+
+  // Attached Balcony (Schöck Isokorb thermal break + cantilevered slab + glass/ALU railing)
+  if (balconyAreaM2 > 0) {
+    const balSpan =
+      config.balconySide === 'east' || config.balconySide === 'west'
+        ? config.lengthM * 0.62
+        : config.widthM * 0.62;
+    const balDepth = config.balconyDepthM ?? 1.7;
+    const railingM = (balSpan + balDepth * 2) * (config.floors - 1);
+    add(
+      '4.04',
+      4,
+      'Konzolni balkon + Schöck Isokorb toplinski prekid + hidro/keramika',
+      'Schöck Isokorb + Sika',
+      `${balconyAreaM2} m² (dubina ${balDepth} m)`,
+      balconyAreaM2,
+      'm²',
+      420,
+      balconyAreaM2 * 0.45,
+    );
+    add(
+      '6.04',
+      6,
+      config.balconyRailing === 'glass'
+        ? 'Balkonska ograda — kaljeno laminirano staklo 8+8 mm'
+        : 'Balkonska ograda — antracit ALU letvice RAL 7016',
+      config.balconyRailing === 'glass' ? 'Saint-Gobain VSG + ALU profil' : 'FEAL Aluminij',
+      'Visina h = 1.05 m',
+      railingM,
+      "m'",
+      config.balconyRailing === 'glass' ? 385 : 245,
+      railingM * 0.035,
+    );
+  }
+
+  // Attached Garage (foundation + structure + roof + motorized Hörmann sectional door)
+  if (garageAreaM2 > 0) {
+    const gW = config.garageWidthM ?? 4.2;
+    const doorCount = gW >= 5.2 ? 2 : 1;
+    totalConcreteM3 += garageAreaM2 * 0.25;
+    totalRebarKg += garageAreaM2 * 14;
+    add(
+      '1.09',
+      1,
+      `Pripojena garaža (${gW} × ${Math.min(config.lengthM, 6.4).toFixed(1)} m) — temelji, zidovi, ravni krov i fasada`,
+      'Komplet roh-bau + fasada',
+      `${garageAreaM2} m²`,
+      garageAreaM2,
+      'm²',
+      640,
+      garageAreaM2 * 0.9,
+    );
+    add(
+      '6.05',
+      6,
+      `Sekcijska garažna vrata na elektromotor (${gW >= 5.2 ? 'dvostruka 5.0 m' : 'jednostruka 2.75 m'})`,
+      'Hörmann RenoMatic / LPU 42 (antracit)',
+      'Izolirana 42 mm + daljinski',
+      doorCount,
+      'kom',
+      gW >= 5.2 ? 3250 : 2150,
+      0.18,
+    );
   }
 
   // --- PHASE 5: ROOF ---

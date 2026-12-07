@@ -39,6 +39,8 @@ import {
   WINDOW_PROFILES,
 } from '../data/materials';
 import type {
+  BalconyRailingId,
+  BalconySide,
   BuildingConfig,
   ClimateZoneId,
   ConcreteClassId,
@@ -64,6 +66,7 @@ import type {
   RoofStructureId,
   SeismicZoneId,
   ShadingId,
+  SideAttachment,
   SlabTypeId,
   SlopeDirection,
   SoilClassId,
@@ -213,7 +216,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   label="Svijetla visina"
                   value={config.floorHeightM}
                   min={2.6}
-                  max={3.4}
+                  max={5.5}
                   step={0.1}
                   unit="m"
                   onChange={(v) => onUpdateConfig({ floorHeightM: v })}
@@ -227,6 +230,92 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   checked={config.hasBasement}
                   onChange={(v) => onUpdateConfig({ hasBasement: v })}
                 />
+              </div>
+            </SpecGroup>
+
+            <SpecGroup
+              title="Arhitektonski dodaci (Balkon & Garaža)"
+              summary={
+                [config.hasBalcony && config.floors >= 2 ? 'Balkon' : null, config.hasGarage ? 'Garaža' : null]
+                  .filter(Boolean)
+                  .join(' · ') || 'Isključeno'
+              }
+              defaultOpen
+            >
+              <div className="space-y-4 pt-2">
+                <ToggleRow
+                  label="Balkon na katu (Isokorb + ograda)"
+                  description={
+                    config.floors < 2
+                      ? 'Dostupno za građevine s ≥ 2 nadzemne etaže'
+                      : 'Konzolna ploča sa staklenom ili antracit ALU ogradom'
+                  }
+                  checked={Boolean(config.hasBalcony)}
+                  onChange={(v) => onUpdateConfig({ hasBalcony: v })}
+                />
+                {config.hasBalcony && config.floors >= 2 && (
+                  <div className="pl-3 border-l-2 border-[#141413]/20 space-y-3">
+                    <SegmentedControl
+                      label="Strana balkona"
+                      options={[
+                        { value: 'south', label: 'Jug' },
+                        { value: 'east', label: 'Istok' },
+                        { value: 'west', label: 'Zapad' },
+                      ]}
+                      value={config.balconySide ?? 'south'}
+                      onChange={(v) => onUpdateConfig({ balconySide: v as BalconySide })}
+                    />
+                    <SegmentedControl
+                      label="Tip balkonske ograde"
+                      options={[
+                        { value: 'glass', label: 'Staklena VSG' },
+                        { value: 'alu_slats', label: 'ALU letvice' },
+                      ]}
+                      value={config.balconyRailing ?? 'glass'}
+                      onChange={(v) => onUpdateConfig({ balconyRailing: v as BalconyRailingId })}
+                    />
+                    <SliderField
+                      label="Dubina balkona"
+                      value={config.balconyDepthM ?? 1.7}
+                      min={1.4}
+                      max={2.4}
+                      step={0.1}
+                      unit="m"
+                      onChange={(v) => onUpdateConfig({ balconyDepthM: v })}
+                    />
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-[#141413]/8 space-y-3">
+                  <ToggleRow
+                    label="Pripojena garaža (Hörmann rolo vrata)"
+                    description="Ravni krov, temeljna ploča i motorizirana sekcijska vrata"
+                    checked={Boolean(config.hasGarage)}
+                    onChange={(v) => onUpdateConfig({ hasGarage: v })}
+                  />
+                  {config.hasGarage && (
+                    <div className="pl-3 border-l-2 border-[#141413]/20 space-y-3">
+                      <SegmentedControl
+                        label="Pozicija garaže"
+                        options={[
+                          { value: 'west', label: 'Zapadna strana' },
+                          { value: 'east', label: 'Istočna strana' },
+                        ]}
+                        value={config.garageSide ?? 'west'}
+                        onChange={(v) => onUpdateConfig({ garageSide: v as SideAttachment })}
+                      />
+                      <SliderField
+                        label={`Širina garaže (${(config.garageWidthM ?? 4.2) >= 5.2 ? '2 auta' : '1 auto'})`}
+                        value={config.garageWidthM ?? 4.2}
+                        min={3.5}
+                        max={6.5}
+                        step={0.1}
+                        unit="m"
+                        onChange={(v) => onUpdateConfig({ garageWidthM: v })}
+                      />
+                    </div>
+                  )}
+                </div>
               </div>
             </SpecGroup>
 
@@ -544,7 +633,9 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
               </div>
             </SpecGroup>
 
-            {MASONRY_CATALOG[config.masonry].category !== 'rc_wall' && (
+            {['clay_brick', 'aac_ytong', 'concrete_block'].includes(
+              MASONRY_CATALOG[config.masonry].category,
+            ) ? (
               <>
                 <SpecGroup
                   title="Vezivo / Mort za zidanje"
@@ -595,6 +686,15 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   </div>
                 </SpecGroup>
               </>
+            ) : (
+              <div className="pl-3 py-1.5 border-l-2 border-[#1B6B40] text-[11px] text-[#53524D]">
+                {MASONRY_CATALOG[config.masonry].category === 'steel_pir'
+                  ? 'Čelični portalni sustav (Eurokod 3): nosivi okvir HEA/IPE S355 s vijčanim spojevima — ne zahtijeva zidarske serklaže.'
+                  : MASONRY_CATALOG[config.masonry].category === 'clt_timber' ||
+                      MASONRY_CATALOG[config.masonry].category === 'timber_frame'
+                    ? 'Drvena konstrukcija (Eurokod 5): sidrenje čeličnim kutnicima, vijcima i hold-down zategama — bez betonskih serklaža.'
+                    : 'Monolitna AB konstrukcija (Eurokod 2/8): kontinuirano armirana mreža Q335 u zidovima.'}
+              </div>
             )}
 
             <SpecGroup

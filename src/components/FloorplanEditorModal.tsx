@@ -4,6 +4,7 @@ import {
   DoorOpen,
   Plus,
   SquareSplitHorizontal,
+  Tag,
   Trash2,
   X,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import type {
   FacadeSide,
   FloorplanLayout,
   FloorplanOpening,
+  FloorplanRoom,
   OpeningKind,
 } from '../types/building';
 
@@ -28,7 +30,8 @@ type EditorTool =
   | 'add_opening'
   | 'add_wall_bearing'
   | 'add_wall_partition'
-  | 'add_column';
+  | 'add_column'
+  | 'add_room';
 
 export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
   config,
@@ -40,8 +43,13 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(
     config.floorplan.openings[0]?.id ?? null,
   );
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [wallStart, setWallStart] = useState<{ x: number; y: number } | null>(null);
   const [newOpeningKind, setNewOpeningKind] = useState<OpeningKind>('window');
+
+  const rooms = config.floorplan.rooms ?? [];
+  const selectedRoom = rooms.find((r) => r.id === selectedRoomId) ?? null;
+  const totalLabeledAreaM2 = Number(rooms.reduce((s, r) => s + r.areaM2, 0).toFixed(1));
 
   const W = config.widthM;
   const L = config.lengthM;
@@ -68,6 +76,26 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
 
   const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const pt = toNorm(e.clientX, e.clientY, e.currentTarget);
+
+    if (tool === 'add_room') {
+      const clampedX = Math.max(0.12, Math.min(0.88, pt.x));
+      const clampedY = Math.max(0.12, Math.min(0.88, pt.y));
+      const newRoom: FloorplanRoom = {
+        id: `room-${Date.now()}`,
+        name: `Prostorija ${rooms.length + 1}`,
+        x: clampedX,
+        y: clampedY,
+        areaM2: 16.0,
+      };
+      onUpdateFloorplan({
+        ...config.floorplan,
+        rooms: [...rooms, newRoom],
+      });
+      setSelectedRoomId(newRoom.id);
+      setSelectedOpeningId(null);
+      setTool('select');
+      return;
+    }
 
     if (tool === 'add_column') {
       const clampedX = Math.max(0.12, Math.min(0.88, pt.x));
@@ -196,6 +224,21 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
     });
   };
 
+  const updateRoom = (id: string, patch: Partial<FloorplanRoom>) => {
+    onUpdateFloorplan({
+      ...config.floorplan,
+      rooms: rooms.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    });
+  };
+
+  const deleteRoom = (id: string) => {
+    onUpdateFloorplan({
+      ...config.floorplan,
+      rooms: rooms.filter((r) => r.id !== id),
+    });
+    if (selectedRoomId === id) setSelectedRoomId(null);
+  };
+
   const kindLabel: Record<OpeningKind, string> = {
     window: 'Prozor',
     balcony_door: 'Balkonska vrata',
@@ -311,12 +354,23 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
             <Columns3 className="w-3.5 h-3.5" /> AB Stup 30×30
           </ToolButton>
 
+          <ToolButton
+            active={tool === 'add_room'}
+            onClick={() => {
+              setTool('add_room');
+              setWallStart(null);
+            }}
+          >
+            <Tag className="w-3.5 h-3.5" /> Prostorija (m²)
+          </ToolButton>
+
           <span className="ml-auto text-[11px] text-[#6B6A64] hidden md:inline">
             {tool === 'add_opening' && 'Klikni uz vanjski zid za postavljanje otvora.'}
             {(tool === 'add_wall_bearing' || tool === 'add_wall_partition') &&
               (wallStart ? 'Klikni završnu točku zida.' : 'Klikni početnu točku zida na mreži.')}
             {tool === 'add_column' && 'Klikni unutar tlocrta za postavljanje AB stupa.'}
-            {tool === 'select' && 'Klikni otvor za izmjenu, ili unutarnji zid/stup za uklanjanje.'}
+            {tool === 'add_room' && 'Klikni unutar sobe za dodavanje naziva i površine (m²).'}
+            {tool === 'select' && 'Klikni otvor ili prostoriju za izmjenu, ili zid/stup za uklanjanje.'}
           </span>
         </div>
 
@@ -405,6 +459,148 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
                 stroke="#141413"
                 strokeWidth={Math.max(8, (masonry.thicknessMm / 1000) * scale)}
               />
+
+              {/* Architectural Balcony Footprint Cue (when enabled on upper floors) */}
+              {config.hasBalcony && config.floors >= 2 && (
+                <g pointerEvents="none">
+                  {(() => {
+                    const bSide = config.balconySide ?? 'south';
+                    const bDepthPx = (config.balconyDepthM ?? 1.7) * scale;
+                    if (bSide === 'south') {
+                      const bw = bW * 0.62;
+                      return (
+                        <>
+                          <rect
+                            x={pad + (bW - bw) / 2}
+                            y={pad + bL + 4}
+                            width={bw}
+                            height={Math.min(34, bDepthPx)}
+                            fill="rgba(74,137,170,0.08)"
+                            stroke="#4A89AA"
+                            strokeWidth="1.2"
+                            strokeDasharray="4 2"
+                          />
+                          <text
+                            x={pad + bW / 2}
+                            y={pad + bL + 20}
+                            textAnchor="middle"
+                            fill="#4A89AA"
+                            fontSize="8.5"
+                            fontFamily="JetBrains Mono, monospace"
+                          >
+                            BALKON ({(config.balconyDepthM ?? 1.7).toFixed(1)} m)
+                          </text>
+                        </>
+                      );
+                    }
+                    const bh = bL * 0.62;
+                    const bx = bSide === 'east' ? pad + bW + 4 : pad - Math.min(34, bDepthPx) - 4;
+                    return (
+                      <rect
+                        x={bx}
+                        y={pad + (bL - bh) / 2}
+                        width={Math.min(34, bDepthPx)}
+                        height={bh}
+                        fill="rgba(74,137,170,0.08)"
+                        stroke="#4A89AA"
+                        strokeWidth="1.2"
+                        strokeDasharray="4 2"
+                      />
+                    );
+                  })()}
+                </g>
+              )}
+
+              {/* Attached Garage Footprint Cue */}
+              {config.hasGarage && (
+                <g pointerEvents="none">
+                  {(() => {
+                    const gSide = config.garageSide ?? 'west';
+                    const gW = config.garageWidthM ?? 4.2;
+                    const gL = Math.min(L, 6.4);
+                    const gwPx = Math.min(44, gW * scale * 0.45);
+                    const glPx = (gL / L) * bL;
+                    const gx = gSide === 'west' ? pad - gwPx - 4 : pad + bW + 4;
+                    return (
+                      <>
+                        <rect
+                          x={gx}
+                          y={pad}
+                          width={gwPx}
+                          height={glPx}
+                          fill="rgba(20,20,19,0.05)"
+                          stroke="#53524D"
+                          strokeWidth="1.4"
+                          strokeDasharray="4 2"
+                        />
+                        <text
+                          x={gx + gwPx / 2}
+                          y={pad + glPx / 2}
+                          textAnchor="middle"
+                          fill="#53524D"
+                          fontSize="8"
+                          fontFamily="JetBrains Mono, monospace"
+                          transform={`rotate(-90 ${gx + gwPx / 2} ${pad + glPx / 2})`}
+                        >
+                          GARAŽA {(gW * gL).toFixed(0)} m²
+                        </text>
+                      </>
+                    );
+                  })()}
+                </g>
+              )}
+
+              {/* Architectural Room Labels & m² Areas */}
+              {rooms.map((rm) => {
+                const rx = pad + rm.x * bW;
+                const ry = pad + rm.y * bL;
+                const isSel = rm.id === selectedRoomId;
+                return (
+                  <g
+                    key={rm.id}
+                    className="cursor-pointer"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setSelectedRoomId(rm.id);
+                      setSelectedOpeningId(null);
+                    }}
+                  >
+                    {isSel && (
+                      <rect
+                        x={rx - 52}
+                        y={ry - 16}
+                        width={104}
+                        height={30}
+                        rx={3}
+                        fill="rgba(184,80,42,0.10)"
+                        stroke="#B8502A"
+                        strokeWidth="1.2"
+                      />
+                    )}
+                    <text
+                      x={rx}
+                      y={ry - 2}
+                      textAnchor="middle"
+                      fill={isSel ? '#B8502A' : '#141413'}
+                      fontSize="9.5"
+                      fontWeight="600"
+                      fontFamily="Inter, sans-serif"
+                    >
+                      {rm.name.toUpperCase()}
+                    </text>
+                    <text
+                      x={rx}
+                      y={ry + 10}
+                      textAnchor="middle"
+                      fill="#6B6A64"
+                      fontSize="9"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      {rm.areaM2.toFixed(1)} m²
+                    </text>
+                  </g>
+                );
+              })}
 
               {/* Internal Walls */}
               {config.floorplan.internalWalls.map((iw) => {
@@ -509,6 +705,7 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
                     onClick={(ev) => {
                       ev.stopPropagation();
                       setSelectedOpeningId(op.id);
+                      setSelectedRoomId(null);
                     }}
                   >
                     <rect
@@ -529,6 +726,62 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
 
           {/* Right Drafting Inspector */}
           <div className="lg:col-span-4 border-l border-[#141413]/10 p-5 overflow-y-auto space-y-5 bg-[#FCFBF8]">
+            {selectedRoom ? (
+              <div>
+                <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#B8502A] mb-2.5">
+                  Uredi prostoriju (ukupno označeno {totalLabeledAreaM2} m²)
+                </div>
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#141413]/10">
+                    <span className="font-semibold text-[#141413]">{selectedRoom.name}</span>
+                    <button
+                      onClick={() => deleteRoom(selectedRoom.id)}
+                      className="text-[#B42318] hover:underline flex items-center gap-1 cursor-pointer text-[11px]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Ukloni
+                    </button>
+                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] uppercase tracking-[0.07em] text-[#87857E]">
+                      Naziv prostorije
+                    </span>
+                    <input
+                      type="text"
+                      value={selectedRoom.name}
+                      onChange={(e) => updateRoom(selectedRoom.id, { name: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-[#141413]"
+                    />
+                  </label>
+                  <CadSlider
+                    label="Površina prostorije"
+                    value={selectedRoom.areaM2}
+                    min={3}
+                    max={220}
+                    step={0.5}
+                    unit="m²"
+                    onChange={(v) => updateRoom(selectedRoom.id, { areaM2: v })}
+                  />
+                  <CadSlider
+                    label="Pozicija X (Zapad → Istok)"
+                    value={Math.round(selectedRoom.x * 100)}
+                    min={10}
+                    max={90}
+                    step={2}
+                    unit="%"
+                    onChange={(v) => updateRoom(selectedRoom.id, { x: v / 100 })}
+                  />
+                  <CadSlider
+                    label="Pozicija Y (Sjever → Jug)"
+                    value={Math.round(selectedRoom.y * 100)}
+                    min={10}
+                    max={90}
+                    step={2}
+                    unit="%"
+                    onChange={(v) => updateRoom(selectedRoom.id, { y: v / 100 })}
+                  />
+                </div>
+              </div>
+            ) : (
             <div>
               <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E] mb-2.5">
                 Odabrani otvor ({config.floorplan.openings.length} ukupno)
@@ -625,9 +878,37 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
                 </div>
               ) : (
                 <p className="text-xs text-[#6B6A64]">
-                  Klikni bilo koji otvor na nacrtu za izmjenu dimenzija i pozicije.
+                  Klikni bilo koji otvor ili prostoriju na nacrtu za izmjenu naziva, površine ili dimenzija.
                 </p>
               )}
+            </div>
+            )}
+
+            {/* Rooms Directory */}
+            <div className="pt-4 border-t border-[#141413]/10">
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E] mb-2">
+                <span>Prostorije ({rooms.length})</span>
+                <span className="text-[#141413] font-semibold">{totalLabeledAreaM2} m²</span>
+              </div>
+              <div className="divide-y divide-[#141413]/8 text-xs">
+                {rooms.map((rm) => (
+                  <div
+                    key={rm.id}
+                    onClick={() => {
+                      setSelectedRoomId(rm.id);
+                      setSelectedOpeningId(null);
+                    }}
+                    className={`flex items-center justify-between py-1.5 cursor-pointer hover:bg-[#EFEDE8]/60 px-1 rounded-[2px] ${
+                      rm.id === selectedRoomId ? 'bg-[#EFEDE8] font-semibold' : ''
+                    }`}
+                  >
+                    <span className="truncate text-[#141413]">{rm.name}</span>
+                    <span className="font-mono text-[11px] text-[#53524D] shrink-0">
+                      {rm.areaM2.toFixed(1)} m²
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="pt-4 border-t border-[#141413]/10">

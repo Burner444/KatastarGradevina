@@ -1,4 +1,4 @@
-export type BuildingTypeId = 'house' | 'villa' | 'apartment' | 'bungalow';
+export type BuildingTypeId = 'house' | 'villa' | 'apartment' | 'bungalow' | 'clt_house' | 'steel_hall';
 
 export type ConstructionMode = 'guided_strict' | 'guided_free' | 'sandbox';
 
@@ -53,10 +53,20 @@ export interface StructuralColumn {
   sizeMm: number; // e.g., 300x300
 }
 
+export interface FloorplanRoom {
+  id: string;
+  name: string;
+  /** Normalized coordinates (0..1) inside building footprint */
+  x: number;
+  y: number;
+  areaM2: number;
+}
+
 export interface FloorplanLayout {
   openings: FloorplanOpening[];
   internalWalls: InternalWall[];
   columns: StructuralColumn[];
+  rooms?: FloorplanRoom[];
 }
 
 export type FoundationTypeId = 'strip' | 'raft' | 'piles_raft';
@@ -84,16 +94,31 @@ export type MasonryId =
   | 'beton_blok_250'
   | 'ab_zid_200'
   | 'ab_zid_250'
+  | 'clt_120'
+  | 'clt_160'
+  | 'timber_frame_210'
+  | 'steel_pir_120'
+  | 'steel_pir_160'
   | 'porotherm_115_trap';
 
 export type MortarId = 'cement_m5' | 'thermo_m5' | 'dryfix_thin';
 export type TieColumnRebarId = 'none' | '4x12' | '4x14' | '4x16';
 export type PartitionWallId = 'porotherm_115' | 'ytong_125' | 'knauf_w112';
 
-export type SlabTypeId = 'rc_monolithic' | 'semi_prefab_porotherm';
+export type SlabTypeId = 'rc_monolithic' | 'semi_prefab_porotherm' | 'clt_slab' | 'steel_composite';
+
+export type BalconyRailingId = 'glass' | 'alu_slats';
+export type SideAttachment = 'east' | 'west';
+export type BalconySide = 'south' | 'east' | 'west';
 
 export type RoofShapeId = 'gable' | 'hip' | 'mono' | 'flat';
-export type RoofStructureId = 'timber_c24_10x14' | 'timber_c24_12x18' | 'glulam_gl24_14x22' | 'rc_sloped_180' | 'rc_flat_220';
+export type RoofStructureId =
+  | 'timber_c24_10x14'
+  | 'timber_c24_12x18'
+  | 'glulam_gl24_14x22'
+  | 'steel_ipe_portal'
+  | 'rc_sloped_180'
+  | 'rc_flat_220';
 export type RoofCoveringId =
   | 'tondach_kontinental'
   | 'tondach_mediteran'
@@ -149,6 +174,13 @@ export interface BuildingConfig {
   floors: number; // above ground (1..5)
   floorHeightM: number; // clear height (2.6..3.4m)
   hasBasement: boolean;
+  hasBalcony?: boolean;
+  balconySide?: BalconySide;
+  balconyDepthM?: number; // 1.4..2.4
+  balconyRailing?: BalconyRailingId;
+  hasGarage?: boolean;
+  garageSide?: SideAttachment;
+  garageWidthM?: number; // 3.5..6.5
   terrainSlopeDeg: number; // 0..30 deg
   slopeDirection: SlopeDirection;
   soilClass: SoilClassId;

@@ -79,8 +79,14 @@ export function evaluateBuildingPhysics(config: BuildingConfig): PhysicsReport {
   const hvac = HVAC_SYSTEMS[config.hvacSystem];
 
   // ---- 1. WALL LAYERS & U-VALUE (HRN EN ISO 6946) ----
-  const effMasonryLambda =
-    masonry.category === 'rc_wall' ? masonry.lambda : masonry.lambda * mortar.lambdaImpactFactor;
+  const isNonMasonry =
+    masonry.category === 'rc_wall' ||
+    masonry.category === 'clt_timber' ||
+    masonry.category === 'timber_frame' ||
+    masonry.category === 'steel_pir';
+  const effMasonryLambda = isNonMasonry
+    ? masonry.lambda
+    : masonry.lambda * mortar.lambdaImpactFactor;
 
   interface RawLayer {
     name: string;
@@ -241,7 +247,10 @@ export function evaluateBuildingPhysics(config: BuildingConfig): PhysicsReport {
   // ---- 5. CONDENSATION CHECKS (WALL & ROOF) ----
   const acrylicOnRockwool =
     config.facadeInsulation === 'rockwool_frontrock' && config.facadeRender === 'acrylic_basic';
-  const missingRoofVaporBarrier = !config.hasVaporBarrier && !config.roofStructure.startsWith('rc_');
+  const missingRoofVaporBarrier =
+    !config.hasVaporBarrier &&
+    !config.roofStructure.startsWith('rc_') &&
+    config.roofStructure !== 'steel_ipe_portal';
 
   let condensationRisk: 'none' | 'moderate' | 'high' = 'none';
   let condensationNote = 'Raspodjela paropropusnosti (s_d) od unutra prema van je ispravna — nema kondenzacije u slojevima.';

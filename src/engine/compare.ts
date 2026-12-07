@@ -285,6 +285,32 @@ export const COMPARISON_SCENARIOS: ComparisonScenario[] = [
     }),
   },
   {
+    id: 'porotherm_vs_clt',
+    title: 'Porotherm + Vuna vs CLT masivno drvo 160',
+    subtitle: 'Usporedba klasične gradnje i masivnog CLT drva (masa, potres, fazni pomak, cijena)',
+    buildPair: (base) => ({
+      labelA: 'A: Porotherm 25 PROFI + 16 cm Vuna',
+      configA: {
+        ...structuredClone(base),
+        masonry: 'porotherm_25_profi',
+        mortar: 'dryfix_thin',
+        slabType: 'rc_monolithic',
+        facadeInsulation: 'rockwool_frontrock',
+        facadeInsulationThicknessMm: 160,
+        facadeRender: 'silicate_rofix',
+      },
+      labelB: 'B: Binderholz CLT 160 mm + 16 cm Vuna',
+      configB: {
+        ...structuredClone(base),
+        masonry: 'clt_160',
+        slabType: 'clt_slab',
+        facadeInsulation: 'rockwool_frontrock',
+        facadeInsulationThicknessMm: 160,
+        facadeRender: 'silicate_rofix',
+      },
+    }),
+  },
+  {
     id: 'hvac_roi',
     title: 'Plinski bojler vs Dizalica topline + PV + Rekuperacija',
     subtitle: 'Povrat investicije (ROI), godišnji račun grijanja i nZEB uvjet (≥30% OIE)',

@@ -351,6 +351,125 @@ export function getTimberTexture(repeatX = 1, repeatY = 2): THREE.CanvasTexture 
   );
 }
 
+export function getCltTimberTexture(repeatX = 1.4, repeatY = 1.4): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'clt_mass_timber',
+    256,
+    (ctx, s) => {
+      ctx.fillStyle = '#d4a66e';
+      ctx.fillRect(0, 0, s, s);
+      const lamellas = 8;
+      const lw = s / lamellas;
+      for (let i = 0; i < lamellas; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(165,105,45,0.11)' : 'rgba(255,232,198,0.12)';
+        ctx.fillRect(i * lw, 0, lw, s);
+        ctx.strokeStyle = 'rgba(95,58,24,0.22)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(i * lw, 0);
+        ctx.lineTo(i * lw, s);
+        ctx.stroke();
+      }
+      // Subtle wood grain fibers
+      for (let g = 0; g < 60; g++) {
+        ctx.fillStyle = 'rgba(120,75,30,0.07)';
+        ctx.fillRect((g * 29) % s, 0, 2, s);
+      }
+      // Horizontal engineered CLT panel seam
+      ctx.strokeStyle = 'rgba(75,44,18,0.3)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, s / 2);
+      ctx.lineTo(s, s / 2);
+      ctx.stroke();
+    },
+    repeatX,
+    repeatY,
+  );
+}
+
+export function getTimberFrameTexture(repeatX = 1.3, repeatY = 1.3): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'timber_frame_studs',
+    256,
+    (ctx, s) => {
+      // Mineral wool infill background
+      ctx.fillStyle = '#8b844e';
+      ctx.fillRect(0, 0, s, s);
+      // Wool fibers
+      for (let i = 0; i < 240; i++) {
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(195,185,110,0.2)' : 'rgba(65,60,30,0.2)';
+        ctx.beginPath();
+        const x = (i * 53) % s;
+        const y = (i * 97) % s;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 14, y + 4);
+        ctx.stroke();
+      }
+      // Vertical KVH timber studs + top/bottom plates
+      ctx.fillStyle = '#cfa064';
+      const studs = 4;
+      for (let i = 0; i < studs; i++) {
+        ctx.fillRect(i * (s / studs), 0, 14, s);
+      }
+      ctx.fillRect(0, 0, s, 14);
+      ctx.fillRect(0, s - 14, s, 14);
+      ctx.fillRect(0, s / 2 - 6, s, 12);
+    },
+    repeatX,
+    repeatY,
+  );
+}
+
+export function getSteelSandwichTexture(repeatX = 1.6, repeatY = 1.6): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'steel_pir_sandwich',
+    256,
+    (ctx, s) => {
+      ctx.fillStyle = '#757e88';
+      ctx.fillRect(0, 0, s, s);
+      // Micro-ribbed metallic industrial PIR panel fluting
+      for (let y = 0; y < s; y += 8) {
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(0, y, s, 2);
+        ctx.fillStyle = 'rgba(15,20,28,0.14)';
+        ctx.fillRect(0, y + 3, s, 2);
+      }
+      // Horizontal panel joints
+      ctx.fillStyle = 'rgba(15,20,28,0.45)';
+      ctx.fillRect(0, s / 2 - 2, s, 4);
+      ctx.fillRect(0, s - 3, s, 3);
+    },
+    repeatX,
+    repeatY,
+  );
+}
+
+export function getGarageDoorTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'hormann_garage_door',
+    256,
+    (ctx, s) => {
+      ctx.fillStyle = '#2d3239';
+      ctx.fillRect(0, 0, s, s);
+      const panels = 5;
+      const ph = s / panels;
+      for (let p = 0; p < panels; p++) {
+        const y = p * ph;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(0, y + 2, s, 3);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(0, y + ph - 3, s, 3);
+        // Subtle horizontal micro-grooves
+        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.fillRect(0, y + ph * 0.45, s, 2);
+      }
+    },
+    1,
+    1,
+  );
+}
+
 export function getSolarPanelTexture(): THREE.CanvasTexture {
   return makeCanvasTexture(
     'solar_pv',

@@ -20,13 +20,17 @@ import type {
 } from '../types/building';
 import {
   getClayBrickTexture,
+  getCltTimberTexture,
   getConcreteBlockTexture,
   getConcreteTexture,
   getFacadeRenderTexture,
+  getGarageDoorTexture,
   getInsulationTexture,
   getRoofCoveringTexture,
   getSolarPanelTexture,
+  getSteelSandwichTexture,
   getTerrainGrassTexture,
+  getTimberFrameTexture,
   getTimberTexture,
   getYtongTexture,
 } from './textures';
@@ -281,12 +285,19 @@ export function buildBuildingScene(
         ? getYtongTexture(1.1, 1.1)
         : masonry.category === 'concrete_block'
           ? getConcreteBlockTexture(1.3, 1.3)
-          : getConcreteTexture(masonry.colorHex, 1.2, 1.2);
+          : masonry.category === 'clt_timber'
+            ? getCltTimberTexture(1.3, 1.3)
+            : masonry.category === 'timber_frame'
+              ? getTimberFrameTexture(1.3, 1.3)
+              : masonry.category === 'steel_pir'
+                ? getSteelSandwichTexture(1.6, 1.6)
+                : getConcreteTexture(masonry.colorHex, 1.2, 1.2);
 
   const matMasonry = makeMat({
     map: masonryTex,
     color: '#ffffff',
-    roughness: 0.92,
+    roughness: masonry.category === 'steel_pir' ? 0.42 : 0.92,
+    metalness: masonry.category === 'steel_pir' ? 0.48 : 0.04,
     thermalU: physics.uWall,
     xrayGhost: true,
   });
@@ -905,8 +916,12 @@ export function buildBuildingScene(
         }
       }
 
-      // Vertical RC Tie-Columns (Vertikalni serklaži) at corners & mid-walls + 3D Rebar Cages!
-      const showTieColumns = masonry.category !== 'rc_wall' && config.tieColumnRebar !== 'none';
+      // Vertical RC Tie-Columns (Vertikalni serklaži) for masonry, OR Exposed Steel HEA Columns for Steel Hall!
+      const isMasonryWall =
+        masonry.category === 'clay_brick' ||
+        masonry.category === 'aac_ytong' ||
+        masonry.category === 'concrete_block';
+      const showTieColumns = isMasonryWall && config.tieColumnRebar !== 'none';
       if (showTieColumns) {
         const tc = config.tieColumnSizeMm / 1000;
         const tcPositions: [number, number][] = [
@@ -938,6 +953,24 @@ export function buildBuildingScene(
           for (let sy = 0.25; sy < floorH; sy += 0.45) {
             addRebarRod(tx, baseY + sy, tz - off, off * 2, 0.014, 0.014);
             addRebarRod(tx, baseY + sy, tz + off, off * 2, 0.014, 0.014);
+          }
+        }
+      } else if (masonry.category === 'steel_pir') {
+        // Structural Steel HEA 240 portal columns along building bays!
+        const steelMat = makeMat({
+          color: '#2b313a',
+          metalness: 0.78,
+          roughness: 0.32,
+          thermalU: 0.9,
+        });
+        const bays = Math.max(3, Math.round(W / 5));
+        for (let b = 0; b <= bays; b++) {
+          const sx = -W / 2 + (b / bays) * W;
+          for (const sz of [-L / 2 + 0.16, L / 2 - 0.16]) {
+            const col = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.24, floorH, 0.24)), steelMat);
+            col.position.set(sx, floorH / 2, sz);
+            col.castShadow = true;
+            fGroup.add(col);
           }
         }
       }
@@ -994,6 +1027,138 @@ export function buildBuildingScene(
       slabMesh.receiveShadow = true;
       fGroup.add(slabMesh);
       tagPickable(slabMesh, 'slab');
+
+      // CANTILEVERED BALCONY ON UPPER FLOORS (f >= 1) WITH GLASS OR ANTHRACITE ALU RAILING!
+      if (config.hasBalcony && f >= 1) {
+        const balSide = config.balconySide ?? 'south';
+        const balDepth = config.balconyDepthM ?? 1.7;
+        const balSpan =
+          balSide === 'east' || balSide === 'west' ? L * 0.62 : W * 0.62;
+        const balGroup = new THREE.Group();
+
+        const balDeck = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(balSpan, 0.2, balDepth)),
+          visiblePhase >= 7 ? matFacadeFinish : matConcrete,
+        );
+        balDeck.position.set(0, -0.1, balDepth / 2);
+        balDeck.castShadow = true;
+        balDeck.receiveShadow = true;
+        balGroup.add(balDeck);
+
+        // Dark architectural metal drip-edge trim
+        const trimMat = makeMat({ color: '#2e333a', metalness: 0.65, roughness: 0.35 });
+        const frontTrim = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(balSpan + 0.02, 0.21, 0.03)),
+          trimMat,
+        );
+        frontTrim.position.set(0, -0.1, balDepth + 0.01);
+        balGroup.add(frontTrim);
+
+        // Tiled balcony floor surface
+        const tileDeck = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(balSpan - 0.08, 0.025, balDepth - 0.06)),
+          makeMat({ color: '#9f9b92', roughness: 0.78 }),
+        );
+        tileDeck.position.set(0, 0.012, balDepth / 2);
+        tileDeck.receiveShadow = true;
+        balGroup.add(tileDeck);
+
+        // Balcony Railing (rendered at Phase 6+)
+        if (visiblePhase >= 6) {
+          const railH = 1.05;
+          if ((config.balconyRailing ?? 'glass') === 'glass') {
+            const balGlassMat = isThermal
+              ? makeMat({ thermalU: 0.4 })
+              : trackMat(
+                  new THREE.MeshPhysicalMaterial({
+                    color: new THREE.Color('#8cb5cc'),
+                    transparent: true,
+                    opacity: isXray ? 0.12 : 0.36,
+                    roughness: 0.06,
+                    metalness: 0.1,
+                    side: THREE.DoubleSide,
+                    clippingPlanes: activeClips,
+                  }),
+                );
+            // Front + Left + Right glass balustrade panels
+            const gFront = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(balSpan - 0.04, railH, 0.024)),
+              balGlassMat,
+            );
+            gFront.position.set(0, railH / 2, balDepth - 0.04);
+            balGroup.add(gFront);
+
+            for (const xSign of [-1, 1]) {
+              const gSide = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.024, railH, balDepth - 0.06)),
+                balGlassMat,
+              );
+              gSide.position.set(xSign * (balSpan / 2 - 0.04), railH / 2, balDepth / 2);
+              balGroup.add(gSide);
+            }
+
+            // Minimal anthracite top handrail + base shoe
+            const topFront = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(balSpan, 0.035, 0.045)),
+              trimMat,
+            );
+            topFront.position.set(0, railH + 0.01, balDepth - 0.04);
+            balGroup.add(topFront);
+            for (const xSign of [-1, 1]) {
+              const topSide = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.045, 0.035, balDepth)),
+                trimMat,
+              );
+              topSide.position.set(xSign * (balSpan / 2 - 0.04), railH + 0.01, balDepth / 2);
+              balGroup.add(topSide);
+            }
+          } else {
+            // Anthracite Horizontal ALU Slats (RAL 7016)
+            for (let s = 0; s < 5; s++) {
+              const sy = 0.18 + s * 0.2;
+              const fSlat = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(balSpan, 0.055, 0.03)),
+                trimMat,
+              );
+              fSlat.position.set(0, sy, balDepth - 0.04);
+              fSlat.castShadow = true;
+              balGroup.add(fSlat);
+              for (const xSign of [-1, 1]) {
+                const sSlat = new THREE.Mesh(
+                  trackGeom(new THREE.BoxGeometry(0.03, 0.055, balDepth)),
+                  trimMat,
+                );
+                sSlat.position.set(xSign * (balSpan / 2 - 0.04), sy, balDepth / 2);
+                balGroup.add(sSlat);
+              }
+            }
+            // Corner posts
+            for (const xSign of [-1, 1]) {
+              const post = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.055, railH, 0.055)),
+                trimMat,
+              );
+              post.position.set(xSign * (balSpan / 2 - 0.04), railH / 2, balDepth - 0.04);
+              balGroup.add(post);
+            }
+          }
+        }
+
+        // Position balcony on chosen exterior wall face
+        if (balSide === 'south') {
+          balGroup.position.set(0, 0, L / 2 + facadeInsT);
+          balGroup.rotation.y = 0;
+        } else if (balSide === 'east') {
+          balGroup.position.set(W / 2 + facadeInsT, 0, 0);
+          balGroup.rotation.y = Math.PI / 2;
+        } else {
+          balGroup.position.set(-(W / 2 + facadeInsT), 0, 0);
+          balGroup.rotation.y = -Math.PI / 2;
+        }
+
+        fGroup.add(balGroup);
+        tagPickable(balGroup, 'slab');
+      }
 
       // Horizontal ring beam (serklaž) & slab Q-mesh rebar
       const slabMidY = baseY + floorH + slabT * 0.45;
@@ -1586,13 +1751,97 @@ export function buildBuildingScene(
   }
 
   // =========================================================================
+  // ATTACHED GARAGE WITH SECTIONAL MOTOR DOOR (Phase 3+ Structure, Phase 6+ Door, Phase 7+ Facade)
+  // =========================================================================
+  if (config.hasGarage && visiblePhase >= 3) {
+    const gSide = config.garageSide ?? 'west';
+    const gW = config.garageWidthM ?? 4.2;
+    const gL = Math.min(L, 6.4);
+    const gH = Math.min(floorH + slabT, 3.05);
+    const gSign = gSide === 'east' ? 1 : -1;
+    const gCenterX = gSign * (W / 2 + facadeInsT + gW / 2 - 0.04);
+    const gCenterZ = -L / 2 + gL / 2; // Flush with North street side!
+
+    const garageGroup = new THREE.Group();
+    garageGroup.position.set(gCenterX, 0, gCenterZ);
+
+    // Deep grounded foundation plinth so garage never floats on slopes!
+    const gPlinthH = Math.max(2.6, basementH + Math.tan((config.terrainSlopeDeg * Math.PI) / 180) * (W / 2 + gW) + 1.2);
+    const gPlinth = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(gW + 0.16, gPlinthH, gL + 0.16)),
+      matConcrete,
+    );
+    gPlinth.position.y = -gPlinthH / 2;
+    gPlinth.receiveShadow = true;
+    garageGroup.add(gPlinth);
+
+    // Garage main envelope volume
+    const gMat = visiblePhase >= 7 ? matFacadeFinish : matMasonry;
+    const gBody = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(gW, gH, gL)),
+      gMat,
+    );
+    gBody.position.y = gH / 2;
+    gBody.castShadow = true;
+    gBody.receiveShadow = true;
+    garageGroup.add(gBody);
+
+    // Dark parapet roof coping & gravel top
+    const gCopingMat = makeMat({ color: '#2f343c', metalness: 0.65, roughness: 0.35 });
+    const gCap = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(gW + 0.12, 0.14, gL + 0.12)),
+      gCopingMat,
+    );
+    gCap.position.y = gH + 0.07;
+    gCap.castShadow = true;
+    garageGroup.add(gCap);
+
+    // Motorized Hörmann Sectional Garage Door on North (-Z) street face!
+    if (visiblePhase >= 6) {
+      const doorW = Math.min(gW - 0.7, gW >= 5.2 ? 4.8 : 2.75);
+      const doorH = Math.min(gH - 0.55, 2.25);
+      const doorFrame = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(doorW + 0.16, doorH + 0.12, 0.12)),
+        gCopingMat,
+      );
+      doorFrame.position.set(0, doorH / 2 + 0.04, -gL / 2 - 0.02);
+      garageGroup.add(doorFrame);
+
+      const doorPanel = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(doorW, doorH, 0.08)),
+        makeMat({
+          map: getGarageDoorTexture(),
+          color: '#ffffff',
+          roughness: 0.42,
+          metalness: 0.35,
+          thermalU: 1.1,
+        }),
+      );
+      doorPanel.position.set(0, doorH / 2 + 0.04, -gL / 2 - 0.05);
+      garageGroup.add(doorPanel);
+
+      // Small rear garden service door on South (+Z) face of garage
+      const rearDoor = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.95, 2.05, 0.08)),
+        matWindowFrame,
+      );
+      rearDoor.position.set(0, 1.05, gL / 2 + 0.02);
+      garageGroup.add(rearDoor);
+    }
+
+    buildingRig.add(garageGroup);
+    tagPickable(garageGroup, visiblePhase >= 7 ? 'facade' : 'wall');
+  }
+
+  // =========================================================================
   // 8. EXTERIOR HVAC HEAT PUMP UNIT & ENTRANCE PAVING
   // =========================================================================
   if (visiblePhase >= 8) {
-    // Sleek outdoor Heat Pump unit (Daikin / Vaillant) grounded on solid concrete pad clear of windows
+    // Sleek outdoor Heat Pump unit (Daikin / Vaillant) placed clear of garage & windows
     if (config.hvacSystem !== 'gas_condensing') {
       const hpGroup = new THREE.Group();
-      const hpX = W / 2 + facadeInsT + 1.05;
+      const hpOnWest = config.hasGarage && config.garageSide === 'east';
+      const hpX = hpOnWest ? -(W / 2 + facadeInsT + 1.05) : W / 2 + facadeInsT + 1.05;
       const hpZ = -L * 0.4;
       const groundY = terrainElevationAt(hpX, hpZ, config.terrainSlopeDeg, config.slopeDirection);
       const padTopY = Math.max(-0.08, groundY + 0.08);
@@ -1808,7 +2057,7 @@ function buildArchitecturalEnvironment(
   const env = new THREE.Group();
   const terrainSize = Math.max(W, L) * 3.1;
   const halfT = terrainSize / 2;
-  const parcelX = Math.min(halfT - 1.6, W / 2 + 5.8);
+  const parcelX = Math.min(halfT - 1.4, W / 2 + (config.hasGarage ? (config.garageWidthM ?? 4.2) + 3.2 : 5.8));
   const parcelZ = Math.min(halfT - 3.8, L / 2 + 5.4);
   const roadZ = -(parcelZ + 2.4);
 
@@ -1877,14 +2126,15 @@ function buildArchitecturalEnvironment(
     }
   }
 
-  // 2. Paved Driveway & Entrance Walkway (rendered once finished site / F7+ or F0 preview!)
+  // 2. Paved Driveway & Entrance Walkway (widens automatically to align with attached Garage!)
   if (visiblePhase >= 7) {
-    const driveX0 = -2.2;
-    const driveX1 = 2.2;
+    const gW = config.garageWidthM ?? 4.2;
+    const driveX0 = config.hasGarage && config.garageSide === 'west' ? -(W / 2 + gW + 0.4) : -2.2;
+    const driveX1 = config.hasGarage && config.garageSide === 'east' ? W / 2 + gW + 0.4 : 2.2;
     const driveZ0 = roadZ + 2.2;
-    const driveZ1 = -(L / 2 + 1.0);
+    const driveZ1 = -(L / 2 + 0.8);
     if (driveZ1 > driveZ0 + 0.6) {
-      createTerrainRibbon(driveX0, driveX1, driveZ0, driveZ1, 0.07, 4, 8, matPaving);
+      createTerrainRibbon(driveX0, driveX1, driveZ0, driveZ1, 0.07, 6, 8, matPaving);
     }
   }
 
