@@ -592,6 +592,7 @@ export function App() {
               onUpdateConfig={handleUpdateConfig}
               onOpenFloorplan={() => setShowFloorplan(true)}
               onOpenSiteMap={() => setShowSiteMap(true)}
+              onOpenInvestor={() => handleOpenInspectorTab('investor')}
             />
           </aside>
         )}
@@ -642,6 +643,7 @@ export function App() {
                 setPriceOverrides((prev) => ({ ...prev, [code]: val }))
               }
               onResetUnitPrices={() => setPriceOverrides({})}
+              onUpdateConfig={handleUpdateConfig}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -701,6 +703,10 @@ export function App() {
                 onUpdateConfig={handleUpdateConfig}
                 onOpenFloorplan={() => setShowFloorplan(true)}
                 onOpenSiteMap={() => setShowSiteMap(true)}
+                onOpenInvestor={() => {
+                  setInspectorTab('investor');
+                  setMobilePane('engineering');
+                }}
               />
             </div>
           )}
@@ -722,6 +728,7 @@ export function App() {
                   setPriceOverrides((prev) => ({ ...prev, [code]: val }))
                 }
                 onResetUnitPrices={() => setPriceOverrides({})}
+                onUpdateConfig={handleUpdateConfig}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);

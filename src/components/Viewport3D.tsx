@@ -33,7 +33,7 @@ import type {
 } from '../types/building';
 import { PART_META, PartQuickInspector } from './PartQuickInspector';
 
-export type InspectorTabId = 'statics' | 'physics' | 'bom';
+export type InspectorTabId = 'statics' | 'physics' | 'bom' | 'investor';
 
 export interface ViewportExportActions {
   captureRenderPng: (upscale?: number) => string | null;

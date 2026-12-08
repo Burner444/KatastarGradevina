@@ -627,10 +627,81 @@ export function computeBom(
   add('8.02', 8, `Plivajući pod i estrih — ${screed.name}`, screed.brand, `L'_n,w=${screed.impactSoundLnwDb} dB`, netAreaM2, 'm²', screed.priceEurM2, netAreaM2 * 0.12);
   add('8.03', 8, 'Keramičarski i parketarski radovi (dobava + rad + hidro kupaonica)', 'Keramika 60×120 / Troslojni parket (Zadar)', 'Rad 35–45 €/m² + materijal 50 €/m²', netAreaM2, 'm²', 92, netAreaM2 * 0.022);
 
-  const interiorDoorCount = Math.max(4, Math.round(netAreaM2 / 22));
+  const mu = config.multiUnit?.enabled ? config.multiUnit : null;
+  const totalMultiUnits = mu ? Math.max(1, mu.unitsPerFloor * config.floors) : 0;
+
+  // --- MULTI-UNIT SPECIFIC INFRASTRUCTURE (Underground Garage, Staircase Cores, Lift, Common Equipment) ---
+  let undergroundGarageAreaM2 = 0;
+  if (mu) {
+    if (mu.hasUndergroundGarage) {
+      undergroundGarageAreaM2 = Math.round(Math.max(footprintM2 * 1.15, mu.garageSpaces * 28));
+      const garageConcM3 = Number((undergroundGarageAreaM2 * 0.55).toFixed(1));
+      const garageRebarKg = Math.round(garageConcM3 * 125);
+      totalConcreteM3 += garageConcM3;
+      totalRebarKg += garageRebarKg;
+      add(
+        '1.06',
+        1,
+        `Podzemna AB garaža s rampom (${mu.garageSpaces} GPM, ventilacija, CO senzori, epoksi pod, sekcijska vrata)`,
+        'AB bijela kada + Hörmann industrijska vrata (Zadar)',
+        `${undergroundGarageAreaM2} m² garaže + rampa + potporni zidovi`,
+        undergroundGarageAreaM2,
+        'm²',
+        780,
+        garageConcM3 * 2.5,
+      );
+    }
+
+    const totalFlights = mu.staircaseCores * config.floors;
+    add(
+      '3.05',
+      3,
+      `AB stubišne jezgre — ${mu.staircaseCores} jezgr${mu.staircaseCores === 1 ? 'a' : 'e'} (krakovi, kamene obloge, inox ograde)`,
+      'AB C30/37 + Brački/Benkovački kamen',
+      `${totalFlights} etažnih krakova + podesti`,
+      totalFlights,
+      'et.',
+      3900,
+      totalFlights * 4.2,
+    );
+
+    if (mu.hasElevator) {
+      const stops = config.floors + (mu.hasUndergroundGarage || config.hasBasement ? 1 : 0);
+      const liftPrice = Math.round(28500 + stops * 4200);
+      add(
+        '4.03',
+        4,
+        `Osobno dizalo (lift) 630 kg / 8 osoba — ${stops} stanica + AB okno i nadgradnja`,
+        'Kone MonoSpace / Schindler 3000',
+        `Bez strojarnice (MRL), ${stops} stanica, atest`,
+        1,
+        'kpl',
+        liftPrice,
+        3.2,
+      );
+    }
+
+    add(
+      '8.11',
+      8,
+      `Zajednička oprema višestambene zgrade (${totalMultiUnits} stanova)`,
+      'Protuprovalna/T30 vrata, video-portafoni, hidranti',
+      'Ulazna vrata stanova, sandučići, hidrantska mreža, LED stubište',
+      totalMultiUnits,
+      'stan',
+      1950,
+      totalMultiUnits * 0.14,
+    );
+  }
+
+  const interiorDoorCount = mu
+    ? Math.max(totalMultiUnits * 3, Math.round(netAreaM2 / 22))
+    : Math.max(4, Math.round(netAreaM2 / 22));
   add('8.04', 8, `Sobna vrata s dovratnikom, okovom i ugradnjom (${interiorDoorCount} kom)`, 'Furnir / MDF lakirano (srednja-viša klasa)', 'Komplet s montažom', interiorDoorCount, 'kom', 480, interiorDoorCount * 0.04);
 
-  const bathroomCount = Math.max(1, Math.round(netAreaM2 / 70));
+  const bathroomCount = mu
+    ? Math.max(totalMultiUnits, Math.round(totalMultiUnits * 1.25))
+    : Math.max(1, Math.round(netAreaM2 / 70));
   add('8.05', 8, `Oprema kupaonica i sanitarije (${bathroomCount} kupaonice)`, 'Geberit + Grohe / Hansgrohe + Walk-in tuš', 'Ugradbeni vodokotlići, sanitarije, slavine', bathroomCount, 'kpl', 3400, bathroomCount * 0.25);
 
   add('8.06', 8, 'Elektroinstalacije, vodovod i odvodnja (grubi + fini razvod)', 'Schneider / Geberit / Rehau (Zadar)', 'Razvodni ormar, utičnice, rasvjeta, cijevi', netAreaM2, 'm²', 115, 0.8);
@@ -639,7 +710,8 @@ export function computeBom(
   // --- PHASE 0: ZADAR PERMITS, MUNICIPAL & WATER CONTRIBUTIONS, HEP & VODOVOD ZADAR ---
   const buildingVolumeM3 = Math.round(
     footprintM2 * structural.buildingHeightM * 0.92 +
-      (config.hasBasement ? footprintM2 * 2.65 : 0) +
+      (config.hasBasement && !undergroundGarageAreaM2 ? footprintM2 * 2.65 : 0) +
+      undergroundGarageAreaM2 * 2.85 +
       garageAreaM2 * 3.0 +
       lWingAreaM2 * 3.1,
   );
@@ -686,15 +758,22 @@ export function computeBom(
       0,
       true,
     );
+    const utilitiesPrice = mu
+      ? Math.round(totalMultiUnits * 1450 + 2200 + totalMultiUnits * 480 + 1800)
+      : 3100;
     add(
       '0.04',
       0,
-      'Priključak električne energije (7.36 kW) + vodovodni priključak',
+      mu
+        ? `Priključci HEP ODS Zadar (${totalMultiUnits} brojila + zajednička) + Vodovod Zadar`
+        : 'Priključak električne energije (7.36 kW) + vodovodni priključak',
       'HEP ODS Zadar + Vodovod Zadar',
-      'HEP ~1.450 € + Vodovod ~1.650 € (bez PDV)',
+      mu
+        ? `${totalMultiUnits} stanova × 7.36 kW + lift/garaža + vodovodni priključak`
+        : 'HEP ~1.450 € + Vodovod ~1.650 € (bez PDV)',
       1,
       'kpl',
-      3100,
+      utilitiesPrice,
       0,
       false,
     );

@@ -996,6 +996,61 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
     });
   }
 
+  // --- MULTI-UNIT APARTMENT BUILDING CHECKS (Pravilnik o pristupačnosti, EC8 >= 5 etaža, GUP Zadar Parking) ---
+  if (config.multiUnit?.enabled) {
+    const mu = config.multiUnit;
+    const totalUnits = Math.max(1, mu.unitsPerFloor * config.floors);
+
+    if (config.floors >= 4 && !mu.hasElevator) {
+      checks.push({
+        id: 'multiunit-elevator-required',
+        phase: 0,
+        codeRef: 'Pravilnik o osiguranju pristupačnosti (RH)',
+        title: 'Obvezno dizalo (lift) za zgrade s 4 i više etaža!',
+        status: 'error',
+        utilizationPct: 140,
+        actualValue: `${config.floors} etaža bez dizala`,
+        limitValue: 'Obvezno osobno dizalo za P+3 (4 etaže) i više',
+        explanation:
+          'Prema hrvatskom Pravilniku o pristupačnosti građevina, višestambene zgrade s 4 ili više nadzemnih etaža moraju imati ugrađeno osobno dizalo (min. 630 kg / 8 osoba).',
+        recommendation: 'Uključi "Osobno dizalo (Lift)" u postavkama višestambene zgrade (Faza 0).',
+      });
+    }
+
+    if (config.floors >= 5 && config.masonry !== 'ab_zid_200' && config.masonry !== 'ab_zid_250') {
+      checks.push({
+        id: 'multiunit-rc-core-5plus',
+        phase: 3,
+        codeRef: 'HRN EN 1998-1 (Seizmički sustav 5–6 etaža)',
+        title: 'Zgrada 5–6 etaža zahtijeva armiranobetonske nosive zidove (AB jezgra)',
+        status: 'error',
+        utilizationPct: 145,
+        actualValue: `${config.floors} etaža na sustavu: ${masonry.name}`,
+        limitValue: 'Obvezni AB zidovi (AB 200 / AB 250 mm) za ≥ 5 etaža',
+        explanation:
+          'Za višestambene zgrade od 5 i 6 etaža u seizmički aktivnim zonama (Dalmacija/Zagreb), zidani sustavi bez AB posmičnih zidova ne zadovoljavaju Eurokod 8 zahtjeve duktilnosti i katnog pomaka.',
+        recommendation: 'U Fazi 3 odaberi "Armiranobetonski zid 250 mm (C30/37)" i temeljnu ploču ≥ 450 mm.',
+      });
+    }
+
+    const reqParking = Math.ceil(totalUnits * 1.5);
+    const actualParking = (mu.hasUndergroundGarage ? mu.garageSpaces : 0) + mu.outdoorParkingSpaces;
+    if (actualParking < reqParking) {
+      checks.push({
+        id: 'multiunit-parking-gup',
+        phase: 0,
+        codeRef: 'GUP Zadar (1.5 PM / stan)',
+        title: `Nedovoljno parkirnih mjesta za ${totalUnits} stanova`,
+        status: 'warning',
+        utilizationPct: Math.round((reqParking / Math.max(1, actualParking)) * 100),
+        actualValue: `${actualParking} PM (${mu.hasUndergroundGarage ? mu.garageSpaces : 0} GPM + ${mu.outdoorParkingSpaces} VPM)`,
+        limitValue: `Min. ${reqParking} PM (1.5 PM × ${totalUnits} stanova)`,
+        explanation: `Prostorni plan (GUP Zadar) zahtijeva minimalno 1.5 parkirno mjesto po stambenoj jedinici. Nedostaje ${reqParking - actualParking} PM.`,
+        recommendation: 'Uključi podzemnu AB garažu ili povećaj broj garažnih/vanjskih parkirnih mjesta.',
+      });
+    }
+  }
+
   // Compute overall status
   const hasError = checks.some((c) => c.status === 'error');
   const hasWarning = checks.some((c) => c.status === 'warning');

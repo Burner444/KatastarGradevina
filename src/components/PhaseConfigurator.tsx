@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   ChevronDown,
   Grid,
   Lock,
   MapPin,
 } from 'lucide-react';
 import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
+import { getDefaultMultiUnitConfig } from '../engine/investor';
 import {
   CLIMATE_ZONES,
   CONCRETE_CLASSES,
@@ -88,6 +90,7 @@ interface PhaseConfiguratorProps {
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenFloorplan: () => void;
   onOpenSiteMap: () => void;
+  onOpenInvestor?: () => void;
 }
 
 export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
@@ -99,6 +102,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onUpdateConfig,
   onOpenFloorplan,
   onOpenSiteMap,
+  onOpenInvestor,
 }) => {
   const currentPhaseInfo = PHASES[activePhase];
   const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
@@ -246,7 +250,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   label="Širina (X)"
                   value={config.widthM}
                   min={6}
-                  max={20}
+                  max={28}
                   step={0.5}
                   unit="m"
                   onChange={(v) => onUpdateConfig({ widthM: v })}
@@ -255,7 +259,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   label="Duljina (Z)"
                   value={config.lengthM}
                   min={6}
-                  max={16}
+                  max={18}
                   step={0.5}
                   unit="m"
                   onChange={(v) => onUpdateConfig({ lengthM: v })}
@@ -264,7 +268,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   label="Nadzemne etaže"
                   value={config.floors}
                   min={1}
-                  max={5}
+                  max={6}
                   step={1}
                   unit="et."
                   onChange={(v) => onUpdateConfig({ floors: v })}
@@ -289,6 +293,152 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 />
               </div>
             </SpecGroup>
+
+            {(() => {
+              const mu = getDefaultMultiUnitConfig(config);
+              const patchMu = (patch: Partial<typeof mu>) =>
+                onUpdateConfig({ multiUnit: { ...mu, ...patch } });
+              const totalUnits = mu.enabled ? mu.unitsPerFloor * config.floors : 0;
+              const reqPm = Math.ceil(totalUnits * 1.5);
+              const actPm = (mu.hasUndergroundGarage ? mu.garageSpaces : 0) + mu.outdoorParkingSpaces;
+
+              return (
+                <SpecGroup
+                  title="Višestambena zgrada / Apartmani (do 6 etaža)"
+                  summary={
+                    mu.enabled
+                      ? `${totalUnits} stanova · ${mu.hasElevator ? 'Lift' : 'Bez lifta'}${mu.hasUndergroundGarage ? ` · ${mu.garageSpaces} GPM` : ''}`
+                      : 'Obiteljska'
+                  }
+                  defaultOpen={mu.enabled}
+                >
+                  <div className="space-y-4 pt-2">
+                    <ToggleRow
+                      label="Višestambeni / apartmanski objekt"
+                      description="Dodaje stanove po etažama, stubišnu jezgru, lift, podzemnu garažu i investitorski elaborat"
+                      checked={mu.enabled}
+                      onChange={(enabled) => {
+                        patchMu({ enabled });
+                        if (enabled && config.floors >= 4 && !mu.hasElevator) {
+                          patchMu({ enabled, hasElevator: true });
+                        }
+                      }}
+                    />
+
+                    {mu.enabled && (
+                      <>
+                        <div className="grid grid-cols-2 gap-4 pt-2 border-t border-[#141413]/8">
+                          <SliderField
+                            label="Stanova po etaži"
+                            value={mu.unitsPerFloor}
+                            min={1}
+                            max={6}
+                            step={1}
+                            unit="kom"
+                            onChange={(v) => patchMu({ unitsPerFloor: v })}
+                          />
+                          <div>
+                            <span className="text-[11px] font-medium text-[#53524D] block mb-1.5">
+                              Stubišne jezgre
+                            </span>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {([1, 2] as const).map((n) => (
+                                <button
+                                  key={n}
+                                  type="button"
+                                  onClick={() => patchMu({ staircaseCores: n })}
+                                  className={`py-1.5 rounded-[4px] border text-xs font-mono font-medium cursor-pointer transition ${
+                                    mu.staircaseCores === n
+                                      ? 'bg-[#141413] text-[#F6F5F1] border-[#141413]'
+                                      : 'bg-[#F6F5F1] text-[#53524D] border-[#141413]/15 hover:border-[#141413]/40'
+                                  }`}
+                                >
+                                  {n} {n === 1 ? 'jezgra' : 'jezgre'}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <ToggleRow
+                          label="Osobno dizalo (Lift — 630 kg)"
+                          description="AB okno lifta + krovna nadgradnja (obvezno u RH za ≥ 4 etaže)"
+                          checked={mu.hasElevator}
+                          onChange={(v) => patchMu({ hasElevator: v })}
+                        />
+
+                        <ToggleRow
+                          label="Podzemna AB garaža s rampom"
+                          description="Ukopana garaža s 3D silaznom rampom, ventilacijom i sekcijskim vratima"
+                          checked={mu.hasUndergroundGarage}
+                          onChange={(v) => {
+                            patchMu({ hasUndergroundGarage: v });
+                            if (v && !config.hasBasement) {
+                              onUpdateConfig({ hasBasement: true, multiUnit: { ...mu, hasUndergroundGarage: v } });
+                            }
+                          }}
+                        />
+
+                        <div className="grid grid-cols-2 gap-4">
+                          {mu.hasUndergroundGarage && (
+                            <SliderField
+                              label="Garažna PM (GPM)"
+                              value={mu.garageSpaces}
+                              min={4}
+                              max={48}
+                              step={1}
+                              unit="PM"
+                              onChange={(v) => patchMu({ garageSpaces: v })}
+                            />
+                          )}
+                          <SliderField
+                            label="Vanjska PM (VPM)"
+                            value={mu.outdoorParkingSpaces}
+                            min={0}
+                            max={24}
+                            step={1}
+                            unit="PM"
+                            onChange={(v) => patchMu({ outdoorParkingSpaces: v })}
+                          />
+                        </div>
+
+                        <ToggleRow
+                          label="Penthouse krovna terasa"
+                          description="Staklena ograda i lounge terasa na vrhu zgrade (+12% cijena)"
+                          checked={mu.hasPenthouseTerrace}
+                          onChange={(v) => patchMu({ hasPenthouseTerrace: v })}
+                        />
+
+                        <div className="p-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/10 flex items-center justify-between text-[11px]">
+                          <div>
+                            <div className="font-semibold text-[#141413]">
+                              Ukupno {totalUnits} stanova ({config.floors} etaža)
+                            </div>
+                            <div
+                              className={`text-[10.5px] font-mono ${
+                                actPm >= reqPm ? 'text-[#1B6B40]' : 'text-[#9A5807]'
+                              }`}
+                            >
+                              Parking: {actPm} / {reqPm} PM (GUP Zadar 1.5/stan)
+                            </div>
+                          </div>
+                          {onOpenInvestor && (
+                            <button
+                              type="button"
+                              onClick={onOpenInvestor}
+                              className="px-2.5 py-1.5 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[10.5px] font-medium flex items-center gap-1 cursor-pointer transition shrink-0"
+                            >
+                              <Building2 className="w-3 h-3 text-[#D9825B]" />
+                              Investitor
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </SpecGroup>
+              );
+            })()}
 
             <SpecGroup
               title="Arhitektonski dodaci (L-oblik, Balkon, Garaža, Bazen)"

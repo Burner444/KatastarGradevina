@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Box,
+  Building2,
   Camera,
   ChevronDown,
   Download,
   FileSpreadsheet,
   FileText,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +22,12 @@ import {
   exportFloorplanToDxf,
   exportFloorplanToSvg,
 } from '../engine/exporters';
+import {
+  computeInvestorFeasibility,
+  exportInvestorFeasibilityPdf,
+  getDefaultMultiUnitConfig,
+  ZADAR_SALE_PRICE_BENCHMARKS,
+} from '../engine/investor';
 import type {
   BomReport,
   BuildingConfig,
@@ -44,6 +52,7 @@ interface EngineeringDashboardProps {
   onToggleIncludePermits: (v: boolean) => void;
   onUpdateUnitPrice: (code: string, newPrice: number) => void;
   onResetUnitPrices: () => void;
+  onUpdateConfig?: (patch: Partial<BuildingConfig>) => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -75,6 +84,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onToggleIncludePermits,
   onUpdateUnitPrice,
   onResetUnitPrices,
+  onUpdateConfig,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -85,6 +95,20 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   const [showAllBomLines, setShowAllBomLines] = useState(true);
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [editingVal, setEditingVal] = useState<string>('');
+  const [showAllUnits, setShowAllUnits] = useState<boolean>(true);
+
+  const investorReport = useMemo(
+    () => computeInvestorFeasibility(config, bom, zadarZone),
+    [config, bom, zadarZone],
+  );
+  const muConfig = useMemo(
+    () => getDefaultMultiUnitConfig(config, zadarZone),
+    [config, zadarZone],
+  );
+  const patchMultiUnit = (patch: Partial<typeof muConfig>) => {
+    if (!onUpdateConfig) return;
+    onUpdateConfig({ multiUnit: { ...muConfig, ...patch } });
+  };
 
   const structuralIssues = structural.checks.filter((c) => c.status !== 'pass');
   const structuralPassing = structural.checks.filter((c) => c.status === 'pass');
@@ -116,12 +140,13 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
         </div>
 
         {/* CLEAN UNDERLINED TABS */}
-        <div className="flex items-center gap-6 mt-4 -mb-px text-xs">
+        <div className="flex items-center gap-4 mt-4 -mb-px text-xs overflow-x-auto no-scrollbar">
           {(
             [
               ['statics', 'Statika', structuralIssues.filter((c) => c.status === 'error').length],
-              ['physics', 'Fizika zgrade', physicsIssues.filter((c) => c.status === 'error').length],
+              ['physics', 'Fizika', physicsIssues.filter((c) => c.status === 'error').length],
               ['bom', 'Troškovnik', 0],
+              ['investor', 'Investitor', 0],
             ] as [InspectorTabId, string, number][]
           ).map(([id, label, errs]) => {
             const active = activeTab === id;
@@ -680,6 +705,358 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ================= TAB 4: INVESTITORSKI ELABORAT (ROI & PRODAJA €/m²) ================= */}
+        {activeTab === 'investor' && (
+          <>
+            {/* HERO FINANCIAL VERDICT */}
+            <div className="pb-5 border-b border-[#141413]/10 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E] flex items-center gap-1.5">
+                    <TrendingUp className="w-3 h-3 text-[#B8502A]" />
+                    Investitorski elaborat · {ZADAR_ZONES[zadarZone].name.split('(')[0].trim()}
+                  </div>
+                  <div
+                    className={`mt-1 text-2xl font-mono font-semibold tracking-tight ${
+                      investorReport.grossProfitEur >= 0 ? 'text-[#1B6B40]' : 'text-[#B42318]'
+                    }`}
+                  >
+                    {investorReport.grossProfitEur >= 0 ? '+' : ''}
+                    {investorReport.grossProfitEur.toLocaleString('hr-HR')} €
+                  </div>
+                  <div className="text-[11px] text-[#53524D] mt-0.5">
+                    Bruto dobit projekta · Neto (nakon poreza):{' '}
+                    <strong className="font-mono text-[#141413]">
+                      {investorReport.netProfitEur.toLocaleString('hr-HR')} €
+                    </strong>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div
+                    className={`font-mono text-lg font-semibold ${
+                      investorReport.roiPct >= 18
+                        ? 'text-[#1B6B40]'
+                        : investorReport.roiPct >= 8
+                          ? 'text-[#9A5807]'
+                          : 'text-[#B42318]'
+                    }`}
+                  >
+                    ROI {investorReport.roiPct}%
+                  </div>
+                  <div className="text-[10.5px] font-mono text-[#53524D]">
+                    Marža {investorReport.profitMarginPct}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Selling Price vs Cost per NKP m² Comparison Bar */}
+              <div className="p-3 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/10 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#53524D]">Trošak investicije / m² NKP</span>
+                  <span className="font-mono font-semibold text-[#141413]">
+                    {investorReport.costPerSaleableM2Eur.toLocaleString('hr-HR')} €/m²
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#53524D]">Prosječna prodajna cijena / m² NKP</span>
+                  <span className="font-mono font-semibold text-[#B8502A]">
+                    {investorReport.avgSalePricePerM2Eur.toLocaleString('hr-HR')} €/m²
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-[#141413]/10 overflow-hidden flex">
+                  <div
+                    className="h-full bg-[#141413]"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (investorReport.costPerSaleableM2Eur /
+                            Math.max(1, investorReport.avgSalePricePerM2Eur)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                  <div className="h-full bg-[#1B6B40] flex-1" />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[#7A7972]">
+                  <span>
+                    Točka pokrića (break-even):{' '}
+                    <strong className="text-[#141413]">
+                      {investorReport.breakEvenPriceEurM2.toLocaleString('hr-HR')} €/m²
+                    </strong>
+                  </span>
+                  <span>
+                    NKP {investorReport.totalSaleableNkpM2} m² ({investorReport.efficiencyRatioPct}%)
+                  </span>
+                </div>
+              </div>
+
+              {/* PDF Investor Feasibility Export Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  const renderImg = onCaptureRenderPng ? onCaptureRenderPng(1.6) : null;
+                  exportInvestorFeasibilityPdf(config, bom, investorReport, zadarZone, renderImg);
+                }}
+                className="w-full py-2.5 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#D9825B]" />
+                Preuzmi Investitorski elaborat (PDF + Etažni cjenik)
+              </button>
+            </div>
+
+            {/* MULTI-UNIT QUICK ACTIVATION BANNER IF STILL SINGLE HOUSE */}
+            {!muConfig.enabled && (
+              <div className="p-3 rounded-[4px] bg-[#B8502A]/[0.07] border border-[#B8502A]/25 flex items-center justify-between gap-2">
+                <div className="text-[11px] text-[#141413]">
+                  <strong className="block">Trenutno gledate izračun za 1 objekt.</strong>
+                  <span className="text-[#53524D]">
+                    Uključite višestambeni mod za stanove po etažama, lift i garažu.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => patchMultiUnit({ enabled: true })}
+                  className="px-2.5 py-1.5 rounded-[4px] bg-[#B8502A] hover:bg-[#9c4120] text-[#FCFBF8] text-[10.5px] font-medium shrink-0 cursor-pointer transition"
+                >
+                  Uključi stanove
+                </button>
+              </div>
+            )}
+
+            {/* ZADAR MARKET INPUT PARAMETERS */}
+            <div className="space-y-3 pb-5 border-b border-[#141413]/10">
+              <div className="flex items-center justify-between">
+                <h3 className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E]">
+                  Tržišne pretpostavke (Zadar 2025./2026.)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchMultiUnit({
+                      targetSalePriceEurM2: ZADAR_SALE_PRICE_BENCHMARKS[zadarZone].avgEurM2,
+                    })
+                  }
+                  className="text-[10px] font-mono text-[#B8502A] hover:underline cursor-pointer"
+                >
+                  ZD prosjek ({ZADAR_SALE_PRICE_BENCHMARKS[zadarZone].avgEurM2} €/m²)
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10.5px] text-[#53524D] mb-1">
+                    Prodajna cijena (€/m² NKP)
+                  </label>
+                  <input
+                    type="number"
+                    min={1500}
+                    max={9000}
+                    step={50}
+                    value={muConfig.targetSalePriceEurM2}
+                    onChange={(e) =>
+                      patchMultiUnit({ targetSalePriceEurM2: Math.max(1000, Number(e.target.value) || 0) })
+                    }
+                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 font-mono text-xs font-semibold focus:outline-none focus:border-[#B8502A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] text-[#53524D] mb-1">
+                    Kupnja zemljišta (€)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000000}
+                    step={10000}
+                    value={muConfig.landCostEur}
+                    onChange={(e) =>
+                      patchMultiUnit({ landCostEur: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 font-mono text-xs font-semibold focus:outline-none focus:border-[#B8502A]"
+                  />
+                </div>
+                {muConfig.enabled && (
+                  <>
+                    <div>
+                      <label className="block text-[10.5px] text-[#53524D] mb-1">
+                        Garažno mjesto GPM (€)
+                      </label>
+                      <input
+                        type="number"
+                        min={5000}
+                        max={60000}
+                        step={1000}
+                        value={muConfig.garageSpotPriceEur}
+                        onChange={(e) =>
+                          patchMultiUnit({ garageSpotPriceEur: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 font-mono text-xs focus:outline-none focus:border-[#B8502A]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] text-[#53524D] mb-1">
+                        Vanjsko mjesto VPM (€)
+                      </label>
+                      <input
+                        type="number"
+                        min={2000}
+                        max={30000}
+                        step={1000}
+                        value={muConfig.outdoorSpotPriceEur}
+                        onChange={(e) =>
+                          patchMultiUnit({ outdoorSpotPriceEur: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 font-mono text-xs focus:outline-none focus:border-[#B8502A]"
+                      />
+                    </div>
+                  </>
+                )}
+                <div>
+                  <label className="block text-[10.5px] text-[#53524D] mb-1">
+                    Financiranje &amp; rezerva (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={15}
+                    step={0.5}
+                    value={muConfig.financingAndContingencyPct}
+                    onChange={(e) =>
+                      patchMultiUnit({
+                        financingAndContingencyPct: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 font-mono text-xs focus:outline-none focus:border-[#B8502A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] text-[#53524D] mb-1">
+                    Marketing &amp; agencija (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    value={muConfig.marketingFeePct}
+                    onChange={(e) =>
+                      patchMultiUnit({ marketingFeePct: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 font-mono text-xs focus:outline-none focus:border-[#B8502A]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* P&L SUMMARY TABLE */}
+            <div className="space-y-2 pb-5 border-b border-[#141413]/10">
+              <h3 className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E]">
+                Rekapitulacija troškova i prihoda
+              </h3>
+              <div className="divide-y divide-[#141413]/8 text-[11.5px]">
+                <div className="py-1.5 flex justify-between">
+                  <span className="text-[#53524D]">Zemljište</span>
+                  <span className="font-mono">{investorReport.landCostEur.toLocaleString('hr-HR')} €</span>
+                </div>
+                <div className="py-1.5 flex justify-between">
+                  <span className="text-[#53524D]">Gradnja s PDV + dozvole ZD</span>
+                  <span className="font-mono">
+                    {investorReport.constructionAndPermitsEur.toLocaleString('hr-HR')} €
+                  </span>
+                </div>
+                <div className="py-1.5 flex justify-between">
+                  <span className="text-[#53524D]">Financiranje &amp; rezerva</span>
+                  <span className="font-mono">
+                    {investorReport.financingAndContingencyEur.toLocaleString('hr-HR')} €
+                  </span>
+                </div>
+                <div className="py-1.5 flex justify-between">
+                  <span className="text-[#53524D]">Marketing &amp; prodaja</span>
+                  <span className="font-mono">
+                    {investorReport.marketingAndSalesEur.toLocaleString('hr-HR')} €
+                  </span>
+                </div>
+                <div className="py-2 flex justify-between font-semibold text-[#141413]">
+                  <span>UKUPNA INVESTICIJA</span>
+                  <span className="font-mono">
+                    {investorReport.totalInvestmentEur.toLocaleString('hr-HR')} €
+                  </span>
+                </div>
+                <div className="py-1.5 flex justify-between text-[#1B6B40]">
+                  <span>Prodaja stanova ({investorReport.totalUnits} kom)</span>
+                  <span className="font-mono font-medium">
+                    +{investorReport.apartmentsRevenueEur.toLocaleString('hr-HR')} €
+                  </span>
+                </div>
+                {investorReport.parkingRevenueEur > 0 && (
+                  <div className="py-1.5 flex justify-between text-[#1B6B40]">
+                    <span>Prodaja parkinga ({investorReport.actualParkingSpaces} PM)</span>
+                    <span className="font-mono font-medium">
+                      +{investorReport.parkingRevenueEur.toLocaleString('hr-HR')} €
+                    </span>
+                  </div>
+                )}
+                <div className="py-2 flex justify-between font-semibold text-[#141413]">
+                  <span>UKUPNI PRIHOD</span>
+                  <span className="font-mono">
+                    {investorReport.totalRevenueEur.toLocaleString('hr-HR')} €
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* UNIT-BY-UNIT APARTMENT SCHEDULE (ETAŽNI POPIS STANOVA) */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setShowAllUnits((v) => !v)}
+                className="w-full flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E] flex items-center gap-1.5">
+                  <Building2 className="w-3 h-3 text-[#B8502A]" />
+                  Etažni popis stanova ({investorReport.units.length})
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[#87857E] transition-transform ${
+                    showAllUnits ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showAllUnits && (
+                <div className="divide-y divide-[#141413]/8 border-t border-[#141413]/8">
+                  {investorReport.units.map((u) => (
+                    <div key={u.code} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11.5px] font-semibold text-[#141413] flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#EFEDE8] text-[#B8502A]">
+                            {u.code}
+                          </span>
+                          <span className="truncate">{u.typology}</span>
+                        </div>
+                        <div className="text-[10.5px] text-[#6B6A64] mt-0.5">
+                          {u.floorLabel} · Neto {u.interiorNetM2} m² + ter. {u.balconyOrTerraceNkpM2} m² ·{' '}
+                          <span className="font-mono">{u.totalNkpM2} m² NKP</span>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-mono text-[11.5px] font-semibold text-[#141413]">
+                          {u.unitPriceEur.toLocaleString('hr-HR')} €
+                        </div>
+                        <div className="font-mono text-[10px] text-[#7A7972]">
+                          {u.pricePerM2Eur.toLocaleString('hr-HR')} €/m²
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

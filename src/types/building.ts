@@ -1,4 +1,11 @@
-export type BuildingTypeId = 'house' | 'villa' | 'apartment' | 'bungalow' | 'clt_house' | 'steel_hall';
+export type BuildingTypeId =
+  | 'house'
+  | 'villa'
+  | 'apartment'
+  | 'apartment_6f'
+  | 'bungalow'
+  | 'clt_house'
+  | 'steel_hall';
 
 export type ConstructionMode = 'guided_strict' | 'guided_free' | 'sandbox';
 
@@ -208,16 +215,48 @@ export type InteriorPlasterId = 'lime_cement_vc40' | 'gypsum_knauf_mp75';
 export type FloorScreedId = 'eps_t_cement' | 'rockwool_steprock_cement' | 'rockwool_anhydrite';
 export type HvacSystemId = 'heat_pump_daikin' | 'heat_pump_pv' | 'gas_condensing' | 'heat_pump_pv_hrv';
 
+export interface MultiUnitConfig {
+  enabled: boolean;
+  /** Apartments per floor (1..6) */
+  unitsPerFloor: number;
+  /** Number of vertical staircase cores (1 or 2) */
+  staircaseCores: 1 | 2;
+  /** Passenger elevator (Kone/Schindler 630 kg, mandatory >= 4 floors in Croatia) */
+  hasElevator: boolean;
+  /** Subterranean RC underground garage with sloped access ramp */
+  hasUndergroundGarage: boolean;
+  /** Underground garage parking spaces (GPM) */
+  garageSpaces: number;
+  /** Outdoor surface parking spaces (VPM) */
+  outdoorParkingSpaces: number;
+  /** Rooftop penthouse terrace + glass balustrade */
+  hasPenthouseTerrace: boolean;
+  // --- Investor Feasibility Inputs (Zadar 2025/2026) ---
+  /** Land acquisition cost (EUR) */
+  landCostEur: number;
+  /** Base selling price per saleable NKP m² (EUR/m² incl. VAT) */
+  targetSalePriceEurM2: number;
+  /** Underground garage parking space selling price (EUR/unit) */
+  garageSpotPriceEur: number;
+  /** Outdoor parking space selling price (EUR/unit) */
+  outdoorSpotPriceEur: number;
+  /** Brokerage, marketing & sales legal fees (% of revenue) */
+  marketingFeePct: number;
+  /** Bank financing interest & contingency (% of construction/dev cost) */
+  financingAndContingencyPct: number;
+}
+
 export interface BuildingConfig {
   projectName: string;
   buildingType: BuildingTypeId;
 
   // Phase 0: Site, Dimensions & Geotechnics
-  widthM: number; // X axis (6..20m)
-  lengthM: number; // Z axis (6..16m)
-  floors: number; // above ground (1..5)
-  floorHeightM: number; // clear height (2.6..3.4m)
+  widthM: number; // X axis (6..28m)
+  lengthM: number; // Z axis (6..18m)
+  floors: number; // above ground (1..6)
+  floorHeightM: number; // clear height (2.6..5.5m)
   hasBasement: boolean;
+  multiUnit?: MultiUnitConfig;
   hasBalcony?: boolean;
   balconySide?: BalconySide;
   balconyDepthM?: number; // 1.4..2.4
