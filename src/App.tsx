@@ -27,6 +27,7 @@ import type {
   ConstructionMode,
   InspectionSettings,
   ViewMode,
+  ZadarZoneId,
 } from './types/building';
 import {
   deleteSavedProject,
@@ -65,6 +66,11 @@ export function App() {
     viewportActionsRef.current = actions;
   }, []);
 
+  // Zadar County regional BOM pricing state & custom contractor unit-price overrides
+  const [zadarZone, setZadarZone] = useState<ZadarZoneId>('zadar_2');
+  const [includePermits, setIncludePermits] = useState<boolean>(true);
+  const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({});
+
   // Time-lapse construction animation (F0 -> F8)
   const [timelapsePlaying, setTimelapsePlaying] = useState(false);
   const [timelapseSpeed, setTimelapseSpeed] = useState(1);
@@ -92,7 +98,15 @@ export function App() {
 
   const structural = useMemo(() => evaluateStructure(config), [config]);
   const physics = useMemo(() => evaluateBuildingPhysics(config), [config]);
-  const bom = useMemo(() => computeBom(config, structural), [config, structural]);
+  const bom = useMemo(
+    () =>
+      computeBom(config, structural, {
+        zadarZone,
+        includePermitsAndUtilities: includePermits,
+        priceOverrides,
+      }),
+    [config, structural, zadarZone, includePermits, priceOverrides],
+  );
   const allChecks = useMemo(
     () => [...structural.checks, ...physics.checks],
     [structural.checks, physics.checks],
@@ -592,6 +606,15 @@ export function App() {
               physics={physics}
               bom={bom}
               activeTab={inspectorTab}
+              zadarZone={zadarZone}
+              includePermits={includePermits}
+              priceOverridesCount={Object.keys(priceOverrides).length}
+              onChangeZadarZone={setZadarZone}
+              onToggleIncludePermits={setIncludePermits}
+              onUpdateUnitPrice={(code, val) =>
+                setPriceOverrides((prev) => ({ ...prev, [code]: val }))
+              }
+              onResetUnitPrices={() => setPriceOverrides({})}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -661,6 +684,15 @@ export function App() {
                 physics={physics}
                 bom={bom}
                 activeTab={inspectorTab}
+                zadarZone={zadarZone}
+                includePermits={includePermits}
+                priceOverridesCount={Object.keys(priceOverrides).length}
+                onChangeZadarZone={setZadarZone}
+                onToggleIncludePermits={setIncludePermits}
+                onUpdateUnitPrice={(code, val) =>
+                  setPriceOverrides((prev) => ({ ...prev, [code]: val }))
+                }
+                onResetUnitPrices={() => setPriceOverrides({})}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);

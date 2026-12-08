@@ -30,14 +30,70 @@ import type {
   BuildingConfig,
   PhysicsReport,
   StructuralReport,
+  ZadarZoneId,
 } from '../types/building';
 import { getInternalWallsLengthM, getTotalOpeningsStats } from './structural';
+
+export interface ZadarZoneSpec {
+  id: ZadarZoneId;
+  name: string;
+  shortName: string;
+  municipalFeeEurM3: number; // Komunalni doprinos EUR/m3
+  waterFeeEurM3: number; // Vodni doprinos EUR/m3
+  laborIndex: number; // Regional construction labor/transport calibration
+}
+
+export const ZADAR_ZONES: Record<ZadarZoneId, ZadarZoneSpec> = {
+  zadar_1: {
+    id: 'zadar_1',
+    name: 'Zadar — I. zona (Obala, Diklo, Puntamika, Centar)',
+    shortName: 'Zadar I. zona',
+    municipalFeeEurM3: 18.3,
+    waterFeeEurM3: 1.5,
+    laborIndex: 1.06,
+  },
+  zadar_2: {
+    id: 'zadar_2',
+    name: 'Zadar — II. zona (Borik, Arbanasi, Višnjik, Voštarnica)',
+    shortName: 'Zadar II. zona',
+    municipalFeeEurM3: 14.6,
+    waterFeeEurM3: 1.5,
+    laborIndex: 1.02,
+  },
+  zadar_3: {
+    id: 'zadar_3',
+    name: 'Zadar — III. zona (Bili Brig, Bokanjac, Ploča, Crno)',
+    shortName: 'Zadar III. zona',
+    municipalFeeEurM3: 10.8,
+    waterFeeEurM3: 1.5,
+    laborIndex: 1.0,
+  },
+  zadar_county: {
+    id: 'zadar_county',
+    name: 'Zadarska županija — općine (Sukošan, Bibinje, Nin, Poličnik, Privlaka)',
+    shortName: 'Okolica Zadra',
+    municipalFeeEurM3: 7.5,
+    waterFeeEurM3: 1.32,
+    laborIndex: 0.98,
+  },
+};
+
+export interface BomOptions {
+  zadarZone?: ZadarZoneId;
+  includePermitsAndUtilities?: boolean;
+  priceOverrides?: Record<string, number>;
+}
 
 export function computeBom(
   config: BuildingConfig,
   structural: StructuralReport,
+  options?: BomOptions,
 ): BomReport {
   const items: BomItem[] = [];
+  const zadarZone = ZADAR_ZONES[options?.zadarZone ?? 'zadar_2'];
+  const includePermits = options?.includePermitsAndUtilities ?? true;
+  const overrides = options?.priceOverrides ?? {};
+  const zIdx = zadarZone.laborIndex;
 
   const soil = SOIL_CLASSES[config.soilClass];
   const concrete = CONCRETE_CLASSES[config.concreteClass];
@@ -111,21 +167,27 @@ export function computeBom(
     unit: string,
     unitPriceEur: number,
     massTons = 0,
+    vatExempt = false,
   ) => {
     if (quantity <= 0) return;
     const qty = Number(quantity.toFixed(1));
-    const cleanUnitPrice = Number(unitPriceEur.toFixed(2));
+    const defaultUnitPrice = Number((vatExempt ? unitPriceEur : unitPriceEur * zIdx).toFixed(2));
+    const hasOverride = typeof overrides[code] === 'number' && !Number.isNaN(overrides[code]);
+    const finalUnitPrice = hasOverride ? Number(overrides[code].toFixed(2)) : defaultUnitPrice;
     items.push({
       code,
       phase,
-      phaseName: PHASES[phase].shortTitle,
+      phaseName: phase === 0 ? 'Dozvole & Priključci' : PHASES[phase].shortTitle,
       name,
       brand,
       spec,
       quantity: qty,
       unit,
-      unitPriceEur: cleanUnitPrice,
-      totalEur: Math.round(qty * cleanUnitPrice),
+      unitPriceEur: finalUnitPrice,
+      defaultUnitPriceEur: defaultUnitPrice,
+      isCustomPrice: hasOverride,
+      vatExempt,
+      totalEur: Math.round(qty * finalUnitPrice),
       massTons: Number(massTons.toFixed(2)),
     });
   };
@@ -144,11 +206,11 @@ export function computeBom(
   );
 
   const gravelM3 = (config.widthM + 1.6) * (config.lengthM + 1.6) * 0.3;
-  add('1.02', 1, 'Tamponski sloj drobljenca 0–63 mm (zbijeno 30 cm)', 'Kamenolom HR', 'Ev2 ≥ 80 MPa', gravelM3, 'm³', 38, gravelM3 * 1.9);
+  add('1.02', 1, 'Tamponski sloj drobljenca 0–63 mm (zbijeno 30 cm)', 'Kamenolom Zadarska žup.', 'Ev2 ≥ 80 MPa', gravelM3, 'm³', 42, gravelM3 * 1.9);
 
   const blindingM3 = (config.widthM + 0.8) * (config.lengthM + 0.8) * 0.1;
   totalConcreteM3 += blindingM3;
-  add('1.03', 1, 'Podložni beton C12/15 (d = 100 mm)', 'Cemex / Nexe', 'C12/15', blindingM3, 'm³', 112, blindingM3 * 2.3);
+  add('1.03', 1, 'Podložni beton C12/15 (d = 100 mm)', 'Betonara Zadar / Cemex', 'C12/15 s ugradnjom', blindingM3, 'm³', 115, blindingM3 * 2.3);
 
   let foundConcreteM3 = 0;
   let foundRebarKg = 0;
@@ -429,19 +491,19 @@ export function computeBom(
   if (config.hasPergola) {
     const pergArea = Number((Math.min(config.widthM * 0.68, 8.0) * 3.0).toFixed(1));
     add(
-      '8.05',
+      '8.08',
       8,
       'Bioklimatska ALU pergola nad terasom s motornim lamelama + LED',
       'Renson / Brustor ALU RAL 7016',
       `${pergArea} m²`,
       pergArea,
       'm²',
-      485,
+      495,
       0.45,
     );
   }
 
-  // Swimming Pool + Sun Deck
+  // Swimming Pool + Sun Deck (Dalmatia / Zadar turnkey pool pricing)
   if (config.hasPool) {
     const pL = config.poolLengthM ?? 8.5;
     const pW = config.poolWidthM ?? 4.0;
@@ -449,14 +511,14 @@ export function computeBom(
     totalConcreteM3 += poolArea * 0.45;
     totalRebarKg += poolArea * 34;
     add(
-      '8.06',
+      '8.09',
       8,
       `AB bazen (${pL.toFixed(1)} × ${pW.toFixed(1)} m) + Sika hidroizolacija, mozaik, filtracija i sunčalište`,
-      'Cemex VDP + Sika + AstralPool',
+      'Betonara Zadar VDP + Sika + AstralPool',
       `${poolArea} m² vodene površine`,
       poolArea,
       'm²',
-      1350,
+      1450,
       poolArea * 1.2,
     );
   }
@@ -465,14 +527,14 @@ export function computeBom(
   if (config.hasChimney) {
     const chimH = Number((structural.buildingHeightM + 1.2).toFixed(1));
     add(
-      '8.07',
+      '8.10',
       8,
       'Troslojni izolirani dimnjak Ø200 + moderan ugradbeni kamin',
       'Schiedel UNI Plus + Piazzetta / Kratki',
       `Visina ${chimH} m' + završna kapa`,
       1,
       'kpl',
-      5800,
+      5900,
       1.1,
     );
   }
@@ -547,37 +609,174 @@ export function computeBom(
     Math.max(24, facadeUnitEur),
     facadeNetAreaM2 * ((effFacadeMm / 1000) * (facadeIns.densityKgM3 / 1000) + 0.018),
   );
+  add(
+    '7.02',
+    7,
+    'Najam, montaža i demontaža fasadne skele',
+    'Fasadna skela (Zadarska žup.)',
+    'Sigurnosna skela oko cijelog objekta',
+    facadeNetAreaM2 * 1.08,
+    'm²',
+    5.5,
+    0,
+  );
 
-  // --- PHASE 8: INTERIOR & HVAC ---
+  // --- PHASE 8: COMPLETE TURNKEY INTERIOR, FINISHES & HVAC (ZADAR 2025/2026) ---
   const interiorWallAreaM2 = (perimeterM + loadBearingM * 2) * config.floorHeightM * config.floors - openingsStats.totalAreaM2;
-  add('8.01', 8, `Unutarnje žbukanje — ${interiorPlaster.name}`, interiorPlaster.brand, 'd=15 mm + gletanje/bojanje', interiorWallAreaM2, 'm²', interiorPlaster.priceEurM2 + 12, interiorWallAreaM2 * 0.022);
+  add('8.01', 8, `Unutarnje strojno žbukanje + gletanje i 2× bojanje`, interiorPlaster.brand, `${interiorPlaster.name} + Jupol/Caparol`, interiorWallAreaM2, 'm²', interiorPlaster.priceEurM2 + 14, interiorWallAreaM2 * 0.022);
   add('8.02', 8, `Plivajući pod i estrih — ${screed.name}`, screed.brand, `L'_n,w=${screed.impactSoundLnwDb} dB`, netAreaM2, 'm²', screed.priceEurM2, netAreaM2 * 0.12);
-  add('8.03', 8, 'Elektroinstalacije i vodovod/odvodnja (grubi + fini razvod)', 'Schneider / Geberit / Rehau', 'Komplet po m²', netAreaM2, 'm²', 105, 0.8);
-  add('8.04', 8, `Strojarski sustav — ${hvac.name}`, hvac.brand, `SCOP=${hvac.scop}, OIE=${hvac.renewableSharePct}%`, 1, 'kpl', Math.round(hvac.baseCostEur + netAreaM2 * hvac.costPerM2Eur), 0.6);
+  add('8.03', 8, 'Keramičarski i parketarski radovi (dobava + rad + hidro kupaonica)', 'Keramika 60×120 / Troslojni parket (Zadar)', 'Rad 35–45 €/m² + materijal 50 €/m²', netAreaM2, 'm²', 92, netAreaM2 * 0.022);
 
-  // Aggregate
-  const subtotalMaterialAndWorkEur = items.reduce((s, it) => s + it.totalEur, 0);
-  const vat25Eur = Math.round(subtotalMaterialAndWorkEur * 0.25);
-  const grandTotalEur = subtotalMaterialAndWorkEur + vat25Eur;
-  const costPerM2GrossEur = Math.round(grandTotalEur / Math.max(1, grossAreaM2));
+  const interiorDoorCount = Math.max(4, Math.round(netAreaM2 / 22));
+  add('8.04', 8, `Sobna vrata s dovratnikom, okovom i ugradnjom (${interiorDoorCount} kom)`, 'Furnir / MDF lakirano (srednja-viša klasa)', 'Komplet s montažom', interiorDoorCount, 'kom', 480, interiorDoorCount * 0.04);
 
-  const byPhase = PHASES.filter((p) => p.id >= 1).map((p) => {
+  const bathroomCount = Math.max(1, Math.round(netAreaM2 / 70));
+  add('8.05', 8, `Oprema kupaonica i sanitarije (${bathroomCount} kupaonice)`, 'Geberit + Grohe / Hansgrohe + Walk-in tuš', 'Ugradbeni vodokotlići, sanitarije, slavine', bathroomCount, 'kpl', 3400, bathroomCount * 0.25);
+
+  add('8.06', 8, 'Elektroinstalacije, vodovod i odvodnja (grubi + fini razvod)', 'Schneider / Geberit / Rehau (Zadar)', 'Razvodni ormar, utičnice, rasvjeta, cijevi', netAreaM2, 'm²', 115, 0.8);
+  add('8.07', 8, `Strojarski sustav grijanja/hlađenja — ${hvac.name}`, hvac.brand, `SCOP=${hvac.scop}, OIE=${hvac.renewableSharePct}%`, 1, 'kpl', Math.round(hvac.baseCostEur + netAreaM2 * hvac.costPerM2Eur), 0.6);
+
+  // --- PHASE 0: ZADAR PERMITS, MUNICIPAL & WATER CONTRIBUTIONS, HEP & VODOVOD ZADAR ---
+  const buildingVolumeM3 = Math.round(
+    footprintM2 * structural.buildingHeightM * 0.92 +
+      (config.hasBasement ? footprintM2 * 2.65 : 0) +
+      garageAreaM2 * 3.0 +
+      lWingAreaM2 * 3.1,
+  );
+
+  // Pre-calculate construction subtotal (Phases 1..8) for supervision fee & stage breakdown
+  const constructionItems = items.filter((it) => it.phase >= 1);
+  const subtotalMaterialAndWorkEur = constructionItems.reduce((s, it) => s + it.totalEur, 0);
+
+  if (includePermits) {
+    const projectFee = Math.max(5500, Math.round(grossAreaM2 * 40));
+    add(
+      '0.01',
+      0,
+      'Glavni projekt (arhitektura, statika, fizika, strojarstvo, elektro) + geodetski elaborat',
+      'Ovlašteni ured — Zadarska žup.',
+      `${grossAreaM2} m² BGP`,
+      1,
+      'kpl',
+      projectFee,
+      0,
+      false,
+    );
+    add(
+      '0.02',
+      0,
+      `Komunalni doprinos — ${zadarZone.name}`,
+      'Grad Zadar / Općina (bez PDV-a)',
+      `${buildingVolumeM3} m³ volumena`,
+      buildingVolumeM3,
+      'm³',
+      zadarZone.municipalFeeEurM3,
+      0,
+      true,
+    );
+    add(
+      '0.03',
+      0,
+      'Vodni doprinos (Hrvatske vode — obalna zona)',
+      'Hrvatske vode (bez PDV-a)',
+      `${buildingVolumeM3} m³ volumena`,
+      buildingVolumeM3,
+      'm³',
+      zadarZone.waterFeeEurM3,
+      0,
+      true,
+    );
+    add(
+      '0.04',
+      0,
+      'Priključak električne energije (7.36 kW) + vodovodni priključak',
+      'HEP ODS Zadar + Vodovod Zadar',
+      'HEP ~1.450 € + Vodovod ~1.650 € (bez PDV)',
+      1,
+      'kpl',
+      3100,
+      0,
+      false,
+    );
+    const supervisionFee = Math.max(2200, Math.round(subtotalMaterialAndWorkEur * 0.018));
+    add(
+      '0.05',
+      0,
+      'Stručni nadzor građenja (zakonski obvezno, ~1.8%)',
+      'Ovlašteni nadzorni inženjer',
+      'Kroz sve faze gradnje',
+      1,
+      'kpl',
+      supervisionFee,
+      0,
+      false,
+    );
+  }
+
+  // Sort items nicely by phase 0..8 then code
+  items.sort((a, b) => a.phase - b.phase || a.code.localeCompare(b.code));
+
+  // Stage Subtotals (Standard Croatian / Zadar Contracting Tiers!)
+  const sumPhases = (phases: number[]) =>
+    items.filter((it) => phases.includes(it.phase)).reduce((s, it) => s + it.totalEur, 0);
+
+  const rohBauExclVatEur = sumPhases([1, 2, 3, 4, 5]);
+  const highRohBauExclVatEur =
+    rohBauExclVatEur +
+    sumPhases([6, 7]) +
+    items
+      .filter((it) => ['8.01', '8.02', '8.06'].includes(it.code))
+      .reduce((s, it) => s + it.totalEur, 0);
+
+  const constructionExclVat = sumPhases([1, 2, 3, 4, 5, 6, 7, 8]);
+  const constructionVat25 = Math.round(constructionExclVat * 0.25);
+  const turnkeyWithVatEur = constructionExclVat + constructionVat25;
+
+  const permitsItems = items.filter((it) => it.phase === 0);
+  const permitsTaxable = permitsItems
+    .filter((it) => !it.vatExempt)
+    .reduce((s, it) => s + it.totalEur, 0);
+  const permitsExempt = permitsItems
+    .filter((it) => it.vatExempt)
+    .reduce((s, it) => s + it.totalEur, 0);
+  const permitsVat25 = Math.round(permitsTaxable * 0.25);
+  const permitsAndUtilitiesEur = permitsTaxable + permitsVat25 + permitsExempt;
+
+  const vat25Eur = constructionVat25 + permitsVat25;
+  const grandTotalEur = turnkeyWithVatEur + permitsAndUtilitiesEur;
+
+  const safeGross = Math.max(1, grossAreaM2);
+  const rohBauPerM2Eur = Math.round(rohBauExclVatEur / safeGross);
+  const highRohBauPerM2Eur = Math.round(highRohBauExclVatEur / safeGross);
+  const turnkeyPerM2GrossEur = Math.round(turnkeyWithVatEur / safeGross);
+  const costPerM2GrossEur = Math.round(grandTotalEur / safeGross);
+
+  const byPhase = PHASES.filter((p) => (includePermits ? p.id >= 0 : p.id >= 1)).map((p) => {
     const phaseSum = items.filter((it) => it.phase === p.id).reduce((s, it) => s + it.totalEur, 0);
+    const totalBase = constructionExclVat + permitsTaxable + permitsExempt;
     return {
       phase: p.id,
-      phaseName: p.shortTitle,
+      phaseName: p.id === 0 ? 'Dozvole & Doprinosi ZD' : p.shortTitle,
       totalEur: phaseSum,
-      pct: subtotalMaterialAndWorkEur > 0 ? Math.round((phaseSum / subtotalMaterialAndWorkEur) * 100) : 0,
+      pct: totalBase > 0 ? Math.round((phaseSum / totalBase) * 100) : 0,
     };
   });
 
   return {
     items,
     byPhase,
-    subtotalMaterialAndWorkEur,
+    subtotalMaterialAndWorkEur: constructionExclVat,
+    permitsAndUtilitiesEur,
     vat25Eur,
+    turnkeyWithVatEur,
+    turnkeyPerM2GrossEur,
+    rohBauExclVatEur,
+    rohBauPerM2Eur,
+    highRohBauExclVatEur,
+    highRohBauPerM2Eur,
     grandTotalEur,
     costPerM2GrossEur,
+    buildingVolumeM3,
     grossAreaM2,
     netAreaM2,
     totalConcreteM3: Number(totalConcreteM3.toFixed(1)),
@@ -602,9 +801,16 @@ export function exportBomToCsv(bom: BomReport, projectName: string): void {
     it.totalEur,
     it.massTons,
   ]);
-  rows.push(['', '', '"UKUPNO BEZ PDV-a"', '', '', '', '', '', bom.subtotalMaterialAndWorkEur, '']);
-  rows.push(['', '', '"PDV 25%"', '', '', '', '', '', bom.vat25Eur, '']);
-  rows.push(['', '', '"SVEUKUPNO S PDV-om (EUR)"', '', '', '', '', '', bom.grandTotalEur, '']);
+  const constructionVatEur = bom.turnkeyWithVatEur - bom.subtotalMaterialAndWorkEur;
+  rows.push(['', '', '"ROH-BAU (bez PDV-a)"', '', '', '', '', '', bom.rohBauExclVatEur, '']);
+  rows.push(['', '', '"VISOKI ROH-BAU (bez PDV-a)"', '', '', '', '', '', bom.highRohBauExclVatEur, '']);
+  rows.push(['', '', '"GRADNJA UKUPNO BEZ PDV-a (Faze 1–8)"', '', '', '', '', '', bom.subtotalMaterialAndWorkEur, '']);
+  rows.push(['', '', '"PDV 25% na gradnju"', '', '', '', '', '', constructionVatEur, '']);
+  rows.push(['', '', '"KLJUČ U RUKE — gradnja s PDV-om"', '', '', '', '', '', bom.turnkeyWithVatEur, '']);
+  if (bom.permitsAndUtilitiesEur > 0) {
+    rows.push(['', '', '"Dozvole, komunalni i vodni doprinos (Zadar) + priključci"', '', '', '', '', '', bom.permitsAndUtilitiesEur, '']);
+  }
+  rows.push(['', '', '"SVEUKUPNA INVESTICIJA (EUR)"', '', '', '', '', '', bom.grandTotalEur, '']);
 
   const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
   triggerDownload(csvContent, `${slugify(projectName)}-troskovnik.csv`, 'text/csv;charset=utf-8;');
@@ -743,9 +949,14 @@ export function exportEngineeringPdfReport(
       <tbody>${checkRows}</tbody>
     </table>
 
-    <h2>3. Specifikacija materijala i troškovnik (BOM)</h2>
+    <h2>3. Specifikacija materijala i troškovnik — Zadar i Zadarska županija (2025./2026.)</h2>
     <p style="font-size:12px">
-      Bruto površina: <strong>${bom.grossAreaM2} m²</strong> •
+      Bruto (BGP): <strong>${bom.grossAreaM2} m²</strong> (${bom.buildingVolumeM3} m³) •
+      Roh-bau: <strong>${bom.rohBauExclVatEur.toLocaleString('hr-HR')} € (${bom.rohBauPerM2Eur} €/m² bez PDV)</strong> •
+      Visoki roh-bau: <strong>${bom.highRohBauExclVatEur.toLocaleString('hr-HR')} € (${bom.highRohBauPerM2Eur} €/m²)</strong> •
+      Ključ u ruke (s PDV): <strong>${bom.turnkeyWithVatEur.toLocaleString('hr-HR')} € (${bom.turnkeyPerM2GrossEur} €/m²)</strong>
+    </p>
+    <p style="font-size:12px">
       Beton: <strong>${bom.totalConcreteM3} m³</strong> •
       Armatura B500B: <strong>${bom.totalRebarKg.toLocaleString('hr-HR')} kg</strong> •
       Zidni blokovi: <strong>${bom.totalMasonryUnits.toLocaleString('hr-HR')} kom</strong> •
@@ -756,9 +967,15 @@ export function exportEngineeringPdfReport(
       <thead><tr><th>Šifra</th><th>Stavka i brend</th><th style="text-align:right">Količina</th><th style="text-align:right">Jed. cijena</th><th style="text-align:right">Ukupno</th></tr></thead>
       <tbody>
         ${bomRows}
-        <tr><td colspan="4" style="text-align:right"><strong>Ukupno bez PDV-a</strong></td><td style="text-align:right"><strong>${bom.subtotalMaterialAndWorkEur.toLocaleString('hr-HR')} €</strong></td></tr>
-        <tr><td colspan="4" style="text-align:right">PDV 25%</td><td style="text-align:right">${bom.vat25Eur.toLocaleString('hr-HR')} €</td></tr>
-        <tr><td colspan="4" style="text-align:right;font-size:14px"><strong>SVEUKUPNO S PDV-om</strong></td><td style="text-align:right;font-size:14px"><strong>${bom.grandTotalEur.toLocaleString('hr-HR')} €</strong></td></tr>
+        <tr><td colspan="4" style="text-align:right">Gradnja bez PDV-a (Faze 1–8)</td><td style="text-align:right">${bom.subtotalMaterialAndWorkEur.toLocaleString('hr-HR')} €</td></tr>
+        <tr><td colspan="4" style="text-align:right">PDV 25% na gradnju</td><td style="text-align:right">${(bom.turnkeyWithVatEur - bom.subtotalMaterialAndWorkEur).toLocaleString('hr-HR')} €</td></tr>
+        <tr><td colspan="4" style="text-align:right"><strong>KLJUČ U RUKE — gradnja s PDV-om (${bom.turnkeyPerM2GrossEur} €/m²)</strong></td><td style="text-align:right"><strong>${bom.turnkeyWithVatEur.toLocaleString('hr-HR')} €</strong></td></tr>
+        ${
+          bom.permitsAndUtilitiesEur > 0
+            ? `<tr><td colspan="4" style="text-align:right">Dozvole, doprinosi Zadar (oslobođeno PDV-a) i priključci (s PDV)</td><td style="text-align:right">${bom.permitsAndUtilitiesEur.toLocaleString('hr-HR')} €</td></tr>`
+            : ''
+        }
+        <tr><td colspan="4" style="text-align:right;font-size:14px"><strong>SVEUKUPNA INVESTICIJA (${bom.costPerM2GrossEur} €/m²)</strong></td><td style="text-align:right;font-size:14px"><strong>${bom.grandTotalEur.toLocaleString('hr-HR')} €</strong></td></tr>
       </tbody>
     </table>
   </body>

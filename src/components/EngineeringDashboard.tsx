@@ -13,6 +13,7 @@ import {
   exportBomToCsv,
   exportEngineeringPdfReport,
   exportProjectToJson,
+  ZADAR_ZONES,
 } from '../engine/bom';
 import {
   downloadDataUrlPng,
@@ -26,6 +27,7 @@ import type {
   EngineeringCheck,
   PhysicsReport,
   StructuralReport,
+  ZadarZoneId,
 } from '../types/building';
 import type { InspectorTabId } from './Viewport3D';
 
@@ -35,6 +37,13 @@ interface EngineeringDashboardProps {
   physics: PhysicsReport;
   bom: BomReport;
   activeTab: InspectorTabId;
+  zadarZone: ZadarZoneId;
+  includePermits: boolean;
+  priceOverridesCount: number;
+  onChangeZadarZone: (zone: ZadarZoneId) => void;
+  onToggleIncludePermits: (v: boolean) => void;
+  onUpdateUnitPrice: (code: string, newPrice: number) => void;
+  onResetUnitPrices: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -59,6 +68,13 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   physics,
   bom,
   activeTab,
+  zadarZone,
+  includePermits,
+  priceOverridesCount,
+  onChangeZadarZone,
+  onToggleIncludePermits,
+  onUpdateUnitPrice,
+  onResetUnitPrices,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -67,6 +83,8 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
 }) => {
   const [showPassingChecks, setShowPassingChecks] = useState(false);
   const [showAllBomLines, setShowAllBomLines] = useState(true);
+  const [editingCode, setEditingCode] = useState<string | null>(null);
+  const [editingVal, setEditingVal] = useState<string>('');
 
   const structuralIssues = structural.checks.filter((c) => c.status !== 'pass');
   const structuralPassing = structural.checks.filter((c) => c.status === 'pass');
@@ -381,13 +399,55 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
           </>
         )}
 
-        {/* ================= TAB 3: TROŠKOVNIK (BOM) & EXPORTS ================= */}
+        {/* ================= TAB 3: TROŠKOVNIK (ZADAR & ZADARSKA ŽUPANIJA) ================= */}
         {activeTab === 'bom' && (
           <>
-            {/* LEVEL 1: MONUMENTAL TOTAL */}
+            {/* ZADAR COUNTY REGIONAL PRICING & ZONE CONTROLS */}
+            <div className="pb-4 border-b border-[#141413]/10 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#B8502A] font-semibold">
+                  Cjenik: Zadar &amp; Zadarska županija (2025./2026.)
+                </span>
+                {priceOverridesCount > 0 && (
+                  <button
+                    onClick={onResetUnitPrices}
+                    className="text-[10.5px] font-medium text-[#B8502A] hover:underline cursor-pointer"
+                  >
+                    Vrati ZD prosjek ({priceOverridesCount})
+                  </button>
+                )}
+              </div>
+
+              <select
+                aria-label="Zona komunalnog doprinosa Zadarska županija"
+                value={zadarZone}
+                onChange={(e) => onChangeZadarZone(e.target.value as ZadarZoneId)}
+                className="w-full px-2.5 py-1.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-[11.5px] text-[#141413] cursor-pointer"
+              >
+                {Object.values(ZADAR_ZONES).map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name} ({z.municipalFeeEurM3} €/m³)
+                  </option>
+                ))}
+              </select>
+
+              <label className="flex items-center justify-between text-[11px] text-[#53524D] cursor-pointer">
+                <span>Uključi projekt, doprinose ZD, HEP/Vodovod i nadzor</span>
+                <input
+                  type="checkbox"
+                  checked={includePermits}
+                  onChange={(e) => onToggleIncludePermits(e.target.checked)}
+                  className="accent-[#141413]"
+                />
+              </label>
+            </div>
+
+            {/* LEVEL 1: MONUMENTAL TOTAL + ZADAR STAGE TIERS (ROH-BAU / VISOKI / KLJUČ U RUKE) */}
             <div className="pb-5 border-b border-[#141413]/10">
               <div className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#87857E]">
-                Procijenjena vrijednost gradnje (ključ u ruke, s PDV 25%)
+                {includePermits
+                  ? 'Sveukupno (Ključ u ruke s PDV + dozvole i priključci ZD)'
+                  : 'Ključ u ruke (gradnja s PDV 25%)'}
               </div>
               <div className="mt-1 flex items-baseline justify-between gap-2">
                 <span className="text-2xl font-semibold font-mono tracking-[-0.03em] text-[#141413]">
@@ -397,8 +457,30 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   {bom.costPerM2GrossEur.toLocaleString('hr-HR')} €/m²
                 </span>
               </div>
-              <div className="mt-1 text-[11px] font-mono text-[#87857E]">
-                Osnovica {bom.subtotalMaterialAndWorkEur.toLocaleString('hr-HR')} € + PDV {bom.vat25Eur.toLocaleString('hr-HR')} €
+              <div className="mt-1 text-[10.5px] font-mono text-[#87857E]">
+                Gradnja bez PDV {bom.subtotalMaterialAndWorkEur.toLocaleString('hr-HR')} € · PDV{' '}
+                {bom.vat25Eur.toLocaleString('hr-HR')} €
+                {includePermits &&
+                  ` · Dozvole ZD ${bom.permitsAndUtilitiesEur.toLocaleString('hr-HR')} €`}
+              </div>
+
+              {/* Real Zadar Contracting Tiers */}
+              <div className="grid grid-cols-3 gap-3 mt-4 pt-3.5 border-t border-[#141413]/8">
+                <Datum
+                  label="Roh-bau (bez PDV)"
+                  value={`${bom.rohBauPerM2Eur} €/m²`}
+                  sub={`${(bom.rohBauExclVatEur / 1000).toFixed(1)}k €`}
+                />
+                <Datum
+                  label="Visoki roh-bau"
+                  value={`${bom.highRohBauPerM2Eur} €/m²`}
+                  sub={`${(bom.highRohBauExclVatEur / 1000).toFixed(1)}k €`}
+                />
+                <Datum
+                  label="Ključ u ruke (PDV)"
+                  value={`${bom.turnkeyPerM2GrossEur} €/m²`}
+                  sub={`${(bom.turnkeyWithVatEur / 1000).toFixed(1)}k €`}
+                />
               </div>
 
               {/* Clean Export Actions: PDF (with live 3D Studio Cover Render!) + CSV + JSON + CAD/3D */}
@@ -525,23 +607,79 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
               </button>
               {showAllBomLines && (
                 <div className="divide-y divide-[#141413]/8 mt-1">
-                  {bom.items.map((it) => (
-                    <div key={it.code} className="py-2 flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[11.5px] font-medium text-[#141413] leading-snug">
-                          <span className="font-mono text-[10px] text-[#B8502A] mr-1.5">{it.code}</span>
-                          {it.name}
+                  {bom.items.map((it) => {
+                    const isEditing = editingCode === it.code;
+                    return (
+                      <div key={it.code} className="py-2 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-medium text-[#141413] leading-snug">
+                            <span className="font-mono text-[10px] text-[#B8502A] mr-1.5">
+                              {it.code}
+                            </span>
+                            {it.name}
+                          </div>
+                          <div className="text-[10.5px] text-[#6B6A64] mt-0.5 flex flex-wrap items-center gap-1">
+                            <span className="truncate max-w-[165px]">{it.brand}</span>
+                            <span>·</span>
+                            <span className="font-mono">
+                              {it.quantity} {it.unit} ×
+                            </span>
+                            {isEditing ? (
+                              <input
+                                type="number"
+                                step="0.5"
+                                autoFocus
+                                value={editingVal}
+                                onChange={(e) => setEditingVal(e.target.value)}
+                                onBlur={() => {
+                                  const num = Number(editingVal);
+                                  if (!Number.isNaN(num) && num >= 0) {
+                                    onUpdateUnitPrice(it.code, num);
+                                  }
+                                  setEditingCode(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    const num = Number(editingVal);
+                                    if (!Number.isNaN(num) && num >= 0) {
+                                      onUpdateUnitPrice(it.code, num);
+                                    }
+                                    setEditingCode(null);
+                                  } else if (e.key === 'Escape') {
+                                    setEditingCode(null);
+                                  }
+                                }}
+                                className="w-16 px-1 py-0.5 font-mono text-[10.5px] bg-white border border-[#141413] rounded-[2px] text-[#141413]"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCode(it.code);
+                                  setEditingVal(String(it.unitPriceEur));
+                                }}
+                                title="Klikni za upis vlastite jedinične cijene iz ponude"
+                                className={`font-mono underline decoration-dotted cursor-pointer hover:text-[#141413] ${
+                                  it.isCustomPrice ? 'text-[#B8502A] font-semibold' : ''
+                                }`}
+                              >
+                                {it.unitPriceEur.toLocaleString('hr-HR', {
+                                  maximumFractionDigits: 2,
+                                })}{' '}
+                                €
+                              </button>
+                            )}
+                            {it.vatExempt && (
+                              <span className="text-[9.5px] font-mono text-[#87857E]">(bez PDV)</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-[10.5px] text-[#6B6A64] mt-0.5 truncate">
-                          {it.brand} · {it.quantity} {it.unit} ×{' '}
-                          {it.unitPriceEur.toLocaleString('hr-HR', { maximumFractionDigits: 2 })} €
+                        <div className="font-mono text-[11.5px] font-semibold text-[#141413] shrink-0">
+                          {it.totalEur.toLocaleString('hr-HR')} €
                         </div>
                       </div>
-                      <div className="font-mono text-[11.5px] font-semibold text-[#141413] shrink-0">
-                        {it.totalEur.toLocaleString('hr-HR')} €
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

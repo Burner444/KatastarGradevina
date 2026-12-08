@@ -335,6 +335,8 @@ export interface PhysicsReport {
   checks: EngineeringCheck[];
 }
 
+export type ZadarZoneId = 'zadar_1' | 'zadar_2' | 'zadar_3' | 'zadar_county';
+
 export interface BomItem {
   code: string;
   phase: number;
@@ -345,6 +347,9 @@ export interface BomItem {
   quantity: number;
   unit: string;
   unitPriceEur: number;
+  defaultUnitPriceEur: number;
+  isCustomPrice?: boolean;
+  vatExempt?: boolean;
   totalEur: number;
   massTons: number;
 }
@@ -353,9 +358,21 @@ export interface BomReport {
   items: BomItem[];
   byPhase: { phase: number; phaseName: string; totalEur: number; pct: number }[];
   subtotalMaterialAndWorkEur: number;
+  permitsAndUtilitiesEur: number;
   vat25Eur: number;
+  /** Complete construction Turnkey total incl. 25% VAT (F1–F8, without permits/land) */
+  turnkeyWithVatEur: number;
+  turnkeyPerM2GrossEur: number;
+  /** Roh-bau (F1–F5) excl. VAT & per m2 */
+  rohBauExclVatEur: number;
+  rohBauPerM2Eur: number;
+  /** Visoki roh-bau (F1–F7 + žbuka/estrih/instalacije) excl. VAT & per m2 */
+  highRohBauExclVatEur: number;
+  highRohBauPerM2Eur: number;
+  /** Grand total incl. VAT + optional Zadar permits/contributions/utilities */
   grandTotalEur: number;
   costPerM2GrossEur: number;
+  buildingVolumeM3: number;
   grossAreaM2: number;
   netAreaM2: number;
   totalConcreteM3: number;
