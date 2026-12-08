@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
+  Building2,
   Check,
   Compass,
   ExternalLink,
@@ -28,6 +29,11 @@ import {
   type AddressSearchResult,
   type ZadarSitePreset,
 } from '../engine/geolocation';
+import {
+  analyzeSeaViewByFloor,
+  buildZadarUrbanContextFallback,
+  fetchOsmNeighborBuildings,
+} from '../engine/neighbors';
 import type { BuildingConfig, SiteLocationConfig, ZadarZoneId } from '../types/building';
 
 interface SiteLocationModalProps {
@@ -83,6 +89,9 @@ function buildInitialSite(config: BuildingConfig): SiteLocationConfig {
     hasSeaView: sea.hasSeaView,
     detectedZadarZone: p.zone,
     elevationGrid: buildFallbackElevationGrid(p.fallbackSlopeDeg, p.fallbackAspectDeg),
+    neighborBuildings: buildZadarUrbanContextFallback(p.lat, p.lng),
+    neighborSource: 'zadar-urban-fallback',
+    showNeighborsIn3D: true,
   };
 }
 
@@ -110,8 +119,9 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
 
   const gup = useMemo(() => computeGupParcelMetrics(config, draft), [config, draft]);
+  const seaViewsByFloor = useMemo(() => analyzeSeaViewByFloor(config, draft), [config, draft]);
 
-  // Fetch real DEM elevation & slope around a coordinate
+  // Fetch real DEM elevation & real OpenStreetMap surrounding buildings in parallel
   const loadCoordinateTerrain = useCallback(
     async (
       lat: number,
@@ -123,13 +133,12 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
     ) => {
       setLoadingTerrain(true);
       const detected = detectZadarZone(lat, lng);
-      const terrain = await fetchRealTerrainAtCoordinate(
-        lat,
-        lng,
-        fallbackElev,
-        fallbackSlope,
-        fallbackAspect,
-      );
+      const excludeR = Math.max(7.5, Math.hypot(config.widthM, config.lengthM) * 0.52);
+
+      const [terrain, osmNeighbors] = await Promise.all([
+        fetchRealTerrainAtCoordinate(lat, lng, fallbackElev, fallbackSlope, fallbackAspect),
+        fetchOsmNeighborBuildings(lat, lng, 110, excludeR),
+      ]);
       const sea = computeSeaMetrics(lat, lng, terrain.elevationM);
 
       setDraft((prev) => ({
@@ -146,18 +155,25 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         distanceToSeaKm: sea.distanceToSeaKm,
         hasSeaView: sea.hasSeaView,
         elevationGrid: terrain.elevationGrid,
+        neighborBuildings: osmNeighbors.buildings,
+        neighborSource: osmNeighbors.source,
+        showNeighborsIn3D: prev.showNeighborsIn3D ?? true,
       }));
       setLoadingTerrain(false);
     },
-    [],
+    [config.widthM, config.lengthM],
   );
 
-  // Trigger initial live DEM fetch once on mount if using fallback grid
+  // Trigger initial live DEM + OSM neighbor fetch once on mount if not yet fetched live
   const initialFetchDone = useRef(false);
   useEffect(() => {
     if (initialFetchDone.current) return;
     initialFetchDone.current = true;
-    if (!config.siteLocation || config.siteLocation.elevationGrid?.source !== 'open-meteo-dem') {
+    if (
+      !config.siteLocation ||
+      config.siteLocation.elevationGrid?.source !== 'open-meteo-dem' ||
+      config.siteLocation.neighborSource !== 'osm-overpass'
+    ) {
       void loadCoordinateTerrain(
         draft.lat,
         draft.lng,
@@ -286,6 +302,26 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
     const halfPW = parcelWidthM / 2;
     const halfPD = parcelDepthM / 2;
 
+    // 0. Draw fetched OpenStreetMap surrounding buildings on map (highlight sea-view blockers!)
+    if (draft.showNeighborsIn3D !== false && draft.neighborBuildings?.length) {
+      const mPerDegLat = 111320;
+      const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
+      const groundBlockers = new Set(seaViewsByFloor[0]?.blockingNeighborIds ?? []);
+      for (const nb of draft.neighborBuildings) {
+        const polyCoords: [number, number][] = nb.footprintWorldM.map(([we, ws]) => [
+          lat - ws / mPerDegLat,
+          lng + we / mPerDegLng,
+        ]);
+        const isBlocker = groundBlockers.has(nb.id);
+        L.polygon(polyCoords, {
+          color: isBlocker ? '#B8502A' : '#3f3e3a',
+          weight: isBlocker ? 1.5 : 1,
+          fillColor: isBlocker ? '#D9825B' : '#FCFBF8',
+          fillOpacity: isBlocker ? 0.42 : 0.28,
+        }).addTo(group);
+      }
+    }
+
     // 1. Cadastral parcel outer boundary
     const parcelCorners: [number, number][] = [
       localMetersToLatLng(lat, lng, -halfPW, -halfPD, buildingRotationDeg),
@@ -405,7 +441,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       fillColor: '#B8502A',
       fillOpacity: 1,
     }).addTo(group);
-  }, [draft, config, gup.setbackPass]);
+  }, [draft, config, gup.setbackPass, seaViewsByFloor]);
 
   const handleSelectPreset = (preset: ZadarSitePreset) => {
     const map = mapRef.current;
@@ -602,11 +638,11 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 </div>
               </div>
 
-              {/* Loading DEM spinner badge */}
+              {/* Loading DEM + OSM spinner badge */}
               {loadingTerrain && (
                 <div className="absolute top-3 right-3 z-[400] bg-[#141413] text-[#F6F5F1] px-2.5 py-1.5 rounded-[4px] text-[11px] flex items-center gap-1.5 shadow">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D9825B]" />
-                  Učitavam DEM visinski model...
+                  Učitavam DEM reljef i OSM zgrade...
                 </div>
               )}
             </div>
@@ -731,6 +767,57 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                     {draft.hasSeaView ? 'Pogled more' : 'Zaleđe'}
                   </span>
                 </div>
+              </div>
+
+              {/* Real OSM Neighbor Context + Sea View by Floor Preview */}
+              <div className="p-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-[11px] font-medium text-[#141413]">
+                    <input
+                      type="checkbox"
+                      checked={draft.showNeighborsIn3D !== false}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, showNeighborsIn3D: e.target.checked }))
+                      }
+                      className="accent-[#B8502A]"
+                    />
+                    <Building2 className="w-3.5 h-3.5 text-[#B8502A]" />
+                    <span>
+                      Susjedne zgrade u 3D ({draft.neighborBuildings?.length ?? 0})
+                    </span>
+                  </label>
+                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-[#FCFBF8] border border-[#141413]/10 text-[#53524D]">
+                    {draft.neighborSource === 'osm-overpass' ? 'OSM uživo' : 'Kontekst ZD'}
+                  </span>
+                </div>
+
+                {seaViewsByFloor.length > 0 && (
+                  <div className="space-y-1 pt-1.5 border-t border-[#141413]/8">
+                    <div className="text-[9.5px] font-mono uppercase tracking-[0.06em] text-[#7A7972]">
+                      Pogled na more po etažama (preko susjeda)
+                    </div>
+                    {seaViewsByFloor.slice(0, 4).map((fl) => (
+                      <div key={fl.floorIndex} className="flex items-center gap-2 text-[10.5px]">
+                        <span className="w-20 text-[#53524D] truncate">{fl.floorLabel}</span>
+                        <div className="flex-1 h-1.5 rounded-full bg-[#141413]/10 overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              fl.status === 'panoramic'
+                                ? 'bg-[#0284c7]'
+                                : fl.status === 'partial'
+                                  ? 'bg-[#D9825B]'
+                                  : 'bg-[#B42318]'
+                            }`}
+                            style={{ width: `${fl.openSeaViewPct}%` }}
+                          />
+                        </div>
+                        <span className="w-9 text-right font-mono font-semibold text-[#141413]">
+                          {fl.openSeaViewPct}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
 

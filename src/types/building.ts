@@ -34,6 +34,21 @@ export interface SiteElevationGrid {
   source: 'open-meteo-dem' | 'zadar-topography-model';
 }
 
+export interface NeighborBuildingFootprint {
+  id: string;
+  /** Polygon vertices in True World meters [worldEastM, worldSouthM] relative to site center */
+  footprintWorldM: [number, number][];
+  /** Estimated total height above neighbor ground level (m) */
+  heightM: number;
+  /** Approximate distance from site center (m) */
+  distanceM: number;
+  /** Compass bearing from site center to neighbor centroid (0=N..360) */
+  bearingDeg: number;
+  /** Roof hint from OSM tags */
+  roofHint?: 'flat' | 'pitched';
+  label?: string;
+}
+
 export interface SiteLocationConfig {
   /** Display name (e.g. "Zadar — Diklo") */
   name: string;
@@ -66,6 +81,12 @@ export interface SiteLocationConfig {
   detectedZadarZone: ZadarZoneId;
   /** Real 3D terrain elevation grid */
   elevationGrid?: SiteElevationGrid;
+  /** Real surrounding buildings fetched from OpenStreetMap Overpass API */
+  neighborBuildings?: NeighborBuildingFootprint[];
+  /** Source of neighbor context */
+  neighborSource?: 'osm-overpass' | 'zadar-urban-fallback';
+  /** Toggle visibility of 3D neighbor context models */
+  showNeighborsIn3D?: boolean;
 }
 
 export type FacadeSide = 'south' | 'north' | 'east' | 'west';

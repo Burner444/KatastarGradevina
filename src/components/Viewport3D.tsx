@@ -3,20 +3,24 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   Activity,
+  Building2,
   Camera,
   CloudSnow,
   Compass,
+  Eye,
   Footprints,
   MapPin,
   Pause,
   Play,
   RotateCcw,
   Sun,
+  Waves,
   Wind,
   X,
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
 import { getCompassDirectionHr } from '../engine/geolocation';
+import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
 import { computeSolarState, formatSolarHour } from '../scene/solar';
@@ -104,13 +108,26 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     savedCamPos: new THREE.Vector3(17.5, 12.5, 19.5),
     savedTarget: new THREE.Vector3(0, 3.0, 0),
     keys: new Set<string>(),
+    customEntryPending: false,
   });
 
-  const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse'>('none');
+  const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse' | 'neighbors'>('none');
   const [selectedPart, setSelectedPart] = useState<PickablePartId | null>(null);
   const [hoveredPart, setHoveredPart] = useState<PickablePartId | null>(null);
   const [walkFloor, setWalkFloor] = useState<number>(0);
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
+
+  const seaViewAnalysis = useMemo(
+    () => (config.siteLocation ? analyzeSeaViewByFloor(config, config.siteLocation) : []),
+    [config],
+  );
+  const neighborShadows = useMemo(
+    () =>
+      config.siteLocation
+        ? analyzeNeighborShadows(config, config.siteLocation, inspection.sunSeason)
+        : null,
+    [config, inspection.sunSeason],
+  );
 
   const solar = useMemo(
     () =>
@@ -165,12 +182,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     });
   }, [onRegisterExportActions, config.projectName]);
 
-  // Clamp walkFloor if user reduces building floors
+  // Clamp walkFloor if user reduces building floors (allow config.floors for flat roof terrace!)
   useEffect(() => {
-    if (walkFloor >= config.floors) {
-      setWalkFloor(Math.max(0, config.floors - 1));
+    const maxWalkFloor = config.roofShape === 'flat' ? config.floors : config.floors - 1;
+    if (walkFloor > maxWalkFloor) {
+      setWalkFloor(Math.max(0, maxWalkFloor));
     }
-  }, [config.floors, walkFloor]);
+  }, [config.floors, config.roofShape, walkFloor]);
 
   // Day-cycle animation (06:00 -> 20:30 smooth sweep)
   useEffect(() => {
@@ -246,6 +264,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     ctrl.autoRotateSpeed = 1.15;
   }, [timelapsePlaying, inspection.walkthroughActive]);
 
+    // Teleport camera directly onto a specific floor's balcony / roof terrace facing the real Adriatic Sea direction!
+  const teleportSeaViewFloor = (floorIdx: number, isRoofTerrace?: boolean) => {
+    const site = config.siteLocation;
+    const storyStep = config.floorHeightM + config.slabThicknessMm / 1000;
+    const eyeY = isRoofTerrace ? config.floors * storyStep + 1.95 : floorIdx * storyStep + 1.68;
+    const fp = fpStateRef.current;
+
+    const zPos = isRoofTerrace
+      ? config.lengthM * 0.36
+      : config.lengthM / 2 + (config.hasBalcony ? (config.balconyDepthM ?? 1.8) * 0.55 : 0.45);
+    fp.pos.set(0, eyeY, zPos);
+
+    // Orient yaw toward real sea direction in building-local space
+    // In First-Person camera, forward vector is (-sin(yaw), 0, -cos(yaw))
+    // Local sea direction vector is (sin(localAz), 0, -cos(localAz)) -> yaw = -localAz!
+    if (site) {
+      const localSeaAzRad = ((site.seaBearingDeg - site.buildingRotationDeg) * Math.PI) / 180;
+      fp.yaw = -localSeaAzRad;
+    } else {
+      fp.yaw = Math.PI;
+    }
+    fp.pitch = -0.05;
+    fp.customEntryPending = true;
+
+    setWalkFloor(isRoofTerrace ? config.floors : Math.min(config.floors - 1, floorIdx));
+    setOpenPopover('none');
+    onUpdateInspection({ walkthroughActive: true, viewMode: 'realistic' });
+  };
+
   // Helper to teleport inside a room at eye height (1.68 m)
   const teleportWalkRoom = (
     room: 'living' | 'kitchen' | 'east_room' | 'terrace',
@@ -293,8 +340,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       setOpenPopover('none');
       cam.fov = 64;
       cam.updateProjectionMatrix();
-      setWalkFloor(0);
-      teleportWalkRoom('living', 0);
+      if (fpStateRef.current.customEntryPending) {
+        fpStateRef.current.customEntryPending = false;
+      } else {
+        setWalkFloor(0);
+        teleportWalkRoom('living', 0);
+      }
     } else {
       ctrl.enabled = true;
       cam.fov = 40;
@@ -319,7 +370,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.12, 220);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.12, 360);
     camera.position.set(17.5, 12.5, 19.5);
     cameraRef.current = camera;
 
@@ -342,7 +393,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI * 0.6;
     controls.minDistance = 4;
-    controls.maxDistance = 68;
+    controls.maxDistance = 115;
     controls.target.set(0, 3.0, 0);
     controls.update();
     controlsRef.current = controls;
@@ -359,12 +410,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     sunLight.shadow.mapSize.width = 2048;
     sunLight.shadow.mapSize.height = 2048;
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 92;
-    sunLight.shadow.camera.left = -28;
-    sunLight.shadow.camera.right = 28;
-    sunLight.shadow.camera.top = 28;
-    sunLight.shadow.camera.bottom = -28;
-    sunLight.shadow.bias = -0.0004;
+    sunLight.shadow.camera.far = 150;
+    sunLight.shadow.camera.left = -48;
+    sunLight.shadow.camera.right = 48;
+    sunLight.shadow.camera.top = 48;
+    sunLight.shadow.camera.bottom = -48;
+    sunLight.shadow.bias = -0.0005;
     scene.add(sunLight);
     sunLightRef.current = sunLight;
 
@@ -415,15 +466,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           fp.pos.addScaledVector(rightVec, -speed);
         }
 
-        // Keep user comfortably inside interior + southern terrace bounds
-        const maxX = cfg.widthM / 2 - 0.55;
+        // Keep user comfortably inside interior + balcony + southern terrace bounds
+        const maxX = cfg.widthM / 2 - 0.45;
         const minZ = -cfg.lengthM / 2 + 0.55;
-        const maxZ = wf === 0 ? cfg.lengthM / 2 + 2.4 : cfg.lengthM / 2 - 0.55;
+        const balconyExt =
+          cfg.hasBalcony && (cfg.balconySide ?? 'south') === 'south'
+            ? (cfg.balconyDepthM ?? 1.8) - 0.25
+            : 0;
+        const maxZ =
+          wf === 0
+            ? cfg.lengthM / 2 + 2.4
+            : wf === cfg.floors
+              ? cfg.lengthM / 2 - 0.45
+              : cfg.lengthM / 2 + Math.max(-0.55, balconyExt);
         fp.pos.x = Math.max(-maxX, Math.min(maxX, fp.pos.x));
         fp.pos.z = Math.max(minZ, Math.min(maxZ, fp.pos.z));
 
         const storyStep = cfg.floorHeightM + cfg.slabThicknessMm / 1000;
-        const targetEyeY = wf * storyStep + 1.68;
+        const targetEyeY = wf === cfg.floors ? wf * storyStep + 1.95 : wf * storyStep + 1.68;
         fp.pos.y += (targetEyeY - fp.pos.y) * 0.18;
 
         camera.position.copy(fp.pos);
@@ -511,7 +571,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           ? '#16181C'
           : solar.skyColorHex;
     scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.Fog(bgHex, 52, 132);
+    scene.fog = config.siteLocation
+      ? new THREE.Fog(bgHex, 78, 225)
+      : new THREE.Fog(bgHex, 52, 132);
 
     if (inspection.viewMode === 'thermal') {
       hemi.intensity = 0.55;
@@ -539,7 +601,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             : 0;
       });
     }
-  }, [inspection.viewMode, inspection.walkthroughActive, solar]);
+  }, [inspection.viewMode, inspection.walkthroughActive, solar, config.siteLocation]);
 
   // Smooth Clipping Plane Updates
   useEffect(() => {
@@ -1173,6 +1235,167 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
+        {/* SEA-VIEW BY FLOOR & OSM NEIGHBOR SHADOW ANALYSIS POPOVER */}
+        {!inspection.walkthroughActive && openPopover === 'neighbors' && config.siteLocation && (
+          <div className={`rounded-md px-4 py-3.5 w-[min(94vw,470px)] space-y-3 text-xs ${dockClass}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Building2 className="w-3.5 h-3.5 text-[#B8502A] shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">
+                    Susjedne zgrade ({config.siteLocation.neighborBuildings?.length ?? 0}) &amp; Pogled na more
+                  </div>
+                  <div className={`text-[10px] font-mono ${mutedText}`}>
+                    {config.siteLocation.neighborSource === 'osm-overpass'
+                      ? 'OpenStreetMap 3D uživo'
+                      : 'Kontekst naselja ZD'}{' '}
+                    · More {config.siteLocation.distanceToSeaKm} km{' '}
+                    {getCompassDirectionHr(config.siteLocation.seaBearingDeg)}
+                  </div>
+                </div>
+              </div>
+              <label className="flex items-center gap-1.5 text-[10.5px] font-medium cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={config.siteLocation.showNeighborsIn3D !== false}
+                  onChange={(e) =>
+                    onUpdateConfig({
+                      siteLocation: {
+                        ...config.siteLocation!,
+                        showNeighborsIn3D: e.target.checked,
+                      },
+                    })
+                  }
+                  className="accent-[#B8502A]"
+                />
+                3D makete
+              </label>
+            </div>
+
+            {/* Sea-View Visibility By Floor with 1-Click First-Person Balcony Teleport */}
+            <div className="space-y-1.5 pt-2 border-t border-current/10">
+              <div className={`text-[10px] font-mono uppercase tracking-[0.07em] flex items-center justify-between ${mutedText}`}>
+                <span className="flex items-center gap-1">
+                  <Waves className="w-3 h-3 text-[#0284c7]" />
+                  Pogled na more po etažama (±30° koridor)
+                </span>
+                <span>Klik za pogled s balkona</span>
+              </div>
+              <div className="space-y-1.5 max-h-[155px] overflow-y-auto pr-1">
+                {seaViewAnalysis.map((fl) => (
+                  <div
+                    key={fl.floorIndex}
+                    className="flex items-center justify-between gap-2 text-[11px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-22 font-medium truncate">{fl.floorLabel}</span>
+                        <div className="flex-1 h-1.5 rounded-full bg-current/12 overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              fl.status === 'panoramic'
+                                ? 'bg-[#0284c7]'
+                                : fl.status === 'partial'
+                                  ? 'bg-[#D9825B]'
+                                  : 'bg-[#B42318]'
+                            }`}
+                            style={{ width: `${fl.openSeaViewPct}%` }}
+                          />
+                        </div>
+                        <span className="w-9 text-right font-mono font-semibold">
+                          {fl.openSeaViewPct}%
+                        </span>
+                      </div>
+                      <div className={`text-[9.5px] truncate mt-0.5 ${mutedText}`}>
+                        {fl.summaryNote}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => teleportSeaViewFloor(fl.floorIndex, fl.isRoofTerrace)}
+                      className={`px-2 py-1 rounded-[3px] text-[10px] font-medium shrink-0 cursor-pointer transition ${
+                        isDarkStage
+                          ? 'bg-white/15 hover:bg-white/25 text-white'
+                          : 'bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1]'
+                      }`}
+                      title={`Stani na ${fl.floorLabel} i provjeri stvarni pogled prema moru`}
+                    >
+                      Pogledaj
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Hourly Neighbor Shadow Timeline on Terrace & Pool */}
+            {neighborShadows && (
+              <div className="space-y-1.5 pt-2 border-t border-current/10">
+                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.07em]">
+                  <span className={mutedText}>
+                    Sjene susjeda na terasu/bazen ({inspection.sunSeason === 'summer' ? 'Ljeto' : inspection.sunSeason === 'winter' ? 'Zima' : 'Proljeće'})
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ['summer', 'Ljeto'],
+                        ['winter', 'Zima'],
+                      ] as const
+                    ).map(([sid, slbl]) => (
+                      <button
+                        key={sid}
+                        type="button"
+                        onClick={() => onUpdateInspection({ sunSeason: sid })}
+                        className={`px-1.5 py-0.5 rounded-[3px] text-[9.5px] cursor-pointer ${
+                          inspection.sunSeason === sid
+                            ? 'bg-[#B8502A] text-white'
+                            : mutedText
+                        }`}
+                      >
+                        {slbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-12 gap-1">
+                  {neighborShadows.slots.map((slot) => {
+                    const isNight = slot.sunElevationDeg <= 2.5;
+                    const isCurrent = Math.round(inspection.sunHour) === slot.hour;
+                    return (
+                      <button
+                        key={slot.hour}
+                        type="button"
+                        onClick={() => onUpdateInspection({ sunHour: slot.hour })}
+                        title={
+                          isNight
+                            ? `${slot.label} — sumrak/noć`
+                            : slot.shadedByNeighbor
+                              ? `${slot.label} — SJENA: ${slot.blockerNote}`
+                              : `${slot.label} — Čisto sunce (${slot.sunElevationDeg}°)`
+                        }
+                        className={`py-1 rounded-[3px] text-[9.5px] font-mono text-center cursor-pointer transition border ${
+                          isCurrent
+                            ? 'border-[#141413] font-bold ring-1 ring-[#B8502A]'
+                            : 'border-transparent'
+                        } ${
+                          isNight
+                            ? 'bg-current/10 opacity-45'
+                            : slot.shadedByNeighbor
+                              ? 'bg-[#B42318]/20 text-[#B42318] font-semibold'
+                              : 'bg-[#1B6B40]/15 text-[#1B6B40]'
+                        }`}
+                      >
+                        {slot.hour}h
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className={`text-[10px] ${mutedText}`}>{neighborShadows.summaryNote}</div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* CAMERA PRESETS + STUDIO RENDER & 3D .GLB POPOVER */}
         {!inspection.walkthroughActive && openPopover === 'camera' && (
           <div className={`rounded-md px-3 py-2 flex flex-col gap-2 text-xs ${dockClass}`}>
@@ -1620,6 +1843,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             }`}
           >
             <Camera className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => {
+              if (!config.siteLocation) {
+                onOpenSiteMap?.();
+                return;
+              }
+              setOpenPopover((p) => (p === 'neighbors' ? 'none' : 'neighbors'));
+            }}
+            title={
+              config.siteLocation
+                ? 'Susjedne zgrade (OSM 3D), analiza pogleda na more i sjena'
+                : 'Odaberi lokaciju na karti za učitavanje susjednih zgrada (OSM 3D)'
+            }
+            className={`px-2 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition cursor-pointer shrink-0 ${
+              openPopover === 'neighbors'
+                ? 'bg-[#B8502A] text-white font-semibold'
+                : config.siteLocation
+                  ? isDarkStage
+                    ? 'text-white/85 hover:bg-white/10'
+                    : 'text-[#141413] hover:bg-[#141413]/8'
+                  : isDarkStage
+                    ? 'text-white/55 hover:bg-white/10'
+                    : 'text-[#7A7972] hover:bg-[#141413]/8'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Pogled</span>
           </button>
 
           <button

@@ -10,6 +10,7 @@ import {
   WINDOW_PROFILES,
 } from '../data/materials';
 import { computeGupParcelMetrics, sampleSiteElevationAtLocal } from '../engine/geolocation';
+import { analyzeSeaViewByFloor, worldToLocalPoint } from '../engine/neighbors';
 import type {
   BuildingConfig,
   FacadeSide,
@@ -666,6 +667,150 @@ export function buildBuildingScene(
         seaGroup.add(islandMesh);
 
         root.add(seaGroup);
+      }
+
+      // 5. REAL OPENSTREETMAP 3D NEIGHBOR BUILDINGS (Atelier White Architectural Massing + Real Shadows!)
+      if (
+        site.showNeighborsIn3D !== false &&
+        site.neighborBuildings &&
+        site.neighborBuildings.length > 0 &&
+        !isThermal
+      ) {
+        const neighborsGroup = new THREE.Group();
+        const seaViewFloor0 = analyzeSeaViewByFloor(config, site)[0];
+        const groundBlockers = new Set(seaViewFloor0?.blockingNeighborIds ?? []);
+
+        const matNeighborPlaster = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: isXray ? '#323842' : '#EBE8E0',
+            roughness: 0.9,
+            metalness: 0.02,
+            transparent: isXray,
+            opacity: isXray ? 0.22 : 0.96,
+            side: THREE.DoubleSide,
+          }),
+        );
+        const matNeighborBlocker = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: isXray ? '#4a3a35' : '#E6DFD6',
+            roughness: 0.88,
+            metalness: 0.02,
+            transparent: isXray,
+            opacity: isXray ? 0.25 : 0.96,
+            side: THREE.DoubleSide,
+          }),
+        );
+        const matNeighborEdge = trackMat(
+          new THREE.LineBasicMaterial({
+            color: isXray ? '#64748b' : '#7A7972',
+            transparent: true,
+            opacity: isXray ? 0.25 : 0.32,
+          }),
+        );
+        const matBlockerEdge = trackMat(
+          new THREE.LineBasicMaterial({
+            color: '#B8502A',
+            transparent: true,
+            opacity: 0.72,
+          }),
+        );
+
+        // Subtle extended context ground apron under surrounding neighborhood block
+        if (!isXray) {
+          const apronSize = 185;
+          const apronGeo = trackGeom(new THREE.PlaneGeometry(apronSize, apronSize, 20, 20));
+          apronGeo.rotateX(-Math.PI / 2);
+          const aPos = apronGeo.attributes.position;
+          for (let i = 0; i < aPos.count; i++) {
+            const ax = aPos.getX(i);
+            const az = aPos.getZ(i);
+            const ay =
+              terrainElevationAt(ax, az, config.terrainSlopeDeg, config.slopeDirection, site) -
+              0.22;
+            aPos.setY(i, ay);
+          }
+          apronGeo.computeVertexNormals();
+          const apronMesh = new THREE.Mesh(
+            apronGeo,
+            trackMat(
+              new THREE.MeshStandardMaterial({
+                color: '#E2DFD7',
+                roughness: 0.98,
+                metalness: 0.0,
+                transparent: true,
+                opacity: 0.78,
+                side: THREE.DoubleSide,
+              }),
+            ),
+          );
+          apronMesh.receiveShadow = true;
+          neighborsGroup.add(apronMesh);
+        }
+
+        const skirtBelow = 3.2;
+
+        for (const nb of site.neighborBuildings) {
+          if (nb.footprintWorldM.length < 3) continue;
+          const localPts = nb.footprintWorldM.map(([we, ws]) =>
+            worldToLocalPoint(we, ws, site.buildingRotationDeg),
+          );
+
+          // Skip any neighbor that somehow overlaps our own building envelope
+          const cx = localPts.reduce((s, p) => s + p[0], 0) / localPts.length;
+          const cz = localPts.reduce((s, p) => s + p[1], 0) / localPts.length;
+          if (Math.abs(cx) < W / 2 + 2.2 && Math.abs(cz) < L / 2 + 2.2) continue;
+
+          const baseTerrainY = terrainElevationAt(
+            cx,
+            cz,
+            config.terrainSlopeDeg,
+            config.slopeDirection,
+            site,
+          );
+          const totalExtrudeH = nb.heightM + skirtBelow;
+
+          const shape = new THREE.Shape();
+          localPts.forEach(([lx, lz], idx) => {
+            // Shape uses (lx, -lz) so rotateX(-PI/2) maps cleanly to (lx, +Y, lz)!
+            if (idx === 0) shape.moveTo(lx, -lz);
+            else shape.lineTo(lx, -lz);
+          });
+          shape.closePath();
+
+          try {
+            const geom = trackGeom(
+              new THREE.ExtrudeGeometry(shape, {
+                depth: totalExtrudeH,
+                bevelEnabled: false,
+                steps: 1,
+              }),
+            );
+            geom.rotateX(-Math.PI / 2);
+            geom.translate(0, baseTerrainY - skirtBelow, 0);
+            geom.computeVertexNormals();
+
+            const isBlocker = groundBlockers.has(nb.id);
+            const mesh = new THREE.Mesh(
+              geom,
+              isBlocker ? matNeighborBlocker : matNeighborPlaster,
+            );
+            mesh.castShadow = !isXray;
+            mesh.receiveShadow = true;
+            neighborsGroup.add(mesh);
+
+            // Crisp architectural contour edges (copper if blocking ground-floor sea view!)
+            const edgesGeo = trackGeom(new THREE.EdgesGeometry(geom, 24));
+            const edgesLine = new THREE.LineSegments(
+              edgesGeo,
+              isBlocker ? matBlockerEdge : matNeighborEdge,
+            );
+            neighborsGroup.add(edgesLine);
+          } catch {
+            // Skip malformed OSM polygon silently
+          }
+        }
+
+        root.add(neighborsGroup);
       }
     }
 
