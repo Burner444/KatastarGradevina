@@ -17,6 +17,50 @@ export type SeismicZoneId = 'slavonia' | 'istria' | 'zagreb' | 'dalmatia';
 export type ClimateZoneId = 'continental' | 'mountain' | 'coastal';
 export type SlopeDirection = 'north_south' | 'east_west';
 
+export interface SiteElevationGrid {
+  /** Grid dimension N (e.g. 5 -> 5x5 points) */
+  size: number;
+  /** Half-span in meters from center (e.g. 24 -> covers 48m x 48m) */
+  halfSpanM: number;
+  /** Row-major elevation offsets (m) relative to center; row 0 = North, row N-1 = South; col 0 = West, col N-1 = East */
+  offsetsM: number[];
+  source: 'open-meteo-dem' | 'zadar-topography-model';
+}
+
+export interface SiteLocationConfig {
+  /** Display name (e.g. "Zadar — Diklo") */
+  name: string;
+  /** Cadastral municipality (katastarska općina, e.g. "k.o. Diklo") */
+  cadastralMunicipality: string;
+  /** Cadastral parcel number (k.č., e.g. "1248/3") */
+  parcelNumber: string;
+  lat: number;
+  lng: number;
+  /** Elevation above Adriatic Sea level at building center (m n.v.) */
+  elevationM: number;
+  /** Real measured terrain slope (deg, 0..30) */
+  realSlopeDeg: number;
+  /** Compass azimuth (0=N, 90=E, 180=S, 270=W) towards which terrain slopes DOWNHILL */
+  slopeAspectDeg: number;
+  /** Building rotation clockwise from True North (0° = +Z facade faces 180° South, 45° = +Z faces 225° SW) */
+  buildingRotationDeg: number;
+  /** Cadastral parcel dimensions (m) */
+  parcelWidthM: number;
+  parcelDepthM: number;
+  /** Required setback from boundary (m, GUP Zadar standard 3.0 m) */
+  setbackM: number;
+  /** Compass bearing to nearest Adriatic Sea coast (0=N..360) */
+  seaBearingDeg: number;
+  /** Distance to nearest Adriatic Sea coast (km) */
+  distanceToSeaKm: number;
+  /** Sea view likelihood from ground/upper floor */
+  hasSeaView: boolean;
+  /** Auto-detected Zadar County municipal zone */
+  detectedZadarZone: ZadarZoneId;
+  /** Real 3D terrain elevation grid */
+  elevationGrid?: SiteElevationGrid;
+}
+
 export type FacadeSide = 'south' | 'north' | 'east' | 'west';
 
 export type OpeningKind = 'window' | 'balcony_door' | 'sliding_wall' | 'entrance_door';
@@ -196,6 +240,7 @@ export interface BuildingConfig {
   groundwaterLevel: GroundwaterLevel;
   seismicZone: SeismicZoneId;
   climateZone: ClimateZoneId;
+  siteLocation?: SiteLocationConfig;
   floorplan: FloorplanLayout;
 
   // Phase 1: Foundations & Rebar

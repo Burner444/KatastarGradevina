@@ -7,6 +7,7 @@ import {
   Grid,
   Layers,
   Lock,
+  MapPin,
   PanelLeft,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -15,6 +16,7 @@ import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
+import { SiteLocationModal } from './components/SiteLocationModal';
 import { Viewport3D, type InspectorTabId, type ViewportExportActions } from './components/Viewport3D';
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
@@ -26,6 +28,7 @@ import type {
   BuildingTypeId,
   ConstructionMode,
   InspectionSettings,
+  SiteLocationConfig,
   ViewMode,
   ZadarZoneId,
 } from './types/building';
@@ -51,6 +54,7 @@ export function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('statics');
   const [showFloorplan, setShowFloorplan] = useState(false);
+  const [showSiteMap, setShowSiteMap] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [showCompare, setShowCompare] = useState(false);
   const [compareInitialB, setCompareInitialB] = useState<{
@@ -272,6 +276,7 @@ export function App() {
         }
         if (showCompare) setShowCompare(false);
         else if (showProjects) setShowProjects(false);
+        else if (showSiteMap) setShowSiteMap(false);
         else if (showFloorplan) setShowFloorplan(false);
         else if (inspectorOpen) setInspectorOpen(false);
         return;
@@ -297,6 +302,8 @@ export function App() {
 
       if (e.key.toLowerCase() === 'f') {
         setShowFloorplan((v) => !v);
+      } else if (e.key.toLowerCase() === 'm') {
+        setShowSiteMap((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -324,6 +331,7 @@ export function App() {
   }, [
     showCompare,
     showProjects,
+    showSiteMap,
     showFloorplan,
     inspectorOpen,
     canEnterPhase,
@@ -485,6 +493,23 @@ export function App() {
           </button>
 
           <button
+            onClick={() => setShowSiteMap(true)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-medium transition cursor-pointer ${
+              config.siteLocation
+                ? 'border-[#B8502A]/45 bg-[#B8502A]/[0.07] text-[#141413] hover:border-[#B8502A]'
+                : 'border-[#141413]/15 hover:border-[#141413]/40 text-[#141413]'
+            }`}
+            title="Stvarna lokacija, katastarska čestica i 3D teren (tipka M)"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#B8502A]" />
+            <span className="hidden sm:inline max-w-[115px] truncate">
+              {config.siteLocation
+                ? config.siteLocation.name.replace('Zadar — ', '')
+                : 'Lokacija'}
+            </span>
+          </button>
+
+          <button
             onClick={() => setShowFloorplan(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
             title="Interaktivni 2D tlocrt (tipka F)"
@@ -566,6 +591,7 @@ export function App() {
               onChangePhase={setCurrentPhase}
               onUpdateConfig={handleUpdateConfig}
               onOpenFloorplan={() => setShowFloorplan(true)}
+              onOpenSiteMap={() => setShowSiteMap(true)}
             />
           </aside>
         )}
@@ -593,6 +619,7 @@ export function App() {
             onRestartTimelapse={handleRestartTimelapse}
             onChangeTimelapseSpeed={setTimelapseSpeed}
             onScrubTimelapsePhase={handleScrubTimelapsePhase}
+            onOpenSiteMap={() => setShowSiteMap(true)}
             onRegisterExportActions={handleRegisterViewportActions}
           />
         </section>
@@ -658,6 +685,7 @@ export function App() {
               onRestartTimelapse={handleRestartTimelapse}
               onChangeTimelapseSpeed={setTimelapseSpeed}
               onScrubTimelapsePhase={handleScrubTimelapsePhase}
+              onOpenSiteMap={() => setShowSiteMap(true)}
               onRegisterExportActions={handleRegisterViewportActions}
             />
           </div>
@@ -672,6 +700,7 @@ export function App() {
                 onChangePhase={setCurrentPhase}
                 onUpdateConfig={handleUpdateConfig}
                 onOpenFloorplan={() => setShowFloorplan(true)}
+                onOpenSiteMap={() => setShowSiteMap(true)}
               />
             </div>
           )}
@@ -751,6 +780,30 @@ export function App() {
           maxClearSpanM={structural.maxClearSpanM}
           onUpdateFloorplan={(layout) => handleUpdateConfig({ floorplan: layout })}
           onClose={() => setShowFloorplan(false)}
+        />
+      )}
+
+      {/* REAL ZADAR LOCATION, CADASTRAL PARCEL & 3D TERRAIN MODAL */}
+      {showSiteMap && (
+        <SiteLocationModal
+          config={config}
+          currentZadarZone={zadarZone}
+          onApplySite={(site: SiteLocationConfig, opts) => {
+            const patch: Partial<BuildingConfig> = {
+              siteLocation: site,
+            };
+            if (opts.syncSlope) {
+              patch.terrainSlopeDeg = Math.round(site.realSlopeDeg);
+            }
+            if (opts.syncZoneAndClimate) {
+              patch.climateZone = 'coastal';
+              patch.seismicZone = 'dalmatia';
+              setZadarZone(site.detectedZadarZone);
+            }
+            handleUpdateConfig(patch);
+          }}
+          onClearSite={() => handleUpdateConfig({ siteLocation: undefined })}
+          onClose={() => setShowSiteMap(false)}
         />
       )}
 

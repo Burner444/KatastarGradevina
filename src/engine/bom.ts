@@ -910,6 +910,11 @@ export function exportEngineeringPdfReport(
       <div>
         <h1>STRUKTURA 3D — Tehnički elaborat i troškovnik</h1>
         <div style="color:#475569;font-size:13px">${config.projectName} • Gabariti: ${config.widthM} × ${config.lengthM} m • ${config.floors} etaže${config.hasBasement ? ' + Suteren' : ''}${config.hasLWing ? ' • L-oblik' : ''}${config.hasGarage ? ' • Garaža' : ''}${config.hasPool ? ' • Bazen' : ''} • Nagib: ${config.terrainSlopeDeg}°</div>
+        ${
+          config.siteLocation
+            ? `<div style="color:#0f172a;font-size:12px;margin-top:4px"><strong>Lokacija:</strong> ${config.siteLocation.name} (${config.siteLocation.cadastralMunicipality}, k.č. ${config.siteLocation.parcelNumber}) • ${config.siteLocation.lat.toFixed(5)}°N, ${config.siteLocation.lng.toFixed(5)}°E • ${config.siteLocation.elevationM} m n.v. • Čestica ${config.siteLocation.parcelWidthM}×${config.siteLocation.parcelDepthM} m (${Math.round(config.siteLocation.parcelWidthM * config.siteLocation.parcelDepthM)} m²) • Zakret: ${config.siteLocation.buildingRotationDeg}°</div>`
+            : ''
+        }
       </div>
       <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600">Ispiši / Spremi PDF</button>
     </div>

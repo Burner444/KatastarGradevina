@@ -7,6 +7,7 @@ import {
   CloudSnow,
   Compass,
   Footprints,
+  MapPin,
   Pause,
   Play,
   RotateCcw,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
+import { getCompassDirectionHr } from '../engine/geolocation';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
 import { computeSolarState, formatSolarHour } from '../scene/solar';
@@ -55,6 +57,7 @@ interface Viewport3DProps {
   onRestartTimelapse: () => void;
   onChangeTimelapseSpeed: (speed: number) => void;
   onScrubTimelapsePhase: (phase: number) => void;
+  onOpenSiteMap?: () => void;
   onRegisterExportActions?: (actions: ViewportExportActions) => void;
 }
 
@@ -75,6 +78,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onRestartTimelapse,
   onChangeTimelapseSpeed,
   onScrubTimelapsePhase,
+  onOpenSiteMap,
   onRegisterExportActions,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -109,8 +113,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
 
   const solar = useMemo(
-    () => computeSolarState(inspection.sunHour, inspection.sunSeason, config.climateZone),
-    [inspection.sunHour, inspection.sunSeason, config.climateZone],
+    () =>
+      computeSolarState(
+        inspection.sunHour,
+        inspection.sunSeason,
+        config.climateZone,
+        36,
+        config.siteLocation,
+      ),
+    [inspection.sunHour, inspection.sunSeason, config.climateZone, config.siteLocation],
   );
 
   const animStateRef = useRef({
@@ -762,29 +773,63 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }`}
       />
 
-      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION + SOLAR CLOCK */}
-      <div className="absolute top-4 left-4 z-10 pointer-events-none hidden xl:flex items-center gap-3 text-[11px] font-mono tracking-tight">
-        <span
-          className={`flex items-center gap-1.5 ${isDarkStage ? 'text-white/75' : 'text-[#53524D]'}`}
-        >
-          <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
-          <span>JUG +Z</span>
-        </span>
+      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION + REAL SITE / SOLAR CLOCK */}
+      <div className="absolute top-4 left-4 z-10 hidden xl:flex items-center gap-3 text-[11px] font-mono tracking-tight">
+        {config.siteLocation ? (
+          <button
+            type="button"
+            onClick={onOpenSiteMap}
+            className={`pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 -ml-1 rounded-[4px] border transition cursor-pointer ${
+              isDarkStage
+                ? 'bg-white/10 border-white/15 text-white hover:bg-white/15'
+                : 'bg-[#FCFBF8]/88 border-[#141413]/15 text-[#141413] hover:border-[#B8502A]'
+            }`}
+            title="Promijeni stvarnu lokaciju, katastarsku česticu ili orijentaciju na karti (tipka M)"
+          >
+            <MapPin className="w-3 h-3 text-[#B8502A]" />
+            <span className="font-sans font-semibold">
+              {config.siteLocation.name.replace('Zadar — ', '')}
+            </span>
+            <span className="opacity-65">k.č. {config.siteLocation.parcelNumber}</span>
+            <span className="opacity-65">· {config.siteLocation.elevationM}m</span>
+          </button>
+        ) : (
+          <span
+            className={`pointer-events-none flex items-center gap-1.5 ${isDarkStage ? 'text-white/75' : 'text-[#53524D]'}`}
+          >
+            <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
+            <span>JUG +Z</span>
+          </span>
+        )}
+        {config.siteLocation && (
+          <>
+            <span className={`w-px h-3 ${hairlineSep}`} />
+            <span
+              className={`pointer-events-none flex items-center gap-1 ${isDarkStage ? 'text-white/80' : 'text-[#53524D]'}`}
+            >
+              <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
+              <span>
+                +Z {(180 + config.siteLocation.buildingRotationDeg) % 360}°{' '}
+                {getCompassDirectionHr((180 + config.siteLocation.buildingRotationDeg) % 360)}
+              </span>
+            </span>
+          </>
+        )}
         <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={isDarkStage ? 'text-white/90' : 'text-[#141413]'}>
+        <span className={`pointer-events-none ${isDarkStage ? 'text-white/90' : 'text-[#141413]'}`}>
           {config.widthM.toFixed(1)} × {config.lengthM.toFixed(1)} m
         </span>
         <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={mutedText}>
+        <span className={`pointer-events-none ${mutedText}`}>
           {formatSolarHour(inspection.sunHour)} · {solar.elevationDeg}° {solar.compassLabel}
         </span>
         <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className="text-[#B8502A] font-medium">F{visiblePhase}/F8</span>
+        <span className="pointer-events-none text-[#B8502A] font-medium">F{visiblePhase}/F8</span>
         {hoveredPart && !selectedPart && !inspection.walkthroughActive && (
           <>
             <span className={`w-px h-3 ${hairlineSep}`} />
             <span
-              className={`font-sans text-[11px] font-medium ${
+              className={`pointer-events-none font-sans text-[11px] font-medium ${
                 isDarkStage ? 'text-white/95' : 'text-[#141413]'
               }`}
             >

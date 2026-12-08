@@ -1,7 +1,7 @@
-import type { ClimateZoneId, SolarSeason } from '../types/building';
+import type { ClimateZoneId, SiteLocationConfig, SolarSeason } from '../types/building';
 
 export interface SolarState {
-  /** 3D unit-scaled sun direction vector (X: East +, Z: South +, Y: Up +) */
+  /** 3D unit-scaled sun direction vector in building-local space */
   position: [number, number, number];
   elevationDeg: number;
   azimuthCompassDeg: number; // 0 = N, 90 = E, 180 = S, 270 = W
@@ -24,7 +24,7 @@ const SEASON_DECLINATION_DEG: Record<SolarSeason, number> = {
 const CLIMATE_LATITUDE_DEG: Record<ClimateZoneId, number> = {
   continental: 45.8, // Zagreb
   mountain: 45.4,    // Delnice / Gorski kotar
-  coastal: 43.5,     // Split / Dalmacija
+  coastal: 44.12,    // Zadar / Dalmacija
 };
 
 export function formatSolarHour(hour: number): string {
@@ -36,20 +36,25 @@ export function formatSolarHour(hour: number): string {
 }
 
 /**
- * Computes physically accurate solar position, sky atmosphere, and sunlit room exposure
- * for Croatia's latitude in our 3D world coordinates (East = +X, South = +Z, Up = +Y).
+ * Computes physically accurate solar position, sky atmosphere, and sunlit room exposure.
+ * When `siteLocation` is provided, uses true WGS84 latitude/longitude and rotates the sun vector
+ * by `-siteLocation.buildingRotationDeg` so shadows and interior light match the real parcel orientation.
  */
 export function computeSolarState(
   hour: number,
   season: SolarSeason,
   climateZone: ClimateZoneId,
   distance = 36,
+  siteLocation?: SiteLocationConfig,
 ): SolarState {
-  const latRad = (CLIMATE_LATITUDE_DEG[climateZone] * Math.PI) / 180;
+  const latitudeDeg = siteLocation ? siteLocation.lat : CLIMATE_LATITUDE_DEG[climateZone];
+  const latRad = (latitudeDeg * Math.PI) / 180;
   const decRad = (SEASON_DECLINATION_DEG[season] * Math.PI) / 180;
 
-  // Solar noon ~12:30 in Croatia (slightly later in summer DST)
-  const solarNoon = season === 'summer' ? 13.0 : 12.25;
+  // Solar noon adjusted for longitude relative to CET 15°E meridian (+1h summer DST)
+  const lngDeg = siteLocation ? siteLocation.lng : 15.23;
+  const lngOffsetHours = (15 - lngDeg) / 15;
+  const solarNoon = (season === 'summer' ? 13.0 : 12.15) + lngOffsetHours;
   const hourAngleRad = ((hour - solarNoon) * 15 * Math.PI) / 180;
 
   const sinAlt =
@@ -58,7 +63,7 @@ export function computeSolarState(
   const altRad = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
   const elevationDeg = (altRad * 180) / Math.PI;
 
-  // Azimuth measured clockwise from North (0=N, 90=E, 180=S, 270=W)
+  // True compass azimuth measured clockwise from North (0=N, 90=E, 180=S, 270=W)
   const cosAz =
     (Math.sin(decRad) - Math.sin(latRad) * sinAlt) /
     Math.max(1e-5, Math.cos(latRad) * Math.cos(altRad));
@@ -68,11 +73,13 @@ export function computeSolarState(
   }
   const azimuthCompassDeg = (azRad * 180) / Math.PI;
 
-  // Map compass azimuth to 3D world (North = -Z, East = +X, South = +Z, West = -X)
+  // Rotate sun azimuth into building-local 3D world (local -Z = North when buildingRotationDeg = 0)
+  const rotRad = ((siteLocation?.buildingRotationDeg ?? 0) * Math.PI) / 180;
+  const localAzRad = azRad - rotRad;
   const clampedAlt = Math.max(0.03, altRad);
   const horiz = Math.cos(clampedAlt) * distance;
-  const x = Math.sin(azRad) * horiz;
-  const z = -Math.cos(azRad) * horiz;
+  const x = Math.sin(localAzRad) * horiz;
+  const z = -Math.cos(localAzRad) * horiz;
   const y = Math.sin(clampedAlt) * distance;
 
   const isDaylight = elevationDeg > 1.5;
@@ -118,19 +125,31 @@ export function computeSolarState(
           ? 'J'
           : 'Z';
 
+  const localAzDeg = ((localAzRad * 180) / Math.PI + 360) % 360;
+
   let sunlitRoomsNote = 'Sumrak / Noć — aktivna unutarnja ambijentalna rasvjeta';
   if (elevationDeg > 1.5) {
-    if (azimuthCompassDeg < 130) {
-      sunlitRoomsNote = 'Istočne sobe & blagovaonica · Jutarnje nisko sunce';
-    } else if (azimuthCompassDeg <= 225) {
+    if (
+      siteLocation &&
+      siteLocation.hasSeaView &&
+      elevationDeg < 18 &&
+      azimuthCompassDeg >= 230 &&
+      azimuthCompassDeg <= 305
+    ) {
+      sunlitRoomsNote = `Zalazak sunca nad morem (${siteLocation.name.replace('Zadar — ', '')}) · Zlatno svjetlo s JZ/Z`;
+    } else if (localAzDeg < 130 && localAzDeg >= 40) {
+      sunlitRoomsNote = 'Desno / istočno krilo & blagovaonica · Jutarnje koso sunce';
+    } else if (localAzDeg >= 130 && localAzDeg <= 230) {
       sunlitRoomsNote =
         season === 'winter'
-          ? 'Južni dnevni boravak · Duboki zimski sunčevi dobici'
+          ? 'Glavno stakleno pročelje i boravak · Duboki zimski sunčevi dobici'
           : season === 'summer'
-            ? 'Južna fasada · Visoko ljetno sunce (streha/sjenila štite)'
-            : 'Južni dnevni boravak i terasa · Optimalna dnevna svjetlost';
+            ? 'Glavno pročelje · Visoko ljetno sunce (streha/sjenila štite)'
+            : 'Glavni dnevni boravak i terasa · Optimalna dnevna svjetlost';
+    } else if (localAzDeg > 230 && localAzDeg < 320) {
+      sunlitRoomsNote = 'Lijevo / zapadno krilo & terasa · Popodnevno toplo sunce';
     } else {
-      sunlitRoomsNote = 'Zapadne sobe & terasa · Popodnevno zlatno sunce';
+      sunlitRoomsNote = 'Sjeverno / ulazno pročelje · Difuzno dnevno svjetlo';
     }
   }
 

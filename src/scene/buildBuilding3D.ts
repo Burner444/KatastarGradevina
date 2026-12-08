@@ -9,6 +9,7 @@ import {
   WINDOW_COLORS,
   WINDOW_PROFILES,
 } from '../data/materials';
+import { computeGupParcelMetrics, sampleSiteElevationAtLocal } from '../engine/geolocation';
 import type {
   BuildingConfig,
   FacadeSide,
@@ -16,6 +17,7 @@ import type {
   InspectionSettings,
   PhysicsReport,
   PickablePartId,
+  SiteLocationConfig,
   StructuralReport,
 } from '../types/building';
 import {
@@ -50,13 +52,17 @@ export interface BuiltSceneHandles {
   dispose: () => void;
 }
 
-/** Computes terrain surface elevation Y(x, z) for a given slope angle & direction */
+/** Computes terrain surface elevation Y(x, z) — uses real DEM heightmap when siteLocation is set */
 export function terrainElevationAt(
   x: number,
   z: number,
   slopeDeg: number,
   dir: 'north_south' | 'east_west',
+  siteLocation?: SiteLocationConfig,
 ): number {
+  if (siteLocation) {
+    return sampleSiteElevationAtLocal(x, z, siteLocation);
+  }
   const rad = (slopeDeg * Math.PI) / 180;
   // North is -Z, South is +Z. Uphill at -Z (North) or -X (West)
   const axisCoord = dir === 'north_south' ? -z : -x;
@@ -419,7 +425,13 @@ export function buildBuildingScene(
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i);
       const vz = posAttr.getZ(i);
-      let y = terrainElevationAt(vx, vz, config.terrainSlopeDeg, config.slopeDirection);
+      let y = terrainElevationAt(
+        vx,
+        vz,
+        config.terrainSlopeDeg,
+        config.slopeDirection,
+        config.siteLocation,
+      );
 
       if (visiblePhase >= 1) {
         const dx = Math.max(0, Math.abs(vx) - pitHalfX);
@@ -466,38 +478,196 @@ export function buildBuildingScene(
       }),
     );
     const halfT = terrainSize / 2;
-    const makeSkirtSide = (pts: [number, number][]) => {
+    const makeSkirtSide = (zEdge: number) => {
       const s = new THREE.Shape();
-      pts.forEach(([px, pz], idx) => {
-        const py = terrainElevationAt(px, pz, config.terrainSlopeDeg, config.slopeDirection);
-        if (idx === 0) s.moveTo(0, py);
-        else s.lineTo(idx * (terrainSize / (pts.length - 1)), py);
-      });
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const px = -halfT + (i / steps) * terrainSize;
+        const py = terrainElevationAt(
+          px,
+          zEdge,
+          config.terrainSlopeDeg,
+          config.slopeDirection,
+          config.siteLocation,
+        );
+        if (i === 0) s.moveTo(0, py);
+        else s.lineTo((i / steps) * terrainSize, py);
+      }
       s.lineTo(terrainSize, -skirtDepth);
       s.lineTo(0, -skirtDepth);
       s.closePath();
       return trackGeom(new THREE.ShapeGeometry(s));
     };
 
-    const skirtN = new THREE.Mesh(
-      makeSkirtSide([
-        [-halfT, -halfT],
-        [halfT, -halfT],
-      ]),
-      skirtMat,
-    );
+    const skirtN = new THREE.Mesh(makeSkirtSide(-halfT), skirtMat);
     skirtN.position.set(-halfT, 0, -halfT);
     root.add(skirtN);
 
-    const skirtS = new THREE.Mesh(
-      makeSkirtSide([
-        [-halfT, halfT],
-        [halfT, halfT],
-      ]),
-      skirtMat,
-    );
+    const skirtS = new THREE.Mesh(makeSkirtSide(halfT), skirtMat);
     skirtS.position.set(-halfT, 0, halfT);
     root.add(skirtS);
+
+    // REAL GEOLOCATION OVERLAY: Cadastral Parcel Boundary, GUP Setback Line, 3D North Compass & Adriatic Sea Horizon!
+    if (config.siteLocation) {
+      const site = config.siteLocation;
+      const gup = computeGupParcelMetrics(config, site);
+      const pHalfW = Math.min(halfT - 0.6, site.parcelWidthM / 2);
+      const pHalfD = Math.min(halfT - 0.6, site.parcelDepthM / 2);
+
+      const makeContourLoop = (hw: number, hd: number, yOff: number, colorHex: string) => {
+        const loopPts: THREE.Vector3[] = [];
+        const edges: [[number, number], [number, number]][] = [
+          [[-hw, -hd], [hw, -hd]],
+          [[hw, -hd], [hw, hd]],
+          [[hw, hd], [-hw, hd]],
+          [[-hw, hd], [-hw, -hd]],
+        ];
+        const segPerEdge = 10;
+        for (const [[x0, z0], [x1, z1]] of edges) {
+          for (let s = 0; s < segPerEdge; s++) {
+            const t = s / segPerEdge;
+            const px = x0 + (x1 - x0) * t;
+            const pz = z0 + (z1 - z0) * t;
+            const py =
+              terrainElevationAt(px, pz, config.terrainSlopeDeg, config.slopeDirection, site) +
+              yOff;
+            loopPts.push(new THREE.Vector3(px, py, pz));
+          }
+        }
+        loopPts.push(loopPts[0].clone());
+        const geo = trackGeom(new THREE.BufferGeometry().setFromPoints(loopPts));
+        const mat = trackMat(new THREE.LineBasicMaterial({ color: colorHex }));
+        return new THREE.Line(geo, mat);
+      };
+
+      // 1. Copper cadastral boundary line + 4 survey corner posts (međaši)
+      root.add(makeContourLoop(pHalfW, pHalfD, 0.16, '#B8502A'));
+      const postGeo = trackGeom(new THREE.CylinderGeometry(0.08, 0.1, 0.85, 8));
+      const postMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: '#B8502A', roughness: 0.55, metalness: 0.25 }),
+      );
+      [
+        [-pHalfW, -pHalfD],
+        [pHalfW, -pHalfD],
+        [pHalfW, pHalfD],
+        [-pHalfW, pHalfD],
+      ].forEach(([cx, cz]) => {
+        const cy = terrainElevationAt(cx, cz, config.terrainSlopeDeg, config.slopeDirection, site);
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(cx, cy + 0.35, cz);
+        root.add(post);
+      });
+
+      // 2. GUP Zadar setback box (građevinska linija)
+      const sbHW = Math.max(2, pHalfW - site.setbackM);
+      const sbHD = Math.max(2, pHalfD - site.setbackM);
+      root.add(
+        makeContourLoop(sbHW, sbHD, 0.14, gup.setbackPass ? '#1B6B40' : '#B42318'),
+      );
+
+      // 3. 3D Ground True North Compass Arrow outside parcel corner
+      const compX = Math.max(-halfT + 2.4, -pHalfW - 2.4);
+      const compZ = Math.max(-halfT + 2.4, -pHalfD + 2.2);
+      const compY =
+        terrainElevationAt(compX, compZ, config.terrainSlopeDeg, config.slopeDirection, site) +
+        0.18;
+      const compassGroup = new THREE.Group();
+      compassGroup.position.set(compX, compY, compZ);
+      // True North in local space is localAz = -buildingRotationDeg
+      // Three.js rotation.y rotates -Z counter-clockwise; clockwise azimuth localAz = -rot means rotation.y = +rotRad
+      compassGroup.rotation.y = (site.buildingRotationDeg * Math.PI) / 180;
+
+      const ringMesh = new THREE.Mesh(
+        trackGeom(new THREE.RingGeometry(0.95, 1.08, 28)),
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: '#53524D',
+            roughness: 0.7,
+            side: THREE.DoubleSide,
+          }),
+        ),
+      );
+      ringMesh.rotation.x = -Math.PI / 2;
+      compassGroup.add(ringMesh);
+
+      const arrowShape = new THREE.Shape();
+      arrowShape.moveTo(0, 1.35);
+      arrowShape.lineTo(0.36, -0.35);
+      arrowShape.lineTo(0, -0.1);
+      arrowShape.lineTo(-0.36, -0.35);
+      arrowShape.closePath();
+      const arrowMesh = new THREE.Mesh(
+        trackGeom(new THREE.ShapeGeometry(arrowShape)),
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: '#B8502A',
+            roughness: 0.45,
+            side: THREE.DoubleSide,
+          }),
+        ),
+      );
+      arrowMesh.rotation.x = -Math.PI / 2;
+      arrowMesh.position.y = 0.03;
+      compassGroup.add(arrowMesh);
+      root.add(compassGroup);
+
+      // 4. Adriatic Sea / Zadarski kanal Horizon & Ugljan/Pašman Island Silhouette (coastal Zadar!)
+      if (!isThermal && !isXray && site.distanceToSeaKm <= 6.5) {
+        const seaLocalAzRad = ((site.seaBearingDeg - site.buildingRotationDeg) * Math.PI) / 180;
+        const seaGroup = new THREE.Group();
+        // Place sea group rotated so its local -Z points toward the true sea direction
+        seaGroup.rotation.y = -seaLocalAzRad;
+
+        // Sea level sits below site elevation (scaled cleanly for visual depth)
+        const seaY = -Math.min(8.5, Math.max(2.2, site.elevationM * 0.16));
+        const seaStart = halfT + 4.5;
+        const seaDepth = 68;
+        const seaWidth = 150;
+
+        const seaMesh = new THREE.Mesh(
+          trackGeom(new THREE.PlaneGeometry(seaWidth, seaDepth)),
+          trackMat(
+            new THREE.MeshPhysicalMaterial({
+              color: '#3c7fa6',
+              roughness: 0.18,
+              metalness: 0.12,
+              transparent: true,
+              opacity: 0.84,
+              side: THREE.DoubleSide,
+            }),
+          ),
+        );
+        seaMesh.rotation.x = -Math.PI / 2;
+        seaMesh.position.set(0, seaY, -(seaStart + seaDepth / 2));
+        seaGroup.add(seaMesh);
+
+        // Distant Ugljan / Pašman karst island silhouette across Zadar Channel
+        const islandShape = new THREE.Shape();
+        islandShape.moveTo(-66, 0);
+        islandShape.quadraticCurveTo(-48, 4.2, -30, 2.8);
+        islandShape.quadraticCurveTo(-12, 6.4, 8, 5.2);
+        islandShape.quadraticCurveTo(26, 3.6, 44, 5.8);
+        islandShape.quadraticCurveTo(58, 2.5, 70, 0);
+        islandShape.closePath();
+
+        const islandMesh = new THREE.Mesh(
+          trackGeom(new THREE.ShapeGeometry(islandShape)),
+          trackMat(
+            new THREE.MeshStandardMaterial({
+              color: '#8f9aa3',
+              roughness: 0.95,
+              transparent: true,
+              opacity: 0.72,
+              side: THREE.DoubleSide,
+            }),
+          ),
+        );
+        islandMesh.position.set(0, seaY - 0.1, -(seaStart + seaDepth - 2));
+        seaGroup.add(islandMesh);
+
+        root.add(seaGroup);
+      }
+    }
 
     // Phase 0 footprint survey outline (always helpful at Phase 0!)
     if (visiblePhase === 0) {
@@ -508,7 +678,14 @@ export function buildBuildingScene(
         new THREE.Vector3(-W / 2, 0.15, L / 2),
         new THREE.Vector3(-W / 2, 0.15, -L / 2),
       ].map((v) => {
-        v.y = terrainElevationAt(v.x, v.z, config.terrainSlopeDeg, config.slopeDirection) + 0.18;
+        v.y =
+          terrainElevationAt(
+            v.x,
+            v.z,
+            config.terrainSlopeDeg,
+            config.slopeDirection,
+            config.siteLocation,
+          ) + 0.18;
         return v;
       });
       const lineGeo = trackGeom(new THREE.BufferGeometry().setFromPoints(pts));
@@ -1989,7 +2166,13 @@ export function buildBuildingScene(
       const hpOnWest = config.hasGarage && config.garageSide === 'east';
       const hpX = hpOnWest ? -(W / 2 + facadeInsT + 1.05) : W / 2 + facadeInsT + 1.05;
       const hpZ = -L * 0.4;
-      const groundY = terrainElevationAt(hpX, hpZ, config.terrainSlopeDeg, config.slopeDirection);
+      const groundY = terrainElevationAt(
+        hpX,
+        hpZ,
+        config.terrainSlopeDeg,
+        config.slopeDirection,
+        config.siteLocation,
+      );
       const padTopY = Math.max(-0.08, groundY + 0.08);
       hpGroup.position.set(hpX, padTopY, hpZ);
 
@@ -2126,7 +2309,13 @@ export function buildBuildingScene(
       const poolCenterZ = L / 2 + facadeInsT + Math.max(3.6, lwL + 0.6) + pW / 2;
       const deckTopY = Math.min(
         -0.12,
-        terrainElevationAt(poolCenterX, poolCenterZ - pW / 2, config.terrainSlopeDeg, config.slopeDirection) + 0.32,
+        terrainElevationAt(
+          poolCenterX,
+          poolCenterZ - pW / 2,
+          config.terrainSlopeDeg,
+          config.slopeDirection,
+          config.siteLocation,
+        ) + 0.32,
       );
       const basinPlinthH = Math.max(
         2.8,
@@ -2364,7 +2553,13 @@ function buildArchitecturalEnvironment(
   const roadZ = -(parcelZ + 2.4);
 
   const elev = (x: number, z: number) =>
-    terrainElevationAt(x, z, config.terrainSlopeDeg, config.slopeDirection);
+    terrainElevationAt(
+      x,
+      z,
+      config.terrainSlopeDeg,
+      config.slopeDirection,
+      config.siteLocation,
+    );
 
   const matAsphalt = trackMat(
     new THREE.MeshStandardMaterial({ color: '#3b3e42', roughness: 0.92, metalness: 0.03 }),

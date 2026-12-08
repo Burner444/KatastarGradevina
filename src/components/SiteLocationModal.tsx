@@ -1,0 +1,994 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import {
+  Check,
+  Compass,
+  ExternalLink,
+  Layers,
+  Loader2,
+  MapPin,
+  Mountain,
+  Navigation,
+  Search,
+  Waves,
+  X,
+} from 'lucide-react';
+import { ZADAR_ZONES } from '../engine/bom';
+import {
+  buildFallbackElevationGrid,
+  computeGupParcelMetrics,
+  computeSeaMetrics,
+  detectZadarZone,
+  fetchRealTerrainAtCoordinate,
+  getCompassDirectionHr,
+  getCompassFullHr,
+  searchZadarLocation,
+  ZADAR_SITE_PRESETS,
+  type AddressSearchResult,
+  type ZadarSitePreset,
+} from '../engine/geolocation';
+import type { BuildingConfig, SiteLocationConfig, ZadarZoneId } from '../types/building';
+
+interface SiteLocationModalProps {
+  config: BuildingConfig;
+  currentZadarZone: ZadarZoneId;
+  onApplySite: (
+    site: SiteLocationConfig,
+    options: { syncSlope: boolean; syncZoneAndClimate: boolean },
+  ) => void;
+  onClearSite: () => void;
+  onClose: () => void;
+}
+
+type BaseMapStyle = 'satellite' | 'light' | 'osm';
+
+/** Converts local (x=East, z=South) meters rotated by rotDeg clockwise into WGS84 [lat, lng] */
+function localMetersToLatLng(
+  centerLat: number,
+  centerLng: number,
+  localX: number,
+  localZ: number,
+  rotDeg: number,
+): [number, number] {
+  const rad = (rotDeg * Math.PI) / 180;
+  const worldE = localX * Math.cos(rad) - localZ * Math.sin(rad);
+  const worldS = localX * Math.sin(rad) + localZ * Math.cos(rad);
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos((centerLat * Math.PI) / 180);
+  return [centerLat - worldS / mPerDegLat, centerLng + worldE / mPerDegLng];
+}
+
+function buildInitialSite(config: BuildingConfig): SiteLocationConfig {
+  if (config.siteLocation) {
+    return structuredClone(config.siteLocation);
+  }
+  const p = ZADAR_SITE_PRESETS[0]; // Default: Zadar — Diklo
+  const sea = computeSeaMetrics(p.lat, p.lng, p.fallbackElevationM);
+  return {
+    name: p.name,
+    cadastralMunicipality: p.cadastralMunicipality,
+    parcelNumber: p.parcelNumber,
+    lat: p.lat,
+    lng: p.lng,
+    elevationM: p.fallbackElevationM,
+    realSlopeDeg: p.fallbackSlopeDeg,
+    slopeAspectDeg: p.fallbackAspectDeg,
+    buildingRotationDeg: p.defaultRotationDeg,
+    parcelWidthM: p.defaultParcelW,
+    parcelDepthM: p.defaultParcelD,
+    setbackM: 3.0,
+    seaBearingDeg: sea.seaBearingDeg,
+    distanceToSeaKm: sea.distanceToSeaKm,
+    hasSeaView: sea.hasSeaView,
+    detectedZadarZone: p.zone,
+    elevationGrid: buildFallbackElevationGrid(p.fallbackSlopeDeg, p.fallbackAspectDeg),
+  };
+}
+
+export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
+  config,
+  onApplySite,
+  onClearSite,
+  onClose,
+}) => {
+  const [draft, setDraft] = useState<SiteLocationConfig>(() => buildInitialSite(config));
+  const [baseStyle, setBaseStyle] = useState<BaseMapStyle>('satellite');
+  const [showCadastreWms, setShowCadastreWms] = useState<boolean>(true);
+  const [loadingTerrain, setLoadingTerrain] = useState<boolean>(false);
+  const [syncSlope, setSyncSlope] = useState<boolean>(true);
+  const [syncZoneAndClimate, setSyncZoneAndClimate] = useState<boolean>(true);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<AddressSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const baseLayerRef = useRef<L.TileLayer | null>(null);
+  const cadastreLayerRef = useRef<L.TileLayer.WMS | null>(null);
+  const overlayGroupRef = useRef<L.LayerGroup | null>(null);
+
+  const gup = useMemo(() => computeGupParcelMetrics(config, draft), [config, draft]);
+
+  // Fetch real DEM elevation & slope around a coordinate
+  const loadCoordinateTerrain = useCallback(
+    async (
+      lat: number,
+      lng: number,
+      meta?: Partial<SiteLocationConfig>,
+      fallbackElev = 18,
+      fallbackSlope = 5.5,
+      fallbackAspect = 225,
+    ) => {
+      setLoadingTerrain(true);
+      const detected = detectZadarZone(lat, lng);
+      const terrain = await fetchRealTerrainAtCoordinate(
+        lat,
+        lng,
+        fallbackElev,
+        fallbackSlope,
+        fallbackAspect,
+      );
+      const sea = computeSeaMetrics(lat, lng, terrain.elevationM);
+
+      setDraft((prev) => ({
+        ...prev,
+        ...meta,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        cadastralMunicipality: meta?.cadastralMunicipality ?? detected.municipality,
+        detectedZadarZone: meta?.detectedZadarZone ?? detected.zone,
+        elevationM: terrain.elevationM,
+        realSlopeDeg: terrain.realSlopeDeg,
+        slopeAspectDeg: terrain.slopeAspectDeg,
+        seaBearingDeg: sea.seaBearingDeg,
+        distanceToSeaKm: sea.distanceToSeaKm,
+        hasSeaView: sea.hasSeaView,
+        elevationGrid: terrain.elevationGrid,
+      }));
+      setLoadingTerrain(false);
+    },
+    [],
+  );
+
+  // Trigger initial live DEM fetch once on mount if using fallback grid
+  const initialFetchDone = useRef(false);
+  useEffect(() => {
+    if (initialFetchDone.current) return;
+    initialFetchDone.current = true;
+    if (!config.siteLocation || config.siteLocation.elevationGrid?.source !== 'open-meteo-dem') {
+      void loadCoordinateTerrain(
+        draft.lat,
+        draft.lng,
+        {
+          name: draft.name,
+          cadastralMunicipality: draft.cadastralMunicipality,
+          parcelNumber: draft.parcelNumber,
+          detectedZadarZone: draft.detectedZadarZone,
+        },
+        draft.elevationM,
+        draft.realSlopeDeg,
+        draft.slopeAspectDeg,
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Initialize Leaflet map once
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!container || mapRef.current) return;
+
+    const map = L.map(container, {
+      center: [draft.lat, draft.lng],
+      zoom: 17,
+      zoomControl: false,
+      maxZoom: 20,
+      minZoom: 9,
+    });
+
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map);
+
+    const overlayGroup = L.layerGroup().addTo(map);
+    overlayGroupRef.current = overlayGroup;
+    mapRef.current = map;
+
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      const { lat, lng } = e.latlng;
+      const detected = detectZadarZone(lat, lng);
+      void loadCoordinateTerrain(lat, lng, {
+        name: `Odabrana parcela (${detected.municipality.replace('k.o. ', '')})`,
+        cadastralMunicipality: detected.municipality,
+        detectedZadarZone: detected.zone,
+      });
+    });
+
+    // Ensure crisp layout after modal animates in
+    const timer = window.setTimeout(() => map.invalidateSize(), 120);
+
+    return () => {
+      window.clearTimeout(timer);
+      map.remove();
+      mapRef.current = null;
+      baseLayerRef.current = null;
+      cadastreLayerRef.current = null;
+      overlayGroupRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Update base map tile layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (baseLayerRef.current) {
+      map.removeLayer(baseLayerRef.current);
+      baseLayerRef.current = null;
+    }
+
+    let url = '';
+    let attribution = '';
+    if (baseStyle === 'satellite') {
+      url =
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+      attribution = 'Esri World Imagery';
+    } else if (baseStyle === 'light') {
+      url = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+      attribution = '© OpenStreetMap, © CARTO';
+    } else {
+      url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+      attribution = '© OpenStreetMap';
+    }
+
+    const layer = L.tileLayer(url, { maxZoom: 20, maxNativeZoom: 19, attribution });
+    layer.addTo(map);
+    layer.bringToBack();
+    baseLayerRef.current = layer;
+  }, [baseStyle]);
+
+  // Toggle Croatian DGU Cadastral Parcels WMS overlay (Katastar RH)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (cadastreLayerRef.current) {
+      map.removeLayer(cadastreLayerRef.current);
+      cadastreLayerRef.current = null;
+    }
+
+    if (showCadastreWms) {
+      const wms = L.tileLayer.wms(
+        'https://api.uredjenazemlja.hr/services/inspire/cp_wms/wms',
+        {
+          layers: 'CP.CadastralParcel',
+          format: 'image/png',
+          transparent: true,
+          opacity: 0.78,
+          maxZoom: 20,
+          attribution: 'DGU Katastar RH (INSPIRE)',
+        },
+      );
+      wms.addTo(map);
+      cadastreLayerRef.current = wms;
+    }
+  }, [showCadastreWms]);
+
+  // Redraw parcel polygon, setback line, building footprint, front-facade arrow & sea bearing ray
+  useEffect(() => {
+    const group = overlayGroupRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    const { lat, lng, parcelWidthM, parcelDepthM, setbackM, buildingRotationDeg } = draft;
+    const halfPW = parcelWidthM / 2;
+    const halfPD = parcelDepthM / 2;
+
+    // 1. Cadastral parcel outer boundary
+    const parcelCorners: [number, number][] = [
+      localMetersToLatLng(lat, lng, -halfPW, -halfPD, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, halfPW, -halfPD, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, halfPW, halfPD, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, -halfPW, halfPD, buildingRotationDeg),
+    ];
+    L.polygon(parcelCorners, {
+      color: '#D9825B',
+      weight: 2.2,
+      dashArray: '6 4',
+      fillColor: '#D9825B',
+      fillOpacity: 0.09,
+    }).addTo(group);
+
+    // 2. GUP setback inner box (građevinska linija)
+    const sbW = Math.max(2, halfPW - setbackM);
+    const sbD = Math.max(2, halfPD - setbackM);
+    const setbackCorners: [number, number][] = [
+      localMetersToLatLng(lat, lng, -sbW, -sbD, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, sbW, -sbD, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, sbW, sbD, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, -sbW, sbD, buildingRotationDeg),
+    ];
+    L.polygon(setbackCorners, {
+      color: gup.setbackPass ? '#1B6B40' : '#B42318',
+      weight: 1.4,
+      dashArray: '3 4',
+      fill: false,
+    }).addTo(group);
+
+    // 3. Building footprint (exact W x L in meters!)
+    const halfBW = config.widthM / 2;
+    const halfBL = config.lengthM / 2;
+    const buildingCorners: [number, number][] = [
+      localMetersToLatLng(lat, lng, -halfBW, -halfBL, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, halfBW, -halfBL, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, halfBW, halfBL, buildingRotationDeg),
+      localMetersToLatLng(lat, lng, -halfBW, halfBL, buildingRotationDeg),
+    ];
+    L.polygon(buildingCorners, {
+      color: '#141413',
+      weight: 2,
+      fillColor: '#FCFBF8',
+      fillOpacity: 0.85,
+    }).addTo(group);
+
+    // Optional attached garage footprint
+    if (config.hasGarage) {
+      const gw = config.garageWidthM ?? 4.2;
+      const gl = Math.min(config.lengthM, 6.2);
+      const sign = config.garageSide === 'west' ? -1 : 1;
+      const gx0 = sign > 0 ? halfBW : -halfBW - gw;
+      const gx1 = gx0 + gw;
+      const gz0 = -halfBL;
+      const gz1 = gz0 + gl;
+      L.polygon(
+        [
+          localMetersToLatLng(lat, lng, gx0, gz0, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, gx1, gz0, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, gx1, gz1, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, gx0, gz1, buildingRotationDeg),
+        ],
+        { color: '#141413', weight: 1.4, fillColor: '#E8E5DD', fillOpacity: 0.8 },
+      ).addTo(group);
+    }
+
+    // Optional swimming pool footprint
+    if (config.hasPool) {
+      const pl = config.poolLengthM ?? 8.0;
+      const pw = config.poolWidthM ?? 3.6;
+      const pz0 = halfBL + 3.2;
+      const pz1 = pz0 + pw;
+      L.polygon(
+        [
+          localMetersToLatLng(lat, lng, -pl / 2, pz0, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, pl / 2, pz0, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, pl / 2, pz1, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, -pl / 2, pz1, buildingRotationDeg),
+        ],
+        { color: '#0e7490', weight: 1.5, fillColor: '#38bdf8', fillOpacity: 0.72 },
+      ).addTo(group);
+    }
+
+    // 4. Main glazing/terrace facade highlight line (+Z front)
+    const frontLeft = localMetersToLatLng(lat, lng, -halfBW, halfBL, buildingRotationDeg);
+    const frontRight = localMetersToLatLng(lat, lng, halfBW, halfBL, buildingRotationDeg);
+    L.polyline([frontLeft, frontRight], {
+      color: '#B8502A',
+      weight: 4.5,
+    }).addTo(group);
+
+    // 5. Sea direction bearing ray (shows true direction to Adriatic Sea / Zadarski kanal)
+    const seaRad = (draft.seaBearingDeg * Math.PI) / 180;
+    const rayLenM = Math.max(parcelDepthM, parcelWidthM) * 0.95;
+    const seaEndLat = lat + (Math.cos(seaRad) * rayLenM) / 111320;
+    const seaEndLng =
+      lng + (Math.sin(seaRad) * rayLenM) / (111320 * Math.cos((lat * Math.PI) / 180));
+    L.polyline(
+      [
+        [lat, lng],
+        [seaEndLat, seaEndLng],
+      ],
+      {
+        color: '#0284c7',
+        weight: 2,
+        dashArray: '4 5',
+        opacity: 0.9,
+      },
+    ).addTo(group);
+
+    // Center marker dot
+    L.circleMarker([lat, lng], {
+      radius: 5,
+      color: '#141413',
+      weight: 2,
+      fillColor: '#B8502A',
+      fillOpacity: 1,
+    }).addTo(group);
+  }, [draft, config, gup.setbackPass]);
+
+  const handleSelectPreset = (preset: ZadarSitePreset) => {
+    const map = mapRef.current;
+    if (map) {
+      map.flyTo([preset.lat, preset.lng], 17, { duration: 0.7 });
+    }
+    void loadCoordinateTerrain(
+      preset.lat,
+      preset.lng,
+      {
+        name: preset.name,
+        cadastralMunicipality: preset.cadastralMunicipality,
+        parcelNumber: preset.parcelNumber,
+        parcelWidthM: preset.defaultParcelW,
+        parcelDepthM: preset.defaultParcelD,
+        buildingRotationDeg: preset.defaultRotationDeg,
+        detectedZadarZone: preset.zone,
+      },
+      preset.fallbackElevationM,
+      preset.fallbackSlopeDeg,
+      preset.fallbackAspectDeg,
+    );
+  };
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    setSearching(true);
+    const res = await searchZadarLocation(searchQuery);
+    setSearchResults(res);
+    setSearching(false);
+  };
+
+  const handlePickSearchResult = (item: AddressSearchResult) => {
+    setSearchResults([]);
+    const shortName = item.displayName.split(',').slice(0, 2).join(', ');
+    mapRef.current?.flyTo([item.lat, item.lng], 17, { duration: 0.7 });
+    void loadCoordinateTerrain(item.lat, item.lng, { name: shortName });
+  };
+
+  const mainFacadeAzimuthDeg = (180 + draft.buildingRotationDeg + 360) % 360;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#141413]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5">
+      <div className="w-full max-w-[1220px] h-[90vh] max-h-[820px] bg-[#FCFBF8] border border-[#141413]/15 rounded-[6px] shadow-[0_24px_70px_rgba(20,20,19,0.22)] flex flex-col overflow-hidden text-[#141413]">
+        {/* MODAL HEADER */}
+        <div className="px-5 py-3.5 border-b border-[#141413]/10 flex items-center justify-between gap-4 bg-[#F6F5F1]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-[4px] bg-[#141413] text-[#F6F5F1] flex items-center justify-center shrink-0">
+              <MapPin className="w-4 h-4 text-[#D9825B]" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold tracking-[-0.015em] text-[#141413] truncate">
+                Stvarna lokacija i katastarska čestica — Zadar i Zadarska županija
+              </h2>
+              <p className="text-[11px] text-[#53524D] truncate">
+                Kliknite na kartu za učitavanje stvarnog DEM reljefa, nagiba terena, smjera mora i orijentacije sunca
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="w-8 h-8 rounded-[4px] flex items-center justify-center text-[#53524D] hover:text-[#141413] hover:bg-[#141413]/5 transition cursor-pointer shrink-0"
+            title="Zatvori"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* MAIN SPLIT BODY */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_390px] overflow-hidden">
+          {/* LEFT: INTERACTIVE MAP CANVAS */}
+          <div className="relative flex flex-col min-h-[300px] border-b lg:border-b-0 lg:border-r border-[#141413]/10 bg-[#EAE8E2]">
+            {/* Top floating search + Zadar presets bar */}
+            <div className="z-[450] p-3 bg-[#FCFBF8]/95 backdrop-blur-md border-b border-[#141413]/10 space-y-2">
+              <div className="flex items-center gap-2">
+                <form onSubmit={handleSearch} className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-[#7A7972] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Pretraži ulicu ili mjesto u Zadarskoj županiji (npr. Diklo, Sukošan, Ulica...)"
+                    className="w-full h-8 pl-8 pr-20 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs text-[#141413] placeholder:text-[#7A7972] focus:outline-none focus:border-[#B8502A]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={searching}
+                    className="absolute right-1 top-1 h-6 px-2.5 rounded-[3px] bg-[#141413] text-[#F6F5F1] text-[10px] font-medium hover:bg-[#2b2a28] transition cursor-pointer disabled:opacity-50"
+                  >
+                    {searching ? '...' : 'Traži'}
+                  </button>
+
+                  {searchResults.length > 0 && (
+                    <div className="absolute left-0 right-0 top-9 bg-[#FCFBF8] border border-[#141413]/15 rounded-[4px] shadow-lg overflow-hidden z-50">
+                      {searchResults.map((r, i) => (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => handlePickSearchResult(r)}
+                          className="w-full text-left px-3 py-2 text-[11px] hover:bg-[#F6F5F1] border-b last:border-b-0 border-[#141413]/8 cursor-pointer flex items-center gap-2"
+                        >
+                          <MapPin className="w-3 h-3 text-[#B8502A] shrink-0" />
+                          <span className="truncate">{r.displayName}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </form>
+
+                {/* Base map style switcher */}
+                <div className="hidden sm:flex items-center p-0.5 rounded-[4px] bg-[#EFECE6] border border-[#141413]/10 text-[10px]">
+                  {(
+                    [
+                      ['satellite', 'Satelit'],
+                      ['light', 'Karta'],
+                      ['osm', 'OSM'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setBaseStyle(id)}
+                      className={`px-2 py-1 rounded-[3px] font-medium transition cursor-pointer ${
+                        baseStyle === id
+                          ? 'bg-[#FCFBF8] text-[#141413] shadow-xs'
+                          : 'text-[#53524D] hover:text-[#141413]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* DGU Katastar RH WMS Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setShowCadastreWms((v) => !v)}
+                  className={`h-8 px-2.5 rounded-[4px] border text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                    showCadastreWms
+                      ? 'bg-[#B8502A] text-[#FCFBF8] border-[#B8502A]'
+                      : 'bg-[#F6F5F1] text-[#141413] border-[#141413]/15 hover:bg-[#EFECE6]'
+                  }`}
+                  title="Prikaži službeni sloj granica katastarskih čestica (DGU INSPIRE WMS)"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Katastar RH</span>
+                </button>
+              </div>
+
+              {/* Quick Zadar County presets */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span className="text-[10px] font-mono uppercase tracking-[0.06em] text-[#7A7972] shrink-0">
+                  Brzi odabir:
+                </span>
+                {ZADAR_SITE_PRESETS.map((p) => {
+                  const active = draft.name === p.name;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => handleSelectPreset(p)}
+                      className={`px-2 py-0.5 rounded-[3px] text-[10.5px] font-medium border whitespace-nowrap transition cursor-pointer ${
+                        active
+                          ? 'bg-[#141413] text-[#F6F5F1] border-[#141413]'
+                          : 'bg-[#F6F5F1] text-[#53524D] border-[#141413]/12 hover:border-[#141413]/35 hover:text-[#141413]'
+                      }`}
+                    >
+                      {p.name.replace('Zadar — ', '')}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Leaflet Map Mount */}
+            <div className="relative flex-1 min-h-0">
+              <div ref={mapContainerRef} className="w-full h-full" />
+
+              {/* Map Legend Overlay */}
+              <div className="pointer-events-none absolute top-3 left-3 z-[400] bg-[#FCFBF8]/92 backdrop-blur-md border border-[#141413]/15 rounded-[4px] px-2.5 py-2 text-[10px] space-y-1 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-0.5 bg-[#D9825B] border-b border-dashed border-[#D9825B]" />
+                  <span>Međa čestice ({draft.parcelWidthM}×{draft.parcelDepthM} m)</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-1 bg-[#B8502A] rounded-[1px]" />
+                  <span>Glavno pročelje ({mainFacadeAzimuthDeg}° {getCompassDirectionHr(mainFacadeAzimuthDeg)})</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-0.5 bg-[#0284c7]" />
+                  <span>Smjer mora ({draft.seaBearingDeg}° · {draft.distanceToSeaKm} km)</span>
+                </div>
+              </div>
+
+              {/* Loading DEM spinner badge */}
+              {loadingTerrain && (
+                <div className="absolute top-3 right-3 z-[400] bg-[#141413] text-[#F6F5F1] px-2.5 py-1.5 rounded-[4px] text-[11px] flex items-center gap-1.5 shadow">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D9825B]" />
+                  Učitavam DEM visinski model...
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT: CADASTRAL, ORIENTATION, TERRAIN & GUP INSPECTOR */}
+          <div className="overflow-y-auto px-5 py-4 space-y-5 bg-[#FCFBF8]">
+            {/* 1. Cadastral Metadata */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold">
+                  Katastarska čestica
+                </span>
+                <a
+                  href={`https://oss.uredjenazemlja.hr/map?lat=${draft.lat}&lng=${draft.lng}&zoom=18`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[10.5px] font-medium text-[#B8502A] hover:underline flex items-center gap-1"
+                >
+                  Uređena zemlja
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+
+              <div>
+                <label className="block text-[10.5px] text-[#53524D] mb-1">Naziv lokacije</label>
+                <input
+                  type="text"
+                  value={draft.name}
+                  onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs focus:outline-none focus:border-[#B8502A]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10.5px] text-[#53524D] mb-1">
+                    Katastarska općina
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.cadastralMunicipality}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, cadastralMunicipality: e.target.value }))
+                    }
+                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs focus:outline-none focus:border-[#B8502A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] text-[#53524D] mb-1">Broj čestice (k.č.)</label>
+                  <input
+                    type="text"
+                    value={draft.parcelNumber}
+                    onChange={(e) => setDraft((p) => ({ ...p, parcelNumber: e.target.value }))}
+                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs font-mono focus:outline-none focus:border-[#B8502A]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[10.5px] font-mono text-[#7A7972] bg-[#F6F5F1] px-2.5 py-1.5 rounded-[4px] border border-[#141413]/8">
+                <span>
+                  {draft.lat.toFixed(5)}° N, {draft.lng.toFixed(5)}° E
+                </span>
+                <span className="text-[#B8502A] font-semibold">
+                  {ZADAR_ZONES[draft.detectedZadarZone].name.split('(')[0].trim()}
+                </span>
+              </div>
+            </section>
+
+            {/* 2. Real Terrain & Sea View Readout */}
+            <section className="space-y-2 pt-3 border-t border-[#141413]/10">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold flex items-center gap-1.5">
+                  <Mountain className="w-3.5 h-3.5 text-[#B8502A]" />
+                  Učitani reljef i pogled na more
+                </span>
+                <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-[#F6F5F1] border border-[#141413]/10 text-[#53524D]">
+                  {draft.elevationGrid?.source === 'open-meteo-dem'
+                    ? 'Copernicus DEM'
+                    : 'ZD Reljef'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="p-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/8">
+                  <div className="text-[10px] text-[#7A7972]">Nadmorska visina</div>
+                  <div className="text-sm font-mono font-semibold tabular-nums mt-0.5">
+                    {draft.elevationM} m n.v.
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/8">
+                  <div className="text-[10px] text-[#7A7972]">Stvarni nagib terena</div>
+                  <div className="text-sm font-mono font-semibold tabular-nums mt-0.5">
+                    {draft.realSlopeDeg}°{' '}
+                    <span className="text-[10.5px] font-normal text-[#53524D]">
+                      (pad → {getCompassDirectionHr(draft.slopeAspectDeg)})
+                    </span>
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/8 col-span-2 flex items-center justify-between">
+                  <div>
+                    <div className="text-[10px] text-[#7A7972] flex items-center gap-1">
+                      <Waves className="w-3 h-3 text-[#0284c7]" />
+                      Jadransko more / Zadarski kanal
+                    </div>
+                    <div className="text-xs font-medium mt-0.5">
+                      Udaljenost{' '}
+                      <span className="font-mono font-semibold">{draft.distanceToSeaKm} km</span> ·
+                      smjer{' '}
+                      <span className="font-mono font-semibold">
+                        {draft.seaBearingDeg}° {getCompassDirectionHr(draft.seaBearingDeg)}
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[10px] font-mono px-2 py-0.5 rounded-[3px] font-semibold ${
+                      draft.hasSeaView
+                        ? 'bg-[#0284c7]/12 text-[#0369a1]'
+                        : 'bg-[#141413]/6 text-[#53524D]'
+                    }`}
+                  >
+                    {draft.hasSeaView ? 'Pogled more' : 'Zaleđe'}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* 3. Building Orientation Relative to North & Sea */}
+            <section className="space-y-2.5 pt-3 border-t border-[#141413]/10">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
+                  Orijentacija objekta (Sjever / More)
+                </span>
+                <span className="text-xs font-mono font-semibold tabular-nums text-[#B8502A]">
+                  {draft.buildingRotationDeg}°
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min={0}
+                max={355}
+                step={5}
+                value={draft.buildingRotationDeg}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, buildingRotationDeg: Number(e.target.value) }))
+                }
+                className="w-full accent-[#B8502A] cursor-pointer"
+              />
+
+              <div className="text-[11px] text-[#53524D] flex items-center justify-between">
+                <span>Glavno stakleno pročelje gleda na:</span>
+                <strong className="font-mono text-[#141413]">
+                  {mainFacadeAzimuthDeg}° · {getCompassFullHr(mainFacadeAzimuthDeg)}
+                </strong>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((p) => ({
+                      ...p,
+                      buildingRotationDeg: Math.round(((p.seaBearingDeg - 180 + 360) % 360) / 5) * 5,
+                    }))
+                  }
+                  className="py-1.5 px-2 rounded-[4px] bg-[#0284c7]/10 hover:bg-[#0284c7]/18 text-[#0369a1] text-[10.5px] font-medium flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <Waves className="w-3 h-3" />
+                  Prema moru
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraft((p) => ({ ...p, buildingRotationDeg: 0 }))}
+                  className="py-1.5 px-2 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/12 text-[10.5px] font-medium flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Čisti jug
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraft((p) => ({
+                      ...p,
+                      buildingRotationDeg:
+                        Math.round(((p.slopeAspectDeg - 180 + 360) % 360) / 5) * 5,
+                    }))
+                  }
+                  className="py-1.5 px-2 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/12 text-[10.5px] font-medium flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <Mountain className="w-3 h-3" />
+                  Niz padinu
+                </button>
+              </div>
+            </section>
+
+            {/* 4. Parcel Dimensions & GUP Zadar Check */}
+            <section className="space-y-2.5 pt-3 border-t border-[#141413]/10">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold">
+                  Dimenzije čestice & GUP Zadar
+                </span>
+                <span className="text-xs font-mono font-semibold">{gup.parcelAreaM2} m²</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
+                    <span>Širina</span>
+                    <span className="font-mono font-semibold">{draft.parcelWidthM}m</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={14}
+                    max={50}
+                    step={1}
+                    value={draft.parcelWidthM}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, parcelWidthM: Number(e.target.value) }))
+                    }
+                    className="w-full accent-[#141413] cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
+                    <span>Duljina</span>
+                    <span className="font-mono font-semibold">{draft.parcelDepthM}m</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={16}
+                    max={60}
+                    step={1}
+                    value={draft.parcelDepthM}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, parcelDepthM: Number(e.target.value) }))
+                    }
+                    className="w-full accent-[#141413] cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
+                    <span>Međa</span>
+                    <span className="font-mono font-semibold">{draft.setbackM}m</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={3}
+                    max={6}
+                    step={0.5}
+                    value={draft.setbackM}
+                    onChange={(e) =>
+                      setDraft((p) => ({ ...p, setbackM: Number(e.target.value) }))
+                    }
+                    className="w-full accent-[#141413] cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5 text-center">
+                <div
+                  className={`p-1.5 rounded-[4px] border ${
+                    gup.kigPass
+                      ? 'bg-[#1B6B40]/[0.06] border-[#1B6B40]/20 text-[#1B6B40]'
+                      : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
+                  }`}
+                >
+                  <div className="text-[9.5px] font-mono">k_ig</div>
+                  <div className="text-xs font-mono font-semibold">{gup.kig}</div>
+                  <div className="text-[9px] opacity-80">≤ {gup.kigLimit}</div>
+                </div>
+                <div
+                  className={`p-1.5 rounded-[4px] border ${
+                    gup.kisPass
+                      ? 'bg-[#1B6B40]/[0.06] border-[#1B6B40]/20 text-[#1B6B40]'
+                      : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
+                  }`}
+                >
+                  <div className="text-[9.5px] font-mono">k_is</div>
+                  <div className="text-xs font-mono font-semibold">{gup.kis}</div>
+                  <div className="text-[9px] opacity-80">≤ {gup.kisLimit}</div>
+                </div>
+                <div
+                  className={`p-1.5 rounded-[4px] border ${
+                    gup.setbackPass
+                      ? 'bg-[#1B6B40]/[0.06] border-[#1B6B40]/20 text-[#1B6B40]'
+                      : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
+                  }`}
+                >
+                  <div className="text-[9.5px] font-mono">Međa</div>
+                  <div className="text-xs font-mono font-semibold">{gup.minSetbackActualM}m</div>
+                  <div className="text-[9px] opacity-80">≥ {draft.setbackM}m</div>
+                </div>
+                <div
+                  className={`p-1.5 rounded-[4px] border ${
+                    gup.greenPass
+                      ? 'bg-[#1B6B40]/[0.06] border-[#1B6B40]/20 text-[#1B6B40]'
+                      : 'bg-[#9A5807]/[0.06] border-[#9A5807]/25 text-[#9A5807]'
+                  }`}
+                >
+                  <div className="text-[9.5px] font-mono">Zelenilo</div>
+                  <div className="text-xs font-mono font-semibold">{gup.greenSharePct}%</div>
+                  <div className="text-[9px] opacity-80">≥ 20%</div>
+                </div>
+              </div>
+            </section>
+
+            {/* 5. Sync options */}
+            <section className="space-y-2 pt-3 border-t border-[#141413]/10 text-xs">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncSlope}
+                  onChange={(e) => setSyncSlope(e.target.checked)}
+                  className="mt-0.5 accent-[#B8502A]"
+                />
+                <span className="text-[11px] text-[#53524D] leading-snug">
+                  Uskladi nagib terena (<strong className="text-[#141413]">{draft.realSlopeDeg}°</strong>) u statičkom proračunu i 3D modelu
+                </span>
+              </label>
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncZoneAndClimate}
+                  onChange={(e) => setSyncZoneAndClimate(e.target.checked)}
+                  className="mt-0.5 accent-[#B8502A]"
+                />
+                <span className="text-[11px] text-[#53524D] leading-snug">
+                  Automatski postavi Zadar zonu komunalnog doprinosa (
+                  <strong className="text-[#141413]">
+                    {ZADAR_ZONES[draft.detectedZadarZone].municipalFeeEurM3.toFixed(2)} €/m³
+                  </strong>
+                  ), obalnu klimu i seizmiku Dalmacije
+                </span>
+              </label>
+            </section>
+          </div>
+        </div>
+
+        {/* FOOTER */}
+        <div className="px-5 py-3 border-t border-[#141413]/10 bg-[#F6F5F1] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            {config.siteLocation && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClearSite();
+                  onClose();
+                }}
+                className="text-xs text-[#7A7972] hover:text-[#B42318] transition cursor-pointer"
+              >
+                Ukloni stvarnu lokaciju
+              </button>
+            )}
+            <span className="text-[11px] text-[#7A7972] hidden sm:inline">
+              Simulacija sunca koristit će točnu geografsku širinu ({draft.lat.toFixed(3)}° N) i zakret ({draft.buildingRotationDeg}°)
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-[4px] border border-[#141413]/15 text-xs font-medium text-[#53524D] hover:text-[#141413] hover:bg-[#EFECE6] transition cursor-pointer"
+            >
+              Odustani
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onApplySite(draft, { syncSlope, syncZoneAndClimate });
+                onClose();
+              }}
+              className="px-4 py-2 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5 text-[#D9825B]" />
+              Primijeni lokaciju na 3D teren i sunce
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

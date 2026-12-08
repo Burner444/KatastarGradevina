@@ -5,7 +5,9 @@ import {
   ChevronDown,
   Grid,
   Lock,
+  MapPin,
 } from 'lucide-react';
+import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
 import {
   CLIMATE_ZONES,
   CONCRETE_CLASSES,
@@ -85,6 +87,7 @@ interface PhaseConfiguratorProps {
   onChangePhase: (phase: number) => void;
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenFloorplan: () => void;
+  onOpenSiteMap: () => void;
 }
 
 export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
@@ -95,6 +98,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onChangePhase,
   onUpdateConfig,
   onOpenFloorplan,
+  onOpenSiteMap,
 }) => {
   const currentPhaseInfo = PHASES[activePhase];
   const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
@@ -172,16 +176,69 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
         {/* ================= PHASE 0: SITE, DIMENSIONS & FLOORPLAN ================= */}
         {activePhase === 0 && (
           <>
-            <button
-              onClick={onOpenFloorplan}
-              className="w-full py-2.5 px-4 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center justify-between transition cursor-pointer"
-            >
-              <span className="flex items-center gap-2">
-                <Grid className="w-3.5 h-3.5 text-[#D9825B]" />
-                Uredi 2D tlocrt (zidovi, stupovi, otvori)
-              </span>
-              <span className="font-mono text-[10px] opacity-60">F</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                onClick={onOpenSiteMap}
+                className="w-full py-2.5 px-4 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-[#141413] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-3.5 h-3.5 text-[#B8502A] shrink-0" />
+                  <span className="truncate">
+                    {config.siteLocation
+                      ? `${config.siteLocation.name} (k.č. ${config.siteLocation.parcelNumber})`
+                      : 'Odaberi lokaciju i katastarsku česticu (Karta)'}
+                  </span>
+                </span>
+                <span className="font-mono text-[10px] text-[#7A7972] shrink-0 ml-2">M</span>
+              </button>
+
+              {config.siteLocation && (() => {
+                const site = config.siteLocation;
+                const gup = computeGupParcelMetrics(config, site);
+                const frontAz = (180 + site.buildingRotationDeg) % 360;
+                return (
+                  <div className="p-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/10 text-[11px] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-medium text-[#141413]">{site.cadastralMunicipality}</span>
+                      <span className="font-mono text-[10px] text-[#53524D]">
+                        {site.elevationM} m n.v. · nagib {site.realSlopeDeg}°
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10.5px] text-[#53524D]">
+                      <span>
+                        Pročelje: <strong className="font-mono text-[#141413]">{frontAz}° {getCompassDirectionHr(frontAz)}</strong>
+                      </span>
+                      <span>
+                        More: <strong className="font-mono text-[#0369a1]">{site.distanceToSeaKm} km {getCompassDirectionHr(site.seaBearingDeg)}</strong>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between pt-1.5 border-t border-[#141413]/8 font-mono text-[10px]">
+                      <span className={gup.kigPass ? 'text-[#1B6B40]' : 'text-[#B42318]'}>
+                        k_ig {gup.kig}
+                      </span>
+                      <span className={gup.kisPass ? 'text-[#1B6B40]' : 'text-[#B42318]'}>
+                        k_is {gup.kis}
+                      </span>
+                      <span className={gup.setbackPass ? 'text-[#1B6B40]' : 'text-[#B42318]'}>
+                        međa {gup.minSetbackActualM}m
+                      </span>
+                      <span className="text-[#53524D]">{gup.parcelAreaM2} m²</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <button
+                onClick={onOpenFloorplan}
+                className="w-full py-2.5 px-4 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <Grid className="w-3.5 h-3.5 text-[#D9825B]" />
+                  Uredi 2D tlocrt (zidovi, stupovi, otvori)
+                </span>
+                <span className="font-mono text-[10px] opacity-60">F</span>
+              </button>
+            </div>
 
             <SpecGroup title="Gabariti građevine" defaultOpen>
               <div className="grid grid-cols-2 gap-x-5 gap-y-4 pt-2">
