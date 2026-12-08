@@ -11,6 +11,7 @@ import {
 } from '../data/materials';
 import { computeGupParcelMetrics, sampleSiteElevationAtLocal } from '../engine/geolocation';
 import { analyzeSeaViewByFloor, worldToLocalPoint } from '../engine/neighbors';
+import { getOrLoadOrthophotoTexture } from './orthophoto';
 import type {
   BuildingConfig,
   FacadeSide,
@@ -417,7 +418,24 @@ export function buildBuildingScene(
     );
     terrainGeo.rotateX(-Math.PI / 2);
 
+    const ORTHO_SPAN_M = 185;
+    const siteCfg = config.siteLocation;
+    const orthoMode = siteCfg ? (siteCfg.terrainTextureMode ?? 'orthophoto') : 'grass';
+    const useOrtho = Boolean(siteCfg && orthoMode !== 'grass' && !isThermal && !isXray);
+    const orthoTexture =
+      useOrtho && siteCfg
+        ? getOrLoadOrthophotoTexture(
+            siteCfg.lat,
+            siteCfg.lng,
+            siteCfg.buildingRotationDeg,
+            orthoMode === 'map' ? 'map' : 'orthophoto',
+            siteCfg.orthophotoOpacity ?? 0.95,
+            ORTHO_SPAN_M,
+          )
+        : null;
+
     const posAttr = terrainGeo.attributes.position;
+    const uvAttr = terrainGeo.attributes.uv;
     const pitHalfX = W / 2 + 0.9;
     const pitHalfZ = L / 2 + 0.9;
     const pitMargin = 1.6;
@@ -447,14 +465,22 @@ export function buildBuildingScene(
         }
       }
       posAttr.setY(i, y);
+
+      // Exact 1:1 georeferenced planar UVs when real Satellite Orthophoto or Map is active
+      if (useOrtho && uvAttr) {
+        uvAttr.setXY(i, 0.5 + vx / ORTHO_SPAN_M, 0.5 - vz / ORTHO_SPAN_M);
+      }
     }
     terrainGeo.computeVertexNormals();
+    if (useOrtho && uvAttr) {
+      uvAttr.needsUpdate = true;
+    }
 
     const terrainMat = trackMat(
       new THREE.MeshStandardMaterial({
-        map: getTerrainGrassTexture(soil.colorHex),
-        color: isThermal ? '#14172b' : isXray ? '#252a33' : '#c6d1bc',
-        roughness: 0.96,
+        map: orthoTexture ?? getTerrainGrassTexture(soil.colorHex),
+        color: isThermal ? '#14172b' : isXray ? '#252a33' : useOrtho ? '#ffffff' : '#c6d1bc',
+        roughness: useOrtho ? 0.94 : 0.96,
         metalness: 0.0,
         transparent: isXray,
         opacity: isXray ? 0.28 : 1.0,
@@ -500,13 +526,15 @@ export function buildBuildingScene(
       return trackGeom(new THREE.ShapeGeometry(s));
     };
 
-    const skirtN = new THREE.Mesh(makeSkirtSide(-halfT), skirtMat);
-    skirtN.position.set(-halfT, 0, -halfT);
-    root.add(skirtN);
+    if (!useOrtho) {
+      const skirtN = new THREE.Mesh(makeSkirtSide(-halfT), skirtMat);
+      skirtN.position.set(-halfT, 0, -halfT);
+      root.add(skirtN);
 
-    const skirtS = new THREE.Mesh(makeSkirtSide(halfT), skirtMat);
-    skirtS.position.set(-halfT, 0, halfT);
-    root.add(skirtS);
+      const skirtS = new THREE.Mesh(makeSkirtSide(halfT), skirtMat);
+      skirtS.position.set(-halfT, 0, halfT);
+      root.add(skirtS);
+    }
 
     // REAL GEOLOCATION OVERLAY: Cadastral Parcel Boundary, GUP Setback Line, 3D North Compass & Adriatic Sea Horizon!
     if (config.siteLocation) {
@@ -621,9 +649,9 @@ export function buildBuildingScene(
 
         // Sea level sits below site elevation (scaled cleanly for visual depth)
         const seaY = -Math.min(8.5, Math.max(2.2, site.elevationM * 0.16));
-        const seaStart = halfT + 4.5;
-        const seaDepth = 68;
-        const seaWidth = 150;
+        const seaStart = useOrtho ? ORTHO_SPAN_M / 2 - 4 : halfT + 4.5;
+        const seaDepth = 82;
+        const seaWidth = 220;
 
         const seaMesh = new THREE.Mesh(
           trackGeom(new THREE.PlaneGeometry(seaWidth, seaDepth)),
@@ -667,6 +695,55 @@ export function buildBuildingScene(
         seaGroup.add(islandMesh);
 
         root.add(seaGroup);
+      }
+
+      // 4b. EXTENDED 185×185 m GEOREFERENCED ORTHOPHOTO / CONTEXT TERRAIN APRON
+      if (
+        !isThermal &&
+        !isXray &&
+        (useOrtho || (site.showNeighborsIn3D !== false && (site.neighborBuildings?.length ?? 0) > 0))
+      ) {
+        const apronGeo = trackGeom(new THREE.PlaneGeometry(ORTHO_SPAN_M, ORTHO_SPAN_M, 42, 42));
+        apronGeo.rotateX(-Math.PI / 2);
+        const aPos = apronGeo.attributes.position;
+        const aUv = apronGeo.attributes.uv;
+        for (let i = 0; i < aPos.count; i++) {
+          const ax = aPos.getX(i);
+          const az = aPos.getZ(i);
+          let ay = terrainElevationAt(ax, az, config.terrainSlopeDeg, config.slopeDirection, site);
+          // Drop inner apron cleanly beneath the detailed excavation terrain to prevent z-fighting
+          if (Math.abs(ax) < halfT - 1.4 && Math.abs(az) < halfT - 1.4) {
+            ay -= 1.8;
+          } else {
+            ay -= 0.04;
+          }
+          aPos.setY(i, ay);
+          if (useOrtho && aUv) {
+            aUv.setXY(i, 0.5 + ax / ORTHO_SPAN_M, 0.5 - az / ORTHO_SPAN_M);
+          }
+        }
+        apronGeo.computeVertexNormals();
+        if (useOrtho && aUv) aUv.needsUpdate = true;
+
+        const apronMesh = new THREE.Mesh(
+          apronGeo,
+          trackMat(
+            new THREE.MeshStandardMaterial({
+              map: orthoTexture ?? undefined,
+              color: useOrtho ? '#ffffff' : '#E2DFD7',
+              roughness: 0.96,
+              metalness: 0.0,
+              transparent: !useOrtho,
+              opacity: useOrtho ? 1.0 : 0.8,
+              polygonOffset: true,
+              polygonOffsetFactor: 2,
+              polygonOffsetUnits: 2,
+              side: THREE.DoubleSide,
+            }),
+          ),
+        );
+        apronMesh.receiveShadow = true;
+        root.add(apronMesh);
       }
 
       // 5. REAL OPENSTREETMAP 3D NEIGHBOR BUILDINGS (Atelier White Architectural Massing + Real Shadows!)
@@ -714,38 +791,6 @@ export function buildBuildingScene(
             opacity: 0.72,
           }),
         );
-
-        // Subtle extended context ground apron under surrounding neighborhood block
-        if (!isXray) {
-          const apronSize = 185;
-          const apronGeo = trackGeom(new THREE.PlaneGeometry(apronSize, apronSize, 20, 20));
-          apronGeo.rotateX(-Math.PI / 2);
-          const aPos = apronGeo.attributes.position;
-          for (let i = 0; i < aPos.count; i++) {
-            const ax = aPos.getX(i);
-            const az = aPos.getZ(i);
-            const ay =
-              terrainElevationAt(ax, az, config.terrainSlopeDeg, config.slopeDirection, site) -
-              0.22;
-            aPos.setY(i, ay);
-          }
-          apronGeo.computeVertexNormals();
-          const apronMesh = new THREE.Mesh(
-            apronGeo,
-            trackMat(
-              new THREE.MeshStandardMaterial({
-                color: '#E2DFD7',
-                roughness: 0.98,
-                metalness: 0.0,
-                transparent: true,
-                opacity: 0.78,
-                side: THREE.DoubleSide,
-              }),
-            ),
-          );
-          apronMesh.receiveShadow = true;
-          neighborsGroup.add(apronMesh);
-        }
 
         const skirtBelow = 3.2;
 
@@ -3095,8 +3140,12 @@ function buildArchitecturalEnvironment(
     env.add(mesh);
   };
 
-  // 1. Access Asphalt Road along North (-Z) street frontage
-  if (roadZ - 2.0 > -halfT) {
+  const hasRealOrthophoto =
+    Boolean(config.siteLocation) &&
+    (config.siteLocation?.terrainTextureMode ?? 'orthophoto') !== 'grass';
+
+  // 1. Access Asphalt Road along North (-Z) street frontage (skip synthetic road when real satellite orthophoto shows actual Zadar streets!)
+  if (!hasRealOrthophoto && roadZ - 2.0 > -halfT) {
     createTerrainRibbon(-halfT + 0.4, halfT - 0.4, roadZ - 2.1, roadZ + 2.1, 0.05, 24, 3, matAsphalt);
     // Concrete road curbs on both sides
     createTerrainRibbon(-halfT + 0.4, halfT - 0.4, roadZ - 2.3, roadZ - 2.1, 0.11, 24, 1, matCurb);

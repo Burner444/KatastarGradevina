@@ -87,6 +87,10 @@ export interface SiteLocationConfig {
   neighborSource?: 'osm-overpass' | 'zadar-urban-fallback';
   /** Toggle visibility of 3D neighbor context models */
   showNeighborsIn3D?: boolean;
+  /** 3D terrain surface texture mode when real site is active */
+  terrainTextureMode?: 'orthophoto' | 'map' | 'grass';
+  /** Orthophoto blend opacity (0.3..1.0) over architectural base */
+  orthophotoOpacity?: number;
 }
 
 export type FacadeSide = 'south' | 'north' | 'east' | 'west';

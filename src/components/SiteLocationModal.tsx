@@ -92,6 +92,8 @@ function buildInitialSite(config: BuildingConfig): SiteLocationConfig {
     neighborBuildings: buildZadarUrbanContextFallback(p.lat, p.lng),
     neighborSource: 'zadar-urban-fallback',
     showNeighborsIn3D: true,
+    terrainTextureMode: 'orthophoto',
+    orthophotoOpacity: 0.95,
   };
 }
 
@@ -158,6 +160,8 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         neighborBuildings: osmNeighbors.buildings,
         neighborSource: osmNeighbors.source,
         showNeighborsIn3D: prev.showNeighborsIn3D ?? true,
+        terrainTextureMode: prev.terrainTextureMode ?? 'orthophoto',
+        orthophotoOpacity: prev.orthophotoOpacity ?? 0.95,
       }));
       setLoadingTerrain(false);
     },
@@ -789,6 +793,32 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-[#FCFBF8] border border-[#141413]/10 text-[#53524D]">
                     {draft.neighborSource === 'osm-overpass' ? 'OSM uživo' : 'Kontekst ZD'}
                   </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#141413]/8">
+                  <span className="text-[10.5px] text-[#53524D]">3D podloga terena:</span>
+                  <div className="flex items-center gap-1 text-[10px]">
+                    {(
+                      [
+                        ['orthophoto', 'Ortofoto'],
+                        ['map', 'Karta'],
+                        ['grass', 'Trava'],
+                      ] as const
+                    ).map(([mId, mLbl]) => (
+                      <button
+                        key={mId}
+                        type="button"
+                        onClick={() => setDraft((p) => ({ ...p, terrainTextureMode: mId }))}
+                        className={`px-2 py-0.5 rounded-[3px] font-medium cursor-pointer transition ${
+                          (draft.terrainTextureMode ?? 'orthophoto') === mId
+                            ? 'bg-[#141413] text-[#F6F5F1]'
+                            : 'bg-[#FCFBF8] text-[#53524D] border border-[#141413]/12 hover:text-[#141413]'
+                        }`}
+                      >
+                        {mLbl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {seaViewsByFloor.length > 0 && (

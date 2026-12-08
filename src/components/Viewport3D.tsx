@@ -1272,6 +1272,74 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               </label>
             </div>
 
+            {/* 3D Terrain Surface Texture Switcher: Real Satellite Orthophoto vs Light Map vs Architectural Grass */}
+            <div className="pt-2 border-t border-current/10 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`text-[10px] font-mono uppercase tracking-[0.07em] ${mutedText}`}>
+                  3D Podloga terena
+                </span>
+                <div className="flex items-center gap-1 text-[10.5px]">
+                  {(
+                    [
+                      ['orthophoto', 'Ortofoto 3D'],
+                      ['map', 'Karta ulica'],
+                      ['grass', 'Trava'],
+                    ] as const
+                  ).map(([tMode, tLbl]) => {
+                    const active = (config.siteLocation?.terrainTextureMode ?? 'orthophoto') === tMode;
+                    return (
+                      <button
+                        key={tMode}
+                        type="button"
+                        onClick={() =>
+                          onUpdateConfig({
+                            siteLocation: {
+                              ...config.siteLocation!,
+                              terrainTextureMode: tMode,
+                            },
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded-[3px] cursor-pointer transition ${
+                          active
+                            ? 'bg-[#B8502A] text-white font-semibold'
+                            : isDarkStage
+                              ? 'text-white/75 hover:bg-white/10'
+                              : 'text-[#53524D] hover:bg-[#141413]/8'
+                        }`}
+                      >
+                        {tLbl}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(config.siteLocation.terrainTextureMode ?? 'orthophoto') !== 'grass' && (
+                <div className="flex items-center gap-2 text-[10.5px]">
+                  <span className={`shrink-0 ${mutedText}`}>Intenzitet snimke</span>
+                  <input
+                    type="range"
+                    min={0.35}
+                    max={1}
+                    step={0.05}
+                    value={config.siteLocation.orthophotoOpacity ?? 0.95}
+                    onChange={(e) =>
+                      onUpdateConfig({
+                        siteLocation: {
+                          ...config.siteLocation!,
+                          orthophotoOpacity: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className={`flex-1 accent-[#B8502A] cursor-pointer ${isDarkStage ? 'slider-dark' : ''}`}
+                  />
+                  <span className="font-mono font-semibold w-9 text-right">
+                    {Math.round((config.siteLocation.orthophotoOpacity ?? 0.95) * 100)}%
+                  </span>
+                </div>
+              )}
+            </div>
+
             {/* Sea-View Visibility By Floor with 1-Click First-Person Balcony Teleport */}
             <div className="space-y-1.5 pt-2 border-t border-current/10">
               <div className={`text-[10px] font-mono uppercase tracking-[0.07em] flex items-center justify-between ${mutedText}`}>
