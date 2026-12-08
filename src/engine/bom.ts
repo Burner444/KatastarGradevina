@@ -73,6 +73,9 @@ export function computeBom(
   const garageAreaM2 = config.hasGarage
     ? Number(((config.garageWidthM ?? 4.2) * Math.min(config.lengthM, 6.4)).toFixed(1))
     : 0;
+  const lWingAreaM2 = config.hasLWing
+    ? Number(((config.lWingWidthM ?? 4.8) * (config.lWingLengthM ?? 4.5)).toFixed(1))
+    : 0;
   const balconyAreaM2 =
     config.hasBalcony && config.floors >= 2
       ? Number(
@@ -85,8 +88,12 @@ export function computeBom(
           ).toFixed(1),
         )
       : 0;
-  const grossAreaM2 = Number((footprintM2 * totalStories + garageAreaM2 + balconyAreaM2 * 0.5).toFixed(1));
-  const netAreaM2 = Number((footprintM2 * totalStories * 0.85 + garageAreaM2 * 0.9).toFixed(1));
+  const grossAreaM2 = Number(
+    (footprintM2 * totalStories + garageAreaM2 + lWingAreaM2 + balconyAreaM2 * 0.5).toFixed(1),
+  );
+  const netAreaM2 = Number(
+    (footprintM2 * totalStories * 0.85 + garageAreaM2 * 0.9 + lWingAreaM2 * 0.85).toFixed(1),
+  );
 
   let totalConcreteM3 = 0;
   let totalRebarKg = 0;
@@ -401,6 +408,75 @@ export function computeBom(
     );
   }
 
+  // L-Shape Wing addition
+  if (lWingAreaM2 > 0) {
+    totalConcreteM3 += lWingAreaM2 * 0.38;
+    totalRebarKg += lWingAreaM2 * 22;
+    add(
+      '3.08',
+      3,
+      `L-krilo građevine (${(config.lWingWidthM ?? 4.8).toFixed(1)} × ${(config.lWingLengthM ?? 4.5).toFixed(1)} m) — konstrukcija, krov, fasada i staklena stijena`,
+      masonry.brand,
+      `${lWingAreaM2} m² bruto`,
+      lWingAreaM2,
+      'm²',
+      1180,
+      lWingAreaM2 * 1.15,
+    );
+  }
+
+  // Bioclimatic ALU Pergola over South Terrace
+  if (config.hasPergola) {
+    const pergArea = Number((Math.min(config.widthM * 0.68, 8.0) * 3.0).toFixed(1));
+    add(
+      '8.05',
+      8,
+      'Bioklimatska ALU pergola nad terasom s motornim lamelama + LED',
+      'Renson / Brustor ALU RAL 7016',
+      `${pergArea} m²`,
+      pergArea,
+      'm²',
+      485,
+      0.45,
+    );
+  }
+
+  // Swimming Pool + Sun Deck
+  if (config.hasPool) {
+    const pL = config.poolLengthM ?? 8.5;
+    const pW = config.poolWidthM ?? 4.0;
+    const poolArea = Number((pL * pW).toFixed(1));
+    totalConcreteM3 += poolArea * 0.45;
+    totalRebarKg += poolArea * 34;
+    add(
+      '8.06',
+      8,
+      `AB bazen (${pL.toFixed(1)} × ${pW.toFixed(1)} m) + Sika hidroizolacija, mozaik, filtracija i sunčalište`,
+      'Cemex VDP + Sika + AstralPool',
+      `${poolArea} m² vodene površine`,
+      poolArea,
+      'm²',
+      1350,
+      poolArea * 1.2,
+    );
+  }
+
+  // Schiedel Chimney + Modern Fireplace
+  if (config.hasChimney) {
+    const chimH = Number((structural.buildingHeightM + 1.2).toFixed(1));
+    add(
+      '8.07',
+      8,
+      'Troslojni izolirani dimnjak Ø200 + moderan ugradbeni kamin',
+      'Schiedel UNI Plus + Piazzetta / Kratki',
+      `Visina ${chimH} m' + završna kapa`,
+      1,
+      'kpl',
+      5800,
+      1.1,
+    );
+  }
+
   // --- PHASE 5: ROOF ---
   const roofSlopeFactor = config.roofShape === 'flat' ? 1.03 : 1 / Math.cos((config.roofPitchDeg * Math.PI) / 180);
   const roofAreaM2 = (config.widthM + 1.0) * (config.lengthM + 1.0) * roofSlopeFactor;
@@ -570,6 +646,7 @@ export function exportEngineeringPdfReport(
   structural: StructuralReport,
   physics: PhysicsReport,
   bom: BomReport,
+  renderImageDataUrl?: string | null,
 ): void {
   const win = window.open('', '_blank', 'width=1024,height=800');
   if (!win) return;
@@ -626,10 +703,21 @@ export function exportEngineeringPdfReport(
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
         <h1>STRUKTURA 3D — Tehnički elaborat i troškovnik</h1>
-        <div style="color:#475569;font-size:13px">${config.projectName} • Gabariti: ${config.widthM} × ${config.lengthM} m • ${config.floors} etaže${config.hasBasement ? ' + Suteren' : ''} • Nagib: ${config.terrainSlopeDeg}°</div>
+        <div style="color:#475569;font-size:13px">${config.projectName} • Gabariti: ${config.widthM} × ${config.lengthM} m • ${config.floors} etaže${config.hasBasement ? ' + Suteren' : ''}${config.hasLWing ? ' • L-oblik' : ''}${config.hasGarage ? ' • Garaža' : ''}${config.hasPool ? ' • Bazen' : ''} • Nagib: ${config.terrainSlopeDeg}°</div>
       </div>
       <button class="no-print" onclick="window.print()" style="padding:8px 14px;background:#0f172a;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600">Ispiši / Spremi PDF</button>
     </div>
+
+    ${
+      renderImageDataUrl
+        ? `<div style="margin:18px 0 14px;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden;background:#eae8e2">
+             <img src="${renderImageDataUrl}" alt="3D Arhitektonski prikaz" style="width:100%;max-height:360px;object-fit:cover;display:block" />
+             <div style="padding:6px 12px;font-size:11px;color:#475569;background:#f8fafc;border-top:1px solid #e2e8f0">
+               Studio 3D prikaz objekta — ${config.projectName} (generirano iz STRUKTURA 3D)
+             </div>
+           </div>`
+        : ''
+    }
 
     <div class="grid">
       <div class="card"><label>Statika & Seizmika</label><strong>${structural.overallStatus === 'pass' ? 'ZADOVOLJAVA' : structural.overallStatus === 'warning' ? 'UPOZORENJA' : 'KRITIČNI PAD'}</strong></div>

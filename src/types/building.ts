@@ -181,6 +181,15 @@ export interface BuildingConfig {
   hasGarage?: boolean;
   garageSide?: SideAttachment;
   garageWidthM?: number; // 3.5..6.5
+  hasLWing?: boolean;
+  lWingSide?: SideAttachment;
+  lWingWidthM?: number; // 4.0..7.0
+  lWingLengthM?: number; // 3.5..7.0
+  hasPool?: boolean;
+  poolLengthM?: number; // 6.0..11.0
+  poolWidthM?: number; // 3.0..5.0
+  hasPergola?: boolean;
+  hasChimney?: boolean;
   terrainSlopeDeg: number; // 0..30 deg
   slopeDirection: SlopeDirection;
   soilClass: SoilClassId;

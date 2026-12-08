@@ -1834,6 +1834,152 @@ export function buildBuildingScene(
   }
 
   // =========================================================================
+  // L-SHAPE ARCHITECTURAL WING (Courtyard Pavilion projecting South)
+  // =========================================================================
+  const lwW = config.hasLWing ? Math.min(W * 0.55, config.lWingWidthM ?? 4.8) : 0;
+  const lwL = config.hasLWing ? config.lWingLengthM ?? 4.5 : 0;
+  const lwSide = config.lWingSide ?? 'east';
+
+  if (config.hasLWing && visiblePhase >= 3) {
+    const lwH = floorH + slabT;
+    const lwSign = lwSide === 'east' ? 1 : -1;
+    const lwCenterX = lwSign * (W / 2 - lwW / 2);
+    const lwCenterZ = L / 2 + facadeInsT + lwL / 2 - 0.04;
+
+    const lwGroup = new THREE.Group();
+    lwGroup.position.set(lwCenterX, 0, lwCenterZ);
+
+    // Deep grounded plinth for sloped sites
+    const lwPlinthH = Math.max(
+      2.6,
+      basementH + Math.tan((config.terrainSlopeDeg * Math.PI) / 180) * (L / 2 + lwL + 1.5) + 1.2,
+    );
+    const lwPlinth = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(lwW + 0.14, lwPlinthH, lwL + 0.14)),
+      matPlinth,
+    );
+    lwPlinth.position.y = -lwPlinthH / 2;
+    lwPlinth.receiveShadow = true;
+    lwGroup.add(lwPlinth);
+
+    const lwMat = visiblePhase >= 7 ? matFacadeFinish : matMasonry;
+    const lwBody = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(lwW, lwH, lwL)),
+      lwMat,
+    );
+    lwBody.position.y = lwH / 2;
+    lwBody.castShadow = true;
+    lwBody.receiveShadow = true;
+    lwGroup.add(lwBody);
+
+    // Flat roof parapet coping
+    const lwCapMat = makeMat({ color: '#2f343c', metalness: 0.65, roughness: 0.35 });
+    const lwCap = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(lwW + 0.14, 0.16, lwL + 0.14)),
+      lwCapMat,
+    );
+    lwCap.position.y = lwH + 0.08;
+    lwCap.castShadow = true;
+    lwGroup.add(lwCap);
+
+    // Courtyard & South large architectural sliding glass walls on L-wing
+    if (visiblePhase >= 6) {
+      const glassFrameS = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(lwW * 0.72, floorH * 0.82, 0.12)),
+        matWindowFrame,
+      );
+      glassFrameS.position.set(0, floorH * 0.43, lwL / 2 + 0.02);
+      lwGroup.add(glassFrameS);
+
+      const glassPaneS = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(lwW * 0.66, floorH * 0.76, 0.14)),
+        matGlass,
+      );
+      glassPaneS.position.copy(glassFrameS.position);
+      lwGroup.add(glassPaneS);
+
+      // Courtyard-facing glass sliding wall
+      const innerFaceX = -lwSign * (lwW / 2 + 0.02);
+      const glassFrameIn = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.12, floorH * 0.82, lwL * 0.68)),
+        matWindowFrame,
+      );
+      glassFrameIn.position.set(innerFaceX, floorH * 0.43, 0);
+      lwGroup.add(glassFrameIn);
+
+      const glassPaneIn = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.14, floorH * 0.76, lwL * 0.62)),
+        matGlass,
+      );
+      glassPaneIn.position.copy(glassFrameIn.position);
+      lwGroup.add(glassPaneIn);
+    }
+
+    buildingRig.add(lwGroup);
+    tagPickable(lwGroup, visiblePhase >= 7 ? 'facade' : 'wall');
+  }
+
+  // =========================================================================
+  // SCHIEDEL CHIMNEY STACK + MODERN INTERIOR FIREPLACE
+  // =========================================================================
+  if (config.hasChimney && visiblePhase >= 5) {
+    const chimX = -W * 0.36;
+    const chimZ = -L * 0.08;
+    const chimTopY = eaveY + roofRidgeRise + 1.15;
+    const chimMat = makeMat({ color: '#383d45', roughness: 0.78, metalness: 0.12 });
+    const steelCapMat = makeMat({ color: '#b5bcc4', metalness: 0.85, roughness: 0.22 });
+
+    // Exterior visible chimney shaft rising cleanly through roof
+    const shaftStart = Math.max(0.1, eaveY - 0.5);
+    const shaftH = chimTopY - shaftStart;
+    const shaft = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.48, shaftH, 0.48)),
+      chimMat,
+    );
+    shaft.position.set(chimX, shaftStart + shaftH / 2, chimZ);
+    shaft.castShadow = true;
+    buildingRig.add(shaft);
+
+    // Stainless steel flue & rain cap
+    const flue = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.13, 0.13, 0.35, 14)),
+      steelCapMat,
+    );
+    flue.position.set(chimX, chimTopY + 0.16, chimZ);
+    buildingRig.add(flue);
+
+    const rainHood = new THREE.Mesh(
+      trackGeom(new THREE.ConeGeometry(0.26, 0.14, 14)),
+      steelCapMat,
+    );
+    rainHood.position.set(chimX, chimTopY + 0.4, chimZ);
+    buildingRig.add(rainHood);
+
+    // Modern Interior Hearth & Glowing Fireplace inside Ground Floor Living Room!
+    if (visiblePhase >= 8 && !isXray && !isThermal) {
+      const hearth = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(1.15, floorH, 0.52)),
+        makeMat({ color: '#34383f', roughness: 0.82 }),
+      );
+      hearth.position.set(chimX, floorH / 2, chimZ);
+      hearth.castShadow = true;
+      buildingRig.add(hearth);
+
+      const emberBox = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.76, 0.42, 0.06)),
+        makeMat({
+          color: '#ff6a1a',
+          emissive: '#ff5500',
+          emissiveIntensity: 1.4,
+          roughness: 0.3,
+        }),
+      );
+      emberBox.position.set(chimX, 0.72, chimZ + 0.25);
+      buildingRig.add(emberBox);
+    }
+  }
+
+  // =========================================================================
   // 8. EXTERIOR HVAC HEAT PUMP UNIT & ENTRANCE PAVING
   // =========================================================================
   if (visiblePhase >= 8) {
@@ -1904,6 +2050,159 @@ export function buildBuildingScene(
     patioBase.position.set(0, patioTopY - 0.14 - patioPlinthH / 2, L / 2 + facadeInsT + 1.35);
     patioBase.receiveShadow = true;
     buildingRig.add(patioBase);
+
+    // BIOCLIMATIC ALU PERGOLA OVER SOUTH TERRACE (Shifts clear of L-Wing!)
+    if (config.hasPergola && !isXray && !isThermal) {
+      const pergMat = makeMat({ color: '#2b3038', metalness: 0.68, roughness: 0.32 });
+      const pergW = config.hasLWing ? Math.max(3.2, W - lwW - 0.6) : Math.min(W * 0.7, 7.8);
+      const pergD = 2.65;
+      const pergH = Math.min(floorH - 0.05, 2.75);
+      const pergCenterX = config.hasLWing
+        ? lwSide === 'east'
+          ? -(lwW / 2 + 0.15)
+          : lwW / 2 + 0.15
+        : 0;
+      const pergCenterZ = L / 2 + facadeInsT + pergD / 2 + 0.06;
+
+      const pergGroup = new THREE.Group();
+      pergGroup.position.set(pergCenterX, patioTopY, pergCenterZ);
+
+      // 4 perimeter columns
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const post = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.12, pergH, 0.12)),
+            pergMat,
+          );
+          post.position.set(sx * (pergW / 2 - 0.08), pergH / 2, sz * (pergD / 2 - 0.08));
+          post.castShadow = true;
+          pergGroup.add(post);
+        }
+      }
+      // Perimeter roof beams
+      for (const sz of [-1, 1]) {
+        const beam = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(pergW, 0.18, 0.12)),
+          pergMat,
+        );
+        beam.position.set(0, pergH - 0.09, sz * (pergD / 2 - 0.08));
+        beam.castShadow = true;
+        pergGroup.add(beam);
+      }
+      for (const sx of [-1, 1]) {
+        const beam = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.12, 0.18, pergD)),
+          pergMat,
+        );
+        beam.position.set(sx * (pergW / 2 - 0.08), pergH - 0.09, 0);
+        beam.castShadow = true;
+        pergGroup.add(beam);
+      }
+      // Motorized angled bioclimatic ALU louver blades (casts crisp architectural striped shadows!)
+      const bladeCount = Math.max(8, Math.floor(pergD / 0.19));
+      for (let b = 0; b < bladeCount; b++) {
+        const bz = -pergD / 2 + 0.22 + (b / Math.max(1, bladeCount - 1)) * (pergD - 0.44);
+        const blade = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(pergW - 0.26, 0.025, 0.14)),
+          pergMat,
+        );
+        blade.position.set(0, pergH - 0.07, bz);
+        blade.rotation.x = 0.45;
+        blade.castShadow = true;
+        pergGroup.add(blade);
+      }
+      buildingRig.add(pergGroup);
+    }
+
+    // ARCHITECTURAL SWIMMING POOL + LIMESTONE SUN DECK + LOUNGERS!
+    if (config.hasPool && !isXray && !isThermal) {
+      const pL = config.poolLengthM ?? 8.5;
+      const pW = config.poolWidthM ?? 4.0;
+      const poolCenterX = config.hasLWing
+        ? lwSide === 'east'
+          ? -Math.min(1.8, lwW * 0.35)
+          : Math.min(1.8, lwW * 0.35)
+        : 0;
+      const poolCenterZ = L / 2 + facadeInsT + Math.max(3.6, lwL + 0.6) + pW / 2;
+      const deckTopY = Math.min(
+        -0.12,
+        terrainElevationAt(poolCenterX, poolCenterZ - pW / 2, config.terrainSlopeDeg, config.slopeDirection) + 0.32,
+      );
+      const basinPlinthH = Math.max(
+        2.8,
+        Math.tan((config.terrainSlopeDeg * Math.PI) / 180) * (pW + 4) + 1.8,
+      );
+
+      const poolGroup = new THREE.Group();
+      poolGroup.position.set(poolCenterX, deckTopY, poolCenterZ);
+
+      // Deep grounded infinity retaining base into sloped terrain
+      const deckW = pL + 2.6;
+      const deckD = pW + 2.4;
+      const basePlinth = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(deckW - 0.12, basinPlinthH, deckD - 0.12)),
+        matPlinth,
+      );
+      basePlinth.position.y = -basinPlinthH / 2 - 0.08;
+      basePlinth.receiveShadow = true;
+      poolGroup.add(basePlinth);
+
+      // Warm limestone sun deck framing around pool
+      const deckMat = makeMat({ color: '#d6d0c4', roughness: 0.84 });
+      const borderT = 1.3;
+      const addDeckEdge = (bx: number, bz: number, px: number, pz: number) => {
+        const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, 0.16, bz)), deckMat);
+        m.position.set(px, -0.06, pz);
+        m.receiveShadow = true;
+        m.castShadow = true;
+        poolGroup.add(m);
+      };
+      addDeckEdge(deckW, borderT, 0, -(pW / 2 + borderT / 2));
+      addDeckEdge(deckW, borderT, 0, pW / 2 + borderT / 2);
+      addDeckEdge(borderT, pW, -(pL / 2 + borderT / 2), 0);
+      addDeckEdge(borderT, pW, pL / 2 + borderT / 2, 0);
+
+      // Recessed azure pool interior floor
+      const poolFloor = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(pL, 0.12, pW)),
+        makeMat({ color: '#1b6d8a', roughness: 0.4 }),
+      );
+      poolFloor.position.y = -0.35;
+      poolGroup.add(poolFloor);
+
+      // Shimmering translucent Mediterranean turquoise water surface
+      const waterMat = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: new THREE.Color('#2ca8c9'),
+          transparent: true,
+          opacity: 0.72,
+          roughness: 0.08,
+          metalness: 0.05,
+          reflectivity: 0.92,
+        }),
+      );
+      const waterMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(pL - 0.04, 0.24, pW - 0.04)),
+        waterMat,
+      );
+      waterMesh.position.y = -0.14;
+      poolGroup.add(waterMesh);
+
+      // 2 Minimalist Architectural Sun Loungers on the sun deck!
+      const loungerMat = makeMat({ color: '#edeae3', roughness: 0.88 });
+      const frameMat = makeMat({ color: '#383d45', metalness: 0.6, roughness: 0.4 });
+      for (const lx of [-1.4, 1.4]) {
+        const bed = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.72, 0.12, 1.85)), loungerMat);
+        bed.position.set(lx, 0.24, -(pW / 2 + 0.72));
+        bed.castShadow = true;
+        poolGroup.add(bed);
+        const legBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.16, 1.6)), frameMat);
+        legBase.position.set(lx, 0.1, -(pW / 2 + 0.72));
+        poolGroup.add(legBase);
+      }
+
+      buildingRig.add(poolGroup);
+    }
   }
 
   // =========================================================================
@@ -2058,7 +2357,10 @@ function buildArchitecturalEnvironment(
   const terrainSize = Math.max(W, L) * 3.1;
   const halfT = terrainSize / 2;
   const parcelX = Math.min(halfT - 1.4, W / 2 + (config.hasGarage ? (config.garageWidthM ?? 4.2) + 3.2 : 5.8));
-  const parcelZ = Math.min(halfT - 3.8, L / 2 + 5.4);
+  const extraSouth =
+    (config.hasPool ? (config.poolWidthM ?? 4.0) + 5.2 : 0) +
+    (config.hasLWing ? (config.lWingLengthM ?? 4.5) * 0.7 : 0);
+  const parcelZ = Math.min(halfT - 2.4, L / 2 + Math.max(5.4, extraSouth));
   const roadZ = -(parcelZ + 2.4);
 
   const elev = (x: number, z: number) =>

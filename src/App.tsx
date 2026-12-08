@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
@@ -15,7 +15,7 @@ import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
-import { Viewport3D, type InspectorTabId } from './components/Viewport3D';
+import { Viewport3D, type InspectorTabId, type ViewportExportActions } from './components/Viewport3D';
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
@@ -60,6 +60,10 @@ export function App() {
   // Saved projects persistence
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() => loadSavedProjects());
   const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
+  const viewportActionsRef = useRef<ViewportExportActions | null>(null);
+  const handleRegisterViewportActions = useCallback((actions: ViewportExportActions) => {
+    viewportActionsRef.current = actions;
+  }, []);
 
   // Time-lapse construction animation (F0 -> F8)
   const [timelapsePlaying, setTimelapsePlaying] = useState(false);
@@ -575,6 +579,7 @@ export function App() {
             onRestartTimelapse={handleRestartTimelapse}
             onChangeTimelapseSpeed={setTimelapseSpeed}
             onScrubTimelapsePhase={handleScrubTimelapsePhase}
+            onRegisterExportActions={handleRegisterViewportActions}
           />
         </section>
 
@@ -592,6 +597,10 @@ export function App() {
                 setCurrentPhase(p);
                 setConfiguratorOpen(true);
               }}
+              onCaptureRenderPng={(upscale) =>
+                viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+              }
+              onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
               onClose={() => setInspectorOpen(false)}
             />
           </aside>
@@ -626,6 +635,7 @@ export function App() {
               onRestartTimelapse={handleRestartTimelapse}
               onChangeTimelapseSpeed={setTimelapseSpeed}
               onScrubTimelapsePhase={handleScrubTimelapsePhase}
+              onRegisterExportActions={handleRegisterViewportActions}
             />
           </div>
 
@@ -656,6 +666,10 @@ export function App() {
                   setCurrentPhase(p);
                   setMobilePane('materials');
                 }}
+                onCaptureRenderPng={(upscale) =>
+                  viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+                }
+                onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
               />
             </div>
           )}

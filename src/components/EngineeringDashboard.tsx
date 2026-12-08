@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   ArrowUpRight,
+  Box,
+  Camera,
   ChevronDown,
   Download,
   FileSpreadsheet,
@@ -12,6 +14,11 @@ import {
   exportEngineeringPdfReport,
   exportProjectToJson,
 } from '../engine/bom';
+import {
+  downloadDataUrlPng,
+  exportFloorplanToDxf,
+  exportFloorplanToSvg,
+} from '../engine/exporters';
 import type {
   BomReport,
   BuildingConfig,
@@ -30,6 +37,8 @@ interface EngineeringDashboardProps {
   activeTab: InspectorTabId;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
+  onCaptureRenderPng?: (upscale?: number) => string | null;
+  onExportGlb?: () => Promise<void>;
   onClose?: () => void;
 }
 
@@ -52,6 +61,8 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   activeTab,
   onChangeTab,
   onJumpToPhase,
+  onCaptureRenderPng,
+  onExportGlb,
   onClose,
 }) => {
   const [showPassingChecks, setShowPassingChecks] = useState(false);
@@ -390,26 +401,67 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                 Osnovica {bom.subtotalMaterialAndWorkEur.toLocaleString('hr-HR')} € + PDV {bom.vat25Eur.toLocaleString('hr-HR')} €
               </div>
 
-              {/* Clean Export Actions */}
-              <div className="flex items-center gap-2 mt-4">
-                <button
-                  onClick={() => exportEngineeringPdfReport(config, structural, physics, bom)}
-                  className="flex-1 py-2 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
-                >
-                  <FileText className="w-3.5 h-3.5" /> PDF Elaborat
-                </button>
-                <button
-                  onClick={() => exportBomToCsv(bom, config.projectName)}
-                  className="py-2 px-3 rounded-[4px] border border-[#141413]/18 hover:border-[#141413]/45 text-[#141413] text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
-                </button>
-                <button
-                  onClick={() => exportProjectToJson(config, structural, physics, bom)}
-                  className="py-2 px-3 rounded-[4px] border border-[#141413]/18 hover:border-[#141413]/45 text-[#141413] text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <Download className="w-3.5 h-3.5" /> JSON
-                </button>
+              {/* Clean Export Actions: PDF (with live 3D Studio Cover Render!) + CSV + JSON + CAD/3D */}
+              <div className="space-y-2 mt-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      const coverPng = onCaptureRenderPng?.(1.6) ?? null;
+                      exportEngineeringPdfReport(config, structural, physics, bom, coverPng);
+                    }}
+                    className="flex-1 py-2 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Uključuje 3D Studio Render na naslovnici PDF elaborata"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> PDF Elaborat (s 3D slikom)
+                  </button>
+                  <button
+                    onClick={() => exportBomToCsv(bom, config.projectName)}
+                    className="py-2 px-2.5 rounded-[4px] border border-[#141413]/18 hover:border-[#141413]/45 text-[#141413] text-[11px] font-medium flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
+                  </button>
+                  <button
+                    onClick={() => exportProjectToJson(config, structural, physics, bom)}
+                    className="py-2 px-2.5 rounded-[4px] border border-[#141413]/18 hover:border-[#141413]/45 text-[#141413] text-[11px] font-medium flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Download className="w-3.5 h-3.5" /> JSON
+                  </button>
+                </div>
+
+                {/* Professional CAD, 3D Model & HD Studio Render Export Strip */}
+                <div className="grid grid-cols-4 gap-1.5 text-[10.5px] font-mono">
+                  <button
+                    onClick={() => onExportGlb && void onExportGlb()}
+                    className="py-1.5 px-2 rounded-[4px] bg-[#EFEDE8] hover:bg-[#E4E1D9] text-[#141413] font-medium flex items-center justify-center gap-1 cursor-pointer transition"
+                    title="Izvezi 3D model u .GLB (Blender / ArchiCAD / SketchUp)"
+                  >
+                    <Box className="w-3 h-3 text-[#B8502A]" /> .GLB
+                  </button>
+                  <button
+                    onClick={() => exportFloorplanToDxf(config)}
+                    className="py-1.5 px-2 rounded-[4px] bg-[#EFEDE8] hover:bg-[#E4E1D9] text-[#141413] font-medium cursor-pointer transition"
+                    title="Izvezi 2D CAD nacrt za AutoCAD / ArchiCAD (.DXF)"
+                  >
+                    CAD .DXF
+                  </button>
+                  <button
+                    onClick={() => exportFloorplanToSvg(config)}
+                    className="py-1.5 px-2 rounded-[4px] bg-[#EFEDE8] hover:bg-[#E4E1D9] text-[#141413] font-medium cursor-pointer transition"
+                    title="Izvezi vektorski 2D nacrt (.SVG)"
+                  >
+                    2D .SVG
+                  </button>
+                  <button
+                    onClick={() => {
+                      const png = onCaptureRenderPng?.(2.0);
+                      if (png) downloadDataUrlPng(png, config.projectName, 'studio-hd');
+                    }}
+                    className="py-1.5 px-2 rounded-[4px] bg-[#EFEDE8] hover:bg-[#E4E1D9] text-[#141413] font-medium flex items-center justify-center gap-1 cursor-pointer transition"
+                    title="Spremi čisti HD PNG render bez sučelja"
+                  >
+                    <Camera className="w-3 h-3 text-[#53524D]" /> PNG
+                  </button>
+                </div>
               </div>
             </div>
 

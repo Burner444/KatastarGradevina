@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
+import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
 import { computeSolarState, formatSolarHour } from '../scene/solar';
 import type {
@@ -31,6 +32,11 @@ import type {
 import { PART_META, PartQuickInspector } from './PartQuickInspector';
 
 export type InspectorTabId = 'statics' | 'physics' | 'bom';
+
+export interface ViewportExportActions {
+  captureRenderPng: (upscale?: number) => string | null;
+  exportGlb: () => Promise<void>;
+}
 
 interface Viewport3DProps {
   config: BuildingConfig;
@@ -49,6 +55,7 @@ interface Viewport3DProps {
   onRestartTimelapse: () => void;
   onChangeTimelapseSpeed: (speed: number) => void;
   onScrubTimelapsePhase: (phase: number) => void;
+  onRegisterExportActions?: (actions: ViewportExportActions) => void;
 }
 
 export const Viewport3D: React.FC<Viewport3DProps> = ({
@@ -68,6 +75,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onRestartTimelapse,
   onChangeTimelapseSpeed,
   onScrubTimelapsePhase,
+  onRegisterExportActions,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -118,6 +126,33 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.viewMode === 'xray_rebar' ||
     inspection.viewMode === 'thermal' ||
     !solar.isDaylight;
+
+  // Register synchronous HD PNG Render capture & .GLB 3D export actions for App/Dashboard
+  useEffect(() => {
+    if (!onRegisterExportActions) return;
+    onRegisterExportActions({
+      captureRenderPng: (upscale = 1.6) => {
+        const renderer = rendererRef.current;
+        const scene = sceneRef.current;
+        const camera = cameraRef.current;
+        if (!renderer || !scene || !camera) return null;
+        const prevRatio = renderer.getPixelRatio();
+        try {
+          renderer.setPixelRatio(Math.min(3, Math.max(prevRatio, upscale)));
+          renderer.render(scene, camera);
+          return renderer.domElement.toDataURL('image/png');
+        } finally {
+          renderer.setPixelRatio(prevRatio);
+          renderer.render(scene, camera);
+        }
+      },
+      exportGlb: async () => {
+        const h = handlesRef.current;
+        if (!h) return;
+        await exportBuildingToGlb(h.buildingRig, config.projectName);
+      },
+    });
+  }, [onRegisterExportActions, config.projectName]);
 
   // Clamp walkFloor if user reduces building floors
   useEffect(() => {
@@ -1093,30 +1128,86 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {/* CAMERA PRESETS POPOVER */}
+        {/* CAMERA PRESETS + STUDIO RENDER & 3D .GLB POPOVER */}
         {!inspection.walkthroughActive && openPopover === 'camera' && (
-          <div className={`rounded-md px-2 py-1.5 flex items-center gap-1 text-xs ${dockClass}`}>
-            {(
-              [
-                ['iso', 'Izometrija'],
-                ['south', 'Južno pročelje'],
-                ['section', 'Bočni'],
-                ['top', 'Tlocrt (odozgo)'],
-                ['foundation', 'Temelji'],
-              ] as const
-            ).map(([key, lbl]) => (
-              <button
-                key={key}
-                onClick={() => setCameraPreset(key)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
-                  isDarkStage
-                    ? 'hover:bg-white/15 text-white/90'
-                    : 'hover:bg-[#141413]/8 text-[#141413]'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+          <div className={`rounded-md px-3 py-2 flex flex-col gap-2 text-xs ${dockClass}`}>
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  ['iso', 'Izometrija'],
+                  ['south', 'Južno pročelje'],
+                  ['section', 'Bočni'],
+                  ['top', 'Tlocrt'],
+                  ['foundation', 'Temelji'],
+                ] as const
+              ).map(([key, lbl]) => (
+                <button
+                  key={key}
+                  onClick={() => setCameraPreset(key)}
+                  className={`px-2.5 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
+                    isDarkStage
+                      ? 'hover:bg-white/15 text-white/90'
+                      : 'hover:bg-[#141413]/8 text-[#141413]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-current/10 text-[11px]">
+              <div className="flex items-center gap-1">
+                <span className={`text-[10px] font-mono uppercase tracking-[0.07em] mr-1 ${mutedText}`}>
+                  Svjetlo:
+                </span>
+                {(
+                  [
+                    [8.2, 'Jutro'],
+                    [13.5, 'Podne'],
+                    [18.8, 'Zlatni sat'],
+                  ] as const
+                ).map(([hr, lbl]) => (
+                  <button
+                    key={lbl}
+                    onClick={() => onUpdateInspection({ sunHour: hr, sunSeason: 'summer' })}
+                    className={`px-2 py-0.5 rounded-[3px] cursor-pointer transition ${
+                      isDarkStage ? 'hover:bg-white/15 text-white/85' : 'hover:bg-[#141413]/8 text-[#141413]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => {
+                    const renderer = rendererRef.current;
+                    const scene = sceneRef.current;
+                    const camera = cameraRef.current;
+                    if (!renderer || !scene || !camera) return;
+                    const prev = renderer.getPixelRatio();
+                    renderer.setPixelRatio(Math.min(3, Math.max(prev, 2)));
+                    renderer.render(scene, camera);
+                    const url = renderer.domElement.toDataURL('image/png');
+                    renderer.setPixelRatio(prev);
+                    renderer.render(scene, camera);
+                    downloadDataUrlPng(url, config.projectName, 'studio-hd');
+                  }}
+                  className="px-2.5 py-1 rounded-[3px] bg-[#141413] text-white font-medium cursor-pointer hover:bg-[#2b2a28] transition"
+                >
+                  HD PNG Render
+                </button>
+                <button
+                  onClick={() => {
+                    if (handlesRef.current) {
+                      void exportBuildingToGlb(handlesRef.current.buildingRig, config.projectName);
+                    }
+                  }}
+                  className="px-2 py-1 rounded-[3px] border border-current/20 font-mono text-[10.5px] cursor-pointer hover:bg-current/10 transition"
+                >
+                  .GLB
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

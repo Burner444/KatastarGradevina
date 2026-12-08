@@ -243,6 +243,9 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
   const garageAreaM2 = config.hasGarage ? (config.garageWidthM ?? 4.2) * Math.min(config.lengthM, 6.4) : 0;
   const garageDeadKn = garageAreaM2 * 14.5;
 
+  const lWingAreaM2 = config.hasLWing ? (config.lWingWidthM ?? 4.8) * (config.lWingLengthM ?? 4.5) : 0;
+  const lWingDeadKn = lWingAreaM2 * (config.floors >= 2 ? 22 : 13);
+
   const totalDeadLoadKn = Math.round(
     wallsDeadKn +
       basementWallsDeadKn +
@@ -252,7 +255,8 @@ export function evaluateStructure(config: BuildingConfig): StructuralReport {
       facadeDeadKn +
       foundationDeadKn +
       balconyDeadKn +
-      garageDeadKn,
+      garageDeadKn +
+      lWingDeadKn,
   );
   const totalLiveLoadKn = Math.round(footprintAreaM2 * config.floors * 2.0); // HRN EN 1991-1-1 kat A = 2.0 kN/m2
 

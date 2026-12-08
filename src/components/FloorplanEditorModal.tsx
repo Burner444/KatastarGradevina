@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Columns3,
   DoorOpen,
+  Download,
   Plus,
   SquareSplitHorizontal,
   Tag,
@@ -9,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { MASONRY_CATALOG } from '../data/materials';
+import { exportFloorplanToDxf, exportFloorplanToSvg } from '../engine/exporters';
 import type {
   BuildingConfig,
   FacadeSide,
@@ -266,7 +268,23 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
             </h2>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-4">
+            <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px]">
+              <button
+                onClick={() => exportFloorplanToDxf(config)}
+                className="px-2.5 py-1.5 rounded-[4px] border border-[#141413]/18 hover:border-[#141413] text-[#141413] font-medium flex items-center gap-1 cursor-pointer transition"
+                title="Izvezi 2D nacrt za AutoCAD / ArchiCAD (.DXF)"
+              >
+                <Download className="w-3 h-3" /> .DXF
+              </button>
+              <button
+                onClick={() => exportFloorplanToSvg(config)}
+                className="px-2.5 py-1.5 rounded-[4px] border border-[#141413]/18 hover:border-[#141413] text-[#141413] font-medium flex items-center gap-1 cursor-pointer transition"
+                title="Izvezi vektorski 2D nacrt (.SVG)"
+              >
+                <Download className="w-3 h-3" /> .SVG
+              </button>
+            </div>
             <div className="text-right font-mono">
               <div className="text-[9.5px] uppercase tracking-[0.08em] text-[#87857E]">
                 Maks. raspon ploče

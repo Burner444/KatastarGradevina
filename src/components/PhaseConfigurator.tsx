@@ -234,57 +234,105 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
             </SpecGroup>
 
             <SpecGroup
-              title="Arhitektonski dodaci (Balkon & Garaža)"
+              title="Arhitektonski dodaci (L-oblik, Balkon, Garaža, Bazen)"
               summary={
-                [config.hasBalcony && config.floors >= 2 ? 'Balkon' : null, config.hasGarage ? 'Garaža' : null]
+                [
+                  config.hasLWing ? 'L-oblik' : null,
+                  config.hasBalcony && config.floors >= 2 ? 'Balkon' : null,
+                  config.hasGarage ? 'Garaža' : null,
+                  config.hasPool ? 'Bazen' : null,
+                  config.hasPergola ? 'Pergola' : null,
+                ]
                   .filter(Boolean)
-                  .join(' · ') || 'Isključeno'
+                  .join(' · ') || 'Osnovni oblik'
               }
               defaultOpen
             >
               <div className="space-y-4 pt-2">
                 <ToggleRow
-                  label="Balkon na katu (Isokorb + ograda)"
-                  description={
-                    config.floors < 2
-                      ? 'Dostupno za građevine s ≥ 2 nadzemne etaže'
-                      : 'Konzolna ploča sa staklenom ili antracit ALU ogradom'
-                  }
-                  checked={Boolean(config.hasBalcony)}
-                  onChange={(v) => onUpdateConfig({ hasBalcony: v })}
+                  label="L-oblik kuće (južno dvorišno krilo)"
+                  description="Proširenje u L-tlocrt sa staklenim stijenama prema vrtu"
+                  checked={Boolean(config.hasLWing)}
+                  onChange={(v) => onUpdateConfig({ hasLWing: v })}
                 />
-                {config.hasBalcony && config.floors >= 2 && (
+                {config.hasLWing && (
                   <div className="pl-3 border-l-2 border-[#141413]/20 space-y-3">
                     <SegmentedControl
-                      label="Strana balkona"
+                      label="Strana L-krila"
                       options={[
-                        { value: 'south', label: 'Jug' },
-                        { value: 'east', label: 'Istok' },
-                        { value: 'west', label: 'Zapad' },
+                        { value: 'east', label: 'Istočno krilo' },
+                        { value: 'west', label: 'Zapadno krilo' },
                       ]}
-                      value={config.balconySide ?? 'south'}
-                      onChange={(v) => onUpdateConfig({ balconySide: v as BalconySide })}
+                      value={config.lWingSide ?? 'east'}
+                      onChange={(v) => onUpdateConfig({ lWingSide: v as SideAttachment })}
                     />
-                    <SegmentedControl
-                      label="Tip balkonske ograde"
-                      options={[
-                        { value: 'glass', label: 'Staklena VSG' },
-                        { value: 'alu_slats', label: 'ALU letvice' },
-                      ]}
-                      value={config.balconyRailing ?? 'glass'}
-                      onChange={(v) => onUpdateConfig({ balconyRailing: v as BalconyRailingId })}
-                    />
-                    <SliderField
-                      label="Dubina balkona"
-                      value={config.balconyDepthM ?? 1.7}
-                      min={1.4}
-                      max={2.4}
-                      step={0.1}
-                      unit="m"
-                      onChange={(v) => onUpdateConfig({ balconyDepthM: v })}
-                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <SliderField
+                        label="Širina krila"
+                        value={config.lWingWidthM ?? 4.8}
+                        min={4.0}
+                        max={7.0}
+                        step={0.2}
+                        unit="m"
+                        onChange={(v) => onUpdateConfig({ lWingWidthM: v })}
+                      />
+                      <SliderField
+                        label="Duljina krila"
+                        value={config.lWingLengthM ?? 4.5}
+                        min={3.5}
+                        max={7.0}
+                        step={0.2}
+                        unit="m"
+                        onChange={(v) => onUpdateConfig({ lWingLengthM: v })}
+                      />
+                    </div>
                   </div>
                 )}
+
+                <div className="pt-3 border-t border-[#141413]/8 space-y-3">
+                  <ToggleRow
+                    label="Balkon na katu (Isokorb + ograda)"
+                    description={
+                      config.floors < 2
+                        ? 'Dostupno za građevine s ≥ 2 nadzemne etaže'
+                        : 'Konzolna ploča sa staklenom ili antracit ALU ogradom'
+                    }
+                    checked={Boolean(config.hasBalcony)}
+                    onChange={(v) => onUpdateConfig({ hasBalcony: v })}
+                  />
+                  {config.hasBalcony && config.floors >= 2 && (
+                    <div className="pl-3 border-l-2 border-[#141413]/20 space-y-3">
+                      <SegmentedControl
+                        label="Strana balkona"
+                        options={[
+                          { value: 'south', label: 'Jug' },
+                          { value: 'east', label: 'Istok' },
+                          { value: 'west', label: 'Zapad' },
+                        ]}
+                        value={config.balconySide ?? 'south'}
+                        onChange={(v) => onUpdateConfig({ balconySide: v as BalconySide })}
+                      />
+                      <SegmentedControl
+                        label="Tip balkonske ograde"
+                        options={[
+                          { value: 'glass', label: 'Staklena VSG' },
+                          { value: 'alu_slats', label: 'ALU letvice' },
+                        ]}
+                        value={config.balconyRailing ?? 'glass'}
+                        onChange={(v) => onUpdateConfig({ balconyRailing: v as BalconyRailingId })}
+                      />
+                      <SliderField
+                        label="Dubina balkona"
+                        value={config.balconyDepthM ?? 1.7}
+                        min={1.4}
+                        max={2.4}
+                        step={0.1}
+                        unit="m"
+                        onChange={(v) => onUpdateConfig({ balconyDepthM: v })}
+                      />
+                    </div>
+                  )}
+                </div>
 
                 <div className="pt-3 border-t border-[#141413]/8 space-y-3">
                   <ToggleRow
@@ -315,6 +363,52 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                       />
                     </div>
                   )}
+                </div>
+
+                <div className="pt-3 border-t border-[#141413]/8 space-y-3">
+                  <ToggleRow
+                    label="Bazen sa sunčalištem i ležaljkama"
+                    description="AB školjka, Sika hidroizolacija i kameno sunčalište na jugu"
+                    checked={Boolean(config.hasPool)}
+                    onChange={(v) => onUpdateConfig({ hasPool: v })}
+                  />
+                  {config.hasPool && (
+                    <div className="pl-3 border-l-2 border-[#141413]/20 grid grid-cols-2 gap-3">
+                      <SliderField
+                        label="Duljina bazena"
+                        value={config.poolLengthM ?? 8.5}
+                        min={6.0}
+                        max={11.0}
+                        step={0.5}
+                        unit="m"
+                        onChange={(v) => onUpdateConfig({ poolLengthM: v })}
+                      />
+                      <SliderField
+                        label="Širina bazena"
+                        value={config.poolWidthM ?? 4.0}
+                        min={3.0}
+                        max={5.0}
+                        step={0.2}
+                        unit="m"
+                        onChange={(v) => onUpdateConfig({ poolWidthM: v })}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-[#141413]/8 space-y-3">
+                  <ToggleRow
+                    label="Bioklimatska ALU pergola (nad terasom)"
+                    description="Antracit motorne lamele za ljetnu zaštitu od sunca"
+                    checked={Boolean(config.hasPergola)}
+                    onChange={(v) => onUpdateConfig({ hasPergola: v })}
+                  />
+                  <ToggleRow
+                    label="Schiedel dimnjak & kamin u dnevnom"
+                    description="Izolirani dimnjak kroz krov + ugradbeni kamin (vidljiv i u šetnji)"
+                    checked={Boolean(config.hasChimney)}
+                    onChange={(v) => onUpdateConfig({ hasChimney: v })}
+                  />
                 </div>
               </div>
             </SpecGroup>
