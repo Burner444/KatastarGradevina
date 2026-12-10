@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeftRight,
   Box,
+  Calendar,
   FolderOpen,
   Grid,
   Layers,
@@ -11,6 +12,7 @@ import {
   PanelLeft,
   SlidersHorizontal,
 } from 'lucide-react';
+import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
@@ -22,6 +24,8 @@ import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
 import { evaluateBuildingPhysics } from './engine/buildingPhysics';
+import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engine/cashflow';
+import { computeInvestorFeasibility } from './engine/investor';
 import { evaluateStructure } from './engine/structural';
 import type {
   BuildingConfig,
@@ -55,7 +59,9 @@ export function App() {
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>('statics');
   const [showFloorplan, setShowFloorplan] = useState(false);
   const [showSiteMap, setShowSiteMap] = useState(false);
+  const [showCashflow, setShowCashflow] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
+  const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [showCompare, setShowCompare] = useState(false);
   const [compareInitialB, setCompareInitialB] = useState<{
     label: string;
@@ -110,6 +116,14 @@ export function App() {
         priceOverrides,
       }),
     [config, structural, zadarZone, includePermits, priceOverrides],
+  );
+  const investor = useMemo(
+    () => computeInvestorFeasibility(config, bom, zadarZone),
+    [config, bom, zadarZone],
+  );
+  const cashflowAssumptions = useMemo(
+    () => cashflowOverride ?? getDefaultCashflowAssumptions(config, investor),
+    [cashflowOverride, config, investor],
   );
   const allChecks = useMemo(
     () => [...structural.checks, ...physics.checks],
@@ -197,6 +211,7 @@ export function App() {
   const handleSelectPreset = (typeId: BuildingTypeId) => {
     setConfig(structuredClone(BUILDING_PRESETS[typeId].config));
     setActiveSavedId(null);
+    setCashflowOverride(null);
     if (mode === 'guided_strict') {
       setCurrentPhase(0);
     }
@@ -275,6 +290,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showCashflow) setShowCashflow(false);
         else if (showProjects) setShowProjects(false);
         else if (showSiteMap) setShowSiteMap(false);
         else if (showFloorplan) setShowFloorplan(false);
@@ -304,6 +320,8 @@ export function App() {
         setShowFloorplan((v) => !v);
       } else if (e.key.toLowerCase() === 'm') {
         setShowSiteMap((v) => !v);
+      } else if (e.key.toLowerCase() === 'g') {
+        setShowCashflow((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -330,6 +348,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showCashflow,
     showProjects,
     showSiteMap,
     showFloorplan,
@@ -510,6 +529,15 @@ export function App() {
           </button>
 
           <button
+            onClick={() => setShowCashflow(true)}
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
+            title="Gantogram gradnje i mjesečni Cash-Flow (tipka G)"
+          >
+            <Calendar className="w-3.5 h-3.5 text-[#B8502A]" />
+            <span>Cash-Flow</span>
+          </button>
+
+          <button
             onClick={() => setShowFloorplan(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
             title="Interaktivni 2D tlocrt (tipka F)"
@@ -644,6 +672,8 @@ export function App() {
               }
               onResetUnitPrices={() => setPriceOverrides({})}
               onUpdateConfig={handleUpdateConfig}
+              cashflowAssumptions={cashflowAssumptions}
+              onOpenCashflow={() => setShowCashflow(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -729,6 +759,8 @@ export function App() {
                 }
                 onResetUnitPrices={() => setPriceOverrides({})}
                 onUpdateConfig={handleUpdateConfig}
+                cashflowAssumptions={cashflowAssumptions}
+                onOpenCashflow={() => setShowCashflow(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -811,6 +843,19 @@ export function App() {
           }}
           onClearSite={() => handleUpdateConfig({ siteLocation: undefined })}
           onClose={() => setShowSiteMap(false)}
+        />
+      )}
+
+      {/* GANTT CONSTRUCTION SCHEDULE & MONTHLY CASH-FLOW MODAL */}
+      {showCashflow && (
+        <CashflowModal
+          config={config}
+          bom={bom}
+          investor={investor}
+          zadarZone={zadarZone}
+          assumptions={cashflowAssumptions}
+          onChangeAssumptions={setCashflowOverride}
+          onClose={() => setShowCashflow(false)}
         />
       )}
 

@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Box,
   Building2,
+  Calendar,
   Camera,
   ChevronDown,
   Download,
@@ -17,6 +18,11 @@ import {
   exportProjectToJson,
   ZADAR_ZONES,
 } from '../engine/bom';
+import {
+  computeProjectCashflow,
+  getDefaultCashflowAssumptions,
+  type CashflowAssumptions,
+} from '../engine/cashflow';
 import {
   downloadDataUrlPng,
   exportFloorplanToDxf,
@@ -53,6 +59,8 @@ interface EngineeringDashboardProps {
   onUpdateUnitPrice: (code: string, newPrice: number) => void;
   onResetUnitPrices: () => void;
   onUpdateConfig?: (patch: Partial<BuildingConfig>) => void;
+  cashflowAssumptions?: CashflowAssumptions;
+  onOpenCashflow?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -85,6 +93,8 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onUpdateUnitPrice,
   onResetUnitPrices,
   onUpdateConfig,
+  cashflowAssumptions,
+  onOpenCashflow,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -101,6 +111,10 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
     () => computeInvestorFeasibility(config, bom, zadarZone),
     [config, bom, zadarZone],
   );
+  const cashflowPreview = useMemo(() => {
+    const assump = cashflowAssumptions ?? getDefaultCashflowAssumptions(config, investorReport);
+    return computeProjectCashflow(config, bom, investorReport, assump);
+  }, [config, bom, investorReport, cashflowAssumptions]);
   const muConfig = useMemo(
     () => getDefaultMultiUnitConfig(config, zadarZone),
     [config, zadarZone],
@@ -798,18 +812,44 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                 </div>
               </div>
 
-              {/* PDF Investor Feasibility Export Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  const renderImg = onCaptureRenderPng ? onCaptureRenderPng(1.6) : null;
-                  exportInvestorFeasibilityPdf(config, bom, investorReport, zadarZone, renderImg);
-                }}
-                className="w-full py-2.5 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <FileText className="w-3.5 h-3.5 text-[#D9825B]" />
-                Preuzmi Investitorski elaborat (PDF + Etažni cjenik)
-              </button>
+              {/* Action buttons: Gantt & Cash-Flow Studio + PDF Investor Feasibility */}
+              <div className="space-y-2">
+                {onOpenCashflow && (
+                  <button
+                    type="button"
+                    onClick={onOpenCashflow}
+                    className="w-full p-2.5 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-left transition cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-[#141413]">
+                        <Calendar className="w-3.5 h-3.5 text-[#B8502A]" />
+                        Gantogram &amp; Mjesečni Cash-Flow
+                      </span>
+                      <span className="font-mono text-[10px] text-[#7A7972]">G</span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[10.5px] font-mono">
+                      <span className="text-[#53524D]">
+                        Trajanje: <strong className="text-[#141413]">{cashflowPreview.totalMonths} mj.</strong>
+                      </span>
+                      <span className="text-[#B42318] font-semibold">
+                        Vrh: -{Math.round(cashflowPreview.peakCapitalRequiredEur / 1000)} k€ (Mj.{cashflowPreview.peakCapitalMonthIndex})
+                      </span>
+                    </div>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const renderImg = onCaptureRenderPng ? onCaptureRenderPng(1.6) : null;
+                    exportInvestorFeasibilityPdf(config, bom, investorReport, zadarZone, renderImg);
+                  }}
+                  className="w-full py-2.5 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#D9825B]" />
+                  Preuzmi Investitorski elaborat (PDF + Etažni cjenik)
+                </button>
+              </div>
             </div>
 
             {/* MULTI-UNIT QUICK ACTIVATION BANNER IF STILL SINGLE HOUSE */}
