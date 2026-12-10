@@ -222,9 +222,10 @@ export function exportFloorplanToDxf(config: BuildingConfig): void {
 }
 
 /**
- * Generates a crisp Swiss architectural vector SVG sheet of the 2D floorplan!
+ * Builds a crisp Swiss architectural vector SVG string of the 2D floorplan
+ * (reused for standalone .SVG download and Apartment Sales Brochure PDF!).
  */
-export function exportFloorplanToSvg(config: BuildingConfig): void {
+export function buildFloorplanSvgString(config: BuildingConfig): string {
   const W = config.widthM;
   const L = config.lengthM;
   const masonry = MASONRY_CATALOG[config.masonry];
@@ -328,8 +329,15 @@ export function exportFloorplanToSvg(config: BuildingConfig): void {
   parts.push(`<text x="${ox + bW / 2}" y="${oy - 18}" text-anchor="middle" font-size="11" font-family="monospace" fill="#53524D">SJEVER (N) · ${W.toFixed(2)} m</text>`);
   parts.push(`<text x="${ox + bW / 2}" y="${oy + bL + 22}" text-anchor="middle" font-size="11" font-family="monospace" fill="#B8502A">JUG (S) · ${W.toFixed(2)} m</text>`);
   parts.push(`</svg>`);
+  return parts.join('\n');
+}
 
-  const blob = new Blob([parts.join('\n')], { type: 'image/svg+xml;charset=utf-8' });
+/**
+ * Generates and downloads a crisp Swiss architectural vector SVG sheet of the 2D floorplan!
+ */
+export function exportFloorplanToSvg(config: BuildingConfig): void {
+  const svgStr = buildFloorplanSvgString(config);
+  const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
   downloadBlob(blob, `${slugify(config.projectName)}-tlocrt.svg`);
 }
 

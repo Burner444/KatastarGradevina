@@ -6,6 +6,7 @@ import {
   Calendar,
   Camera,
   ChevronDown,
+  ClipboardList,
   Download,
   FileSpreadsheet,
   FileText,
@@ -34,6 +35,10 @@ import {
   getDefaultMultiUnitConfig,
   ZADAR_SALE_PRICE_BENCHMARKS,
 } from '../engine/investor';
+import {
+  exportApartmentBrochurePdf,
+  exportBlankTenderCsv,
+} from '../engine/tenderAndBrochure';
 import type {
   BomReport,
   BuildingConfig,
@@ -61,6 +66,7 @@ interface EngineeringDashboardProps {
   onUpdateConfig?: (patch: Partial<BuildingConfig>) => void;
   cashflowAssumptions?: CashflowAssumptions;
   onOpenCashflow?: () => void;
+  onOpenTender?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -95,6 +101,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onUpdateConfig,
   cashflowAssumptions,
   onOpenCashflow,
+  onOpenTender,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -581,6 +588,29 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                     title="Spremi čisti HD PNG render bez sučelja"
                   >
                     <Camera className="w-3 h-3 text-[#53524D]" /> PNG
+                  </button>
+                </div>
+
+                {/* Contractor Tender & Bid Comparison Strip */}
+                <div className="grid grid-cols-[1fr_auto] gap-1.5 pt-1">
+                  {onOpenTender && (
+                    <button
+                      type="button"
+                      onClick={onOpenTender}
+                      className="py-2 px-2.5 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-[#141413] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                      title="Otvori Tender za izvođače i usporedbu 2–3 pristigle ponude"
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 text-[#B8502A]" />
+                      Tender &amp; Usporedba ponuda izvođača
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => exportBlankTenderCsv(bom, config, zadarZone)}
+                    className="py-2 px-2.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-[#53524D] hover:text-[#141413] text-[10.5px] font-mono cursor-pointer transition"
+                    title="Brzo preuzmi prazan troškovnik bez cijena (Excel CSV) za slanje izvođačima"
+                  >
+                    Prazan CSV
                   </button>
                 </div>
               </div>
@@ -1075,7 +1105,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                 <div className="divide-y divide-[#141413]/8 border-t border-[#141413]/8">
                   {investorReport.units.map((u) => (
                     <div key={u.code} className="py-2 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="text-[11.5px] font-semibold text-[#141413] flex items-center gap-1.5">
                           <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#EFEDE8] text-[#B8502A]">
                             {u.code}
@@ -1091,8 +1121,21 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                         <div className="font-mono text-[11.5px] font-semibold text-[#141413]">
                           {u.unitPriceEur.toLocaleString('hr-HR')} €
                         </div>
-                        <div className="font-mono text-[10px] text-[#7A7972]">
-                          {u.pricePerM2Eur.toLocaleString('hr-HR')} €/m²
+                        <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                          <span className="font-mono text-[10px] text-[#7A7972]">
+                            {u.pricePerM2Eur.toLocaleString('hr-HR')} €/m²
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const renderImg = onCaptureRenderPng ? onCaptureRenderPng(1.6) : null;
+                              exportApartmentBrochurePdf(u, config, physics, zadarZone, renderImg);
+                            }}
+                            title={`Generiraj prodajni prospekt (PDF) za ${u.code}`}
+                            className="px-1.5 py-0.5 rounded-[3px] bg-[#141413] hover:bg-[#B8502A] text-[#FCFBF8] text-[9.5px] font-medium cursor-pointer transition"
+                          >
+                            Prospekt
+                          </button>
                         </div>
                       </div>
                     </div>

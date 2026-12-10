@@ -19,6 +19,7 @@ import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
 import { SiteLocationModal } from './components/SiteLocationModal';
+import { TenderModal } from './components/TenderModal';
 import { Viewport3D, type InspectorTabId, type ViewportExportActions } from './components/Viewport3D';
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
@@ -27,6 +28,7 @@ import { evaluateBuildingPhysics } from './engine/buildingPhysics';
 import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engine/cashflow';
 import { computeInvestorFeasibility } from './engine/investor';
 import { evaluateStructure } from './engine/structural';
+import { createInitialContractorBids, type ContractorBid } from './engine/tenderAndBrochure';
 import type {
   BuildingConfig,
   BuildingTypeId,
@@ -60,8 +62,10 @@ export function App() {
   const [showFloorplan, setShowFloorplan] = useState(false);
   const [showSiteMap, setShowSiteMap] = useState(false);
   const [showCashflow, setShowCashflow] = useState(false);
+  const [showTender, setShowTender] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
+  const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
   const [showCompare, setShowCompare] = useState(false);
   const [compareInitialB, setCompareInitialB] = useState<{
     label: string;
@@ -124,6 +128,10 @@ export function App() {
   const cashflowAssumptions = useMemo(
     () => cashflowOverride ?? getDefaultCashflowAssumptions(config, investor),
     [cashflowOverride, config, investor],
+  );
+  const contractorBids = useMemo(
+    () => contractorBidsOverride ?? createInitialContractorBids(bom, false),
+    [contractorBidsOverride, bom],
   );
   const allChecks = useMemo(
     () => [...structural.checks, ...physics.checks],
@@ -212,6 +220,7 @@ export function App() {
     setConfig(structuredClone(BUILDING_PRESETS[typeId].config));
     setActiveSavedId(null);
     setCashflowOverride(null);
+    setContractorBidsOverride(null);
     if (mode === 'guided_strict') {
       setCurrentPhase(0);
     }
@@ -290,6 +299,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showTender) setShowTender(false);
         else if (showCashflow) setShowCashflow(false);
         else if (showProjects) setShowProjects(false);
         else if (showSiteMap) setShowSiteMap(false);
@@ -348,6 +358,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showTender,
     showCashflow,
     showProjects,
     showSiteMap,
@@ -674,6 +685,7 @@ export function App() {
               onUpdateConfig={handleUpdateConfig}
               cashflowAssumptions={cashflowAssumptions}
               onOpenCashflow={() => setShowCashflow(true)}
+              onOpenTender={() => setShowTender(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -761,6 +773,7 @@ export function App() {
                 onUpdateConfig={handleUpdateConfig}
                 cashflowAssumptions={cashflowAssumptions}
                 onOpenCashflow={() => setShowCashflow(true)}
+                onOpenTender={() => setShowTender(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -856,6 +869,18 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* CONTRACTOR TENDER & BID COMPARISON MODAL */}
+      {showTender && (
+        <TenderModal
+          config={config}
+          bom={bom}
+          zadarZone={zadarZone}
+          bids={contractorBids}
+          onChangeBids={setContractorBidsOverride}
+          onClose={() => setShowTender(false)}
         />
       )}
 
