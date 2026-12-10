@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
+import { ComplexStudioModal } from './components/ComplexStudioModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
@@ -63,6 +64,7 @@ export function App() {
   const [showSiteMap, setShowSiteMap] = useState(false);
   const [showCashflow, setShowCashflow] = useState(false);
   const [showTender, setShowTender] = useState(false);
+  const [showComplex, setShowComplex] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
@@ -299,6 +301,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showComplex) setShowComplex(false);
         else if (showTender) setShowTender(false);
         else if (showCashflow) setShowCashflow(false);
         else if (showProjects) setShowProjects(false);
@@ -332,6 +335,8 @@ export function App() {
         setShowSiteMap((v) => !v);
       } else if (e.key.toLowerCase() === 'g') {
         setShowCashflow((v) => !v);
+      } else if (e.key.toLowerCase() === 'n') {
+        setShowComplex((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -358,6 +363,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showComplex,
     showTender,
     showCashflow,
     showProjects,
@@ -631,6 +637,7 @@ export function App() {
               onUpdateConfig={handleUpdateConfig}
               onOpenFloorplan={() => setShowFloorplan(true)}
               onOpenSiteMap={() => setShowSiteMap(true)}
+              onOpenComplex={() => setShowComplex(true)}
               onOpenInvestor={() => handleOpenInspectorTab('investor')}
             />
           </aside>
@@ -686,6 +693,7 @@ export function App() {
               cashflowAssumptions={cashflowAssumptions}
               onOpenCashflow={() => setShowCashflow(true)}
               onOpenTender={() => setShowTender(true)}
+              onOpenComplex={() => setShowComplex(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -745,6 +753,7 @@ export function App() {
                 onUpdateConfig={handleUpdateConfig}
                 onOpenFloorplan={() => setShowFloorplan(true)}
                 onOpenSiteMap={() => setShowSiteMap(true)}
+                onOpenComplex={() => setShowComplex(true)}
                 onOpenInvestor={() => {
                   setInspectorTab('investor');
                   setMobilePane('engineering');
@@ -774,6 +783,7 @@ export function App() {
                 cashflowAssumptions={cashflowAssumptions}
                 onOpenCashflow={() => setShowCashflow(true)}
                 onOpenTender={() => setShowTender(true)}
+                onOpenComplex={() => setShowComplex(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -869,6 +879,33 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* MULTI-BUILDING COMPLEX / URBAN SETTLEMENT MASTERPLAN MODAL */}
+      {showComplex && (
+        <ComplexStudioModal
+          config={config}
+          bom={bom}
+          investor={investor}
+          zadarZone={zadarZone}
+          onApplyComplex={(companions, parcelPatch) => {
+            const patch: Partial<BuildingConfig> = {
+              complexBuildings: companions.length > 0 ? companions : undefined,
+            };
+            if (parcelPatch && config.siteLocation) {
+              patch.siteLocation = {
+                ...config.siteLocation,
+                parcelWidthM: parcelPatch.parcelWidthM,
+                parcelDepthM: parcelPatch.parcelDepthM,
+              };
+            }
+            handleUpdateConfig(patch);
+          }}
+          onCaptureRenderPng={(upscale) =>
+            viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+          }
+          onClose={() => setShowComplex(false)}
         />
       )}
 

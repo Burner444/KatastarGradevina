@@ -410,6 +410,36 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       ).addTo(group);
     }
 
+    // 3b. Companion buildings in a multi-building complex (2-4 villas/apartments on the same parcel!)
+    if (config.complexBuildings?.length) {
+      for (const comp of config.complexBuildings) {
+        const hw = comp.widthM / 2;
+        const hl = comp.lengthM / 2;
+        const cRad = (comp.rotationDeg * Math.PI) / 180;
+        const rotPt = (px: number, pz: number): [number, number] => [
+          comp.offsetX + px * Math.cos(cRad) - pz * Math.sin(cRad),
+          comp.offsetZ + px * Math.sin(cRad) + pz * Math.cos(cRad),
+        ];
+        const corners = (
+          [
+            [-hw, -hl],
+            [hw, -hl],
+            [hw, hl],
+            [-hw, hl],
+          ] as [number, number][]
+        ).map(([px, pz]) => {
+          const [lx, lz] = rotPt(px, pz);
+          return localMetersToLatLng(lat, lng, lx, lz, buildingRotationDeg);
+        });
+        L.polygon(corners, {
+          color: '#141413',
+          weight: 1.8,
+          fillColor: '#EFECE6',
+          fillOpacity: 0.82,
+        }).addTo(group);
+      }
+    }
+
     // 4. Main glazing/terrace facade highlight line (+Z front)
     const frontLeft = localMetersToLatLng(lat, lng, -halfBW, halfBL, buildingRotationDeg);
     const frontRight = localMetersToLatLng(lat, lng, halfBW, halfBL, buildingRotationDeg);

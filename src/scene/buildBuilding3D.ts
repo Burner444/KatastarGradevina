@@ -410,9 +410,18 @@ export function buildBuildingScene(
   // =========================================================================
   // 0. SLOPED 3D TERRAIN WITH REAL EXCAVATION PIT & SUBSOIL STRATA
   // =========================================================================
+  const hasComplexCompanions = Boolean(config.complexBuildings && config.complexBuildings.length > 0);
+  const complexMaxExtent = hasComplexCompanions
+    ? Math.max(
+        ...config.complexBuildings!.map((c) =>
+          Math.max(Math.abs(c.offsetX) + c.widthM / 2 + 12, Math.abs(c.offsetZ) + c.lengthM / 2 + 15),
+        ),
+      )
+    : 0;
+
   if (inspection.showTerrain) {
-    const terrainSize = Math.max(W, L) * 3.1;
-    const segs = 48;
+    const terrainSize = Math.max(Math.max(W, L) * 3.1, complexMaxExtent * 2.15);
+    const segs = hasComplexCompanions ? 64 : 48;
     const terrainGeo = trackGeom(
       new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs),
     );
@@ -3023,9 +3032,152 @@ export function buildBuildingScene(
   }
 
   // =========================================================================
+  // MULTI-BUILDING COMPLEX: 2–4 FULL 3D BUILDINGS ON SHARED PARCEL + H/2 LINES + SHARED ACCESS LANE
+  // =========================================================================
+  const companionDisposers: Array<() => void> = [];
+  if (hasComplexCompanions && config.complexBuildings) {
+    const storyStepLocal = floorH + slabT;
+    const roofExtraLocal = config.roofShape === 'flat' ? 0.55 : 2.1;
+
+    // 1. Build every companion villa / apartment building at full 3D fidelity
+    for (const comp of config.complexBuildings) {
+      const compConfig: BuildingConfig = {
+        ...config,
+        widthM: comp.widthM,
+        lengthM: comp.lengthM,
+        floors: comp.floors,
+        hasPool: Boolean(comp.hasPool),
+        facadeColorHex: comp.facadeColorHex,
+        hasGarage: false,
+        hasLWing: false,
+        complexBuildings: undefined,
+        siteLocation: undefined,
+      };
+      const compBuilt = buildBuildingScene(
+        compConfig,
+        structural,
+        physics,
+        visiblePhase,
+        { ...inspection, showTerrain: false, showEnvironment: false },
+        clippingPlanes,
+      );
+      const compGroundY = terrainElevationAt(
+        comp.offsetX,
+        comp.offsetZ,
+        config.terrainSlopeDeg,
+        config.slopeDirection,
+        config.siteLocation,
+      );
+      compBuilt.buildingRig.position.set(comp.offsetX, compGroundY, comp.offsetZ);
+      compBuilt.buildingRig.rotation.y = -(comp.rotationDeg * Math.PI) / 180;
+      buildingRig.add(compBuilt.buildingRig);
+      companionDisposers.push(compBuilt.dispose);
+    }
+
+    // 2. Shared internal paved access lane connecting all complex buildings along North approach
+    if (inspection.showTerrain && !isXray && !isThermal && visiblePhase >= 1) {
+      const allX = [0, ...config.complexBuildings.map((c) => c.offsetX)];
+      const allMinZ = [
+        -L / 2,
+        ...config.complexBuildings.map((c) => c.offsetZ - c.lengthM / 2),
+      ];
+      const laneX0 = Math.min(...allX) - W * 0.6;
+      const laneX1 = Math.max(...allX) + W * 0.6;
+      const laneZCenter = Math.min(...allMinZ) - 4.4;
+      const laneW = Math.max(8, laneX1 - laneX0);
+      const laneD = 4.6;
+
+      const laneGeo = trackGeom(new THREE.PlaneGeometry(laneW, laneD, 24, 3));
+      laneGeo.rotateX(-Math.PI / 2);
+      const lPos = laneGeo.attributes.position;
+      const cx = (laneX0 + laneX1) / 2;
+      for (let i = 0; i < lPos.count; i++) {
+        const vx = lPos.getX(i) + cx;
+        const vz = lPos.getZ(i) + laneZCenter;
+        const vy =
+          terrainElevationAt(
+            vx,
+            vz,
+            config.terrainSlopeDeg,
+            config.slopeDirection,
+            config.siteLocation,
+          ) + 0.08;
+        lPos.setXYZ(i, vx, vy, vz);
+      }
+      laneGeo.computeVertexNormals();
+      const laneMesh = new THREE.Mesh(
+        laneGeo,
+        trackMat(new THREE.MeshStandardMaterial({ color: '#b8b4aa', roughness: 0.9 })),
+      );
+      laneMesh.receiveShadow = true;
+      root.add(laneMesh);
+    }
+
+    // 3. Pairwise 3D H/2 legal clearance indicator lines on the ground (Emerald OK / Crimson Violation)
+    if (inspection.showTerrain) {
+      const nodes = [
+        { x: 0, z: 0, w: W, l: L, h: config.floors * storyStepLocal + roofExtraLocal },
+        ...config.complexBuildings.map((c) => ({
+          x: c.offsetX,
+          z: c.offsetZ,
+          w: c.widthM,
+          l: c.lengthM,
+          h: c.floors * storyStepLocal + roofExtraLocal,
+        })),
+      ];
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const a = nodes[i];
+          const b = nodes[j];
+          const dist = Math.hypot(b.x - a.x, b.z - a.z);
+          if (dist < 0.1) continue;
+          const ux = (b.x - a.x) / dist;
+          const uz = (b.z - a.z) / dist;
+          const rA = (a.w / 2) * Math.abs(ux) + (a.l / 2) * Math.abs(uz);
+          const rB = (b.w / 2) * Math.abs(ux) + (b.l / 2) * Math.abs(uz);
+          const clearGap = Math.max(0, dist - rA - rB);
+          const reqGap = Math.max(6.0, (a.h + b.h) / 2);
+          const ok = clearGap >= reqGap;
+
+          const p0x = a.x + ux * (rA + 0.2);
+          const p0z = a.z + uz * (rA + 0.2);
+          const p1x = b.x - ux * (rB + 0.2);
+          const p1z = b.z - uz * (rB + 0.2);
+          const linePts: THREE.Vector3[] = [];
+          for (let s = 0; s <= 8; s++) {
+            const t = s / 8;
+            const px = p0x + (p1x - p0x) * t;
+            const pz = p0z + (p1z - p0z) * t;
+            const py =
+              terrainElevationAt(
+                px,
+                pz,
+                config.terrainSlopeDeg,
+                config.slopeDirection,
+                config.siteLocation,
+              ) + 0.25;
+            linePts.push(new THREE.Vector3(px, py, pz));
+          }
+          const lGeo = trackGeom(new THREE.BufferGeometry().setFromPoints(linePts));
+          const lMat = trackMat(
+            new THREE.LineBasicMaterial({ color: ok ? '#1B6B40' : '#B42318' }),
+          );
+          root.add(new THREE.Line(lGeo, lMat));
+        }
+      }
+    }
+  }
+
+  // =========================================================================
   // ARCHITECTURAL SITE ENVIRONMENT (ACCESS ROAD, DRIVEWAY, FENCE, TREES)
   // =========================================================================
-  if (inspection.showTerrain && inspection.showEnvironment && !isXray && !isThermal) {
+  if (
+    inspection.showTerrain &&
+    inspection.showEnvironment &&
+    !isXray &&
+    !isThermal &&
+    !hasComplexCompanions
+  ) {
     const envGroup = buildArchitecturalEnvironment(
       config,
       W,
@@ -3053,6 +3205,7 @@ export function buildBuildingScene(
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      for (const fn of companionDisposers) fn();
     },
   };
 }

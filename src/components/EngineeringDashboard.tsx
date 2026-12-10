@@ -67,6 +67,7 @@ interface EngineeringDashboardProps {
   cashflowAssumptions?: CashflowAssumptions;
   onOpenCashflow?: () => void;
   onOpenTender?: () => void;
+  onOpenComplex?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -102,6 +103,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   cashflowAssumptions,
   onOpenCashflow,
   onOpenTender,
+  onOpenComplex,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -865,6 +867,22 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                         Vrh: -{Math.round(cashflowPreview.peakCapitalRequiredEur / 1000)} k€ (Mj.{cashflowPreview.peakCapitalMonthIndex})
                       </span>
                     </div>
+                  </button>
+                )}
+
+                {onOpenComplex && (
+                  <button
+                    type="button"
+                    onClick={onOpenComplex}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-[#141413] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-[#B8502A]" />
+                      {(config.complexBuildings?.length ?? 0) > 0
+                        ? `Masterplan naselja (${1 + (config.complexBuildings?.length ?? 0)} objekta · H/2 & ROI)`
+                        : 'Dodaj 2–4 vile / zgrade na istu parcelu'}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#7A7972]">N</span>
                   </button>
                 )}
 

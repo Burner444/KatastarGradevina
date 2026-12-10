@@ -271,6 +271,23 @@ export interface MultiUnitConfig {
   financingAndContingencyPct: number;
 }
 
+export interface ComplexBuildingInstance {
+  id: string;
+  /** Display name (e.g. "Vila B", "Zgrada B") */
+  name: string;
+  /** Offset in meters relative to primary building (X = East/Right, Z = South/Front) */
+  offsetX: number;
+  offsetZ: number;
+  /** Rotation clockwise in degrees relative to primary building (-180..180) */
+  rotationDeg: number;
+  widthM: number;
+  lengthM: number;
+  floors: number;
+  hasPool?: boolean;
+  facadeColorHex: string;
+  unitsPerFloor?: number;
+}
+
 export interface BuildingConfig {
   projectName: string;
   buildingType: BuildingTypeId;
@@ -282,6 +299,8 @@ export interface BuildingConfig {
   floorHeightM: number; // clear height (2.6..5.5m)
   hasBasement: boolean;
   multiUnit?: MultiUnitConfig;
+  /** Additional companion buildings on the same parcel (2–4 total buildings in an urban complex!) */
+  complexBuildings?: ComplexBuildingInstance[];
   hasBalcony?: boolean;
   balconySide?: BalconySide;
   balconyDepthM?: number; // 1.4..2.4

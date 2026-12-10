@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronDown,
   Grid,
+  Layers,
   Lock,
   MapPin,
 } from 'lucide-react';
@@ -90,6 +91,7 @@ interface PhaseConfiguratorProps {
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenFloorplan: () => void;
   onOpenSiteMap: () => void;
+  onOpenComplex?: () => void;
   onOpenInvestor?: () => void;
 }
 
@@ -102,6 +104,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onUpdateConfig,
   onOpenFloorplan,
   onOpenSiteMap,
+  onOpenComplex,
   onOpenInvestor,
 }) => {
   const currentPhaseInfo = PHASES[activePhase];
@@ -242,6 +245,25 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 </span>
                 <span className="font-mono text-[10px] opacity-60">F</span>
               </button>
+
+              {onOpenComplex && (
+                <button
+                  onClick={onOpenComplex}
+                  className={`w-full py-2.5 px-4 rounded-[4px] border text-xs font-medium flex items-center justify-between transition cursor-pointer ${
+                    (config.complexBuildings?.length ?? 0) > 0
+                      ? 'bg-[#B8502A]/[0.08] border-[#B8502A]/45 text-[#141413] hover:border-[#B8502A]'
+                      : 'bg-[#F6F5F1] hover:bg-[#EFECE6] border-[#141413]/15 hover:border-[#B8502A] text-[#141413]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Layers className="w-3.5 h-3.5 text-[#B8502A]" />
+                    {(config.complexBuildings?.length ?? 0) > 0
+                      ? `Urbano naselje (${1 + (config.complexBuildings?.length ?? 0)} objekta na parceli)`
+                      : 'Više zgrada na parceli (2–4 vile / naselje)'}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#7A7972]">N</span>
+                </button>
+              )}
             </div>
 
             <SpecGroup title="Gabariti građevine" defaultOpen>
