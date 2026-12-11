@@ -498,9 +498,9 @@ export function App() {
       {/* ===================================================================== */}
       {/* TOP ARCHITECTURAL HEADER (48px — Precision Hairline, Zero Clutter)    */}
       {/* ===================================================================== */}
-      <header className="h-12 shrink-0 px-3 sm:px-5 flex items-center justify-between gap-3 bg-[#FCFBF8] border-b border-[#141413]/10 z-30">
+      <header className="h-12 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-2 bg-[#FCFBF8] border-b border-[#141413]/10 z-30 overflow-hidden">
         {/* Left: Monogram, Wordmark & Preset Selector */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
           <button
             onClick={() => setConfiguratorOpen((v) => !v)}
             className={`hidden md:flex p-1.5 rounded-[4px] transition cursor-pointer ${
@@ -553,10 +553,10 @@ export function App() {
           </button>
         </div>
 
-        {/* Center: Porsche-Style Horizontal Phase Progression Timeline (Desktop lg+) */}
+        {/* Center: Horizontal Phase Progression Timeline (Only on ultra-wide 2xl+ screens so MacBook/laptop headers NEVER overlap!) */}
         <nav
           aria-label="Faze gradnje"
-          className="hidden xl:flex items-center h-full gap-0.5"
+          className="hidden 2xl:flex items-center h-full gap-0.5 shrink-0"
         >
           {PHASES.map((p) => {
             const status = getPhaseStatus(p.id);
@@ -571,7 +571,7 @@ export function App() {
                   setConfiguratorOpen(true);
                 }}
                 title={`Faza ${p.id}: ${p.title}`}
-                className={`relative h-full px-2.5 flex items-center gap-1.5 text-[11px] transition border-b-2 ${
+                className={`relative h-full px-2 flex items-center gap-1 text-[11px] whitespace-nowrap shrink-0 transition border-b-2 ${
                   locked
                     ? 'border-transparent text-[#141413]/25 cursor-not-allowed'
                     : active
@@ -586,7 +586,7 @@ export function App() {
                 >
                   0{p.id}
                 </span>
-                <span className={active ? 'inline' : 'hidden 2xl:inline'}>{p.shortTitle}</span>
+                {active && <span>{p.shortTitle}</span>}
                 {locked ? (
                   <Lock className="w-2.5 h-2.5 text-[#141413]/30" />
                 ) : status === 'error' ? (
@@ -600,7 +600,7 @@ export function App() {
         </nav>
 
         {/* Right: Mode Control + 2D Floorplan + Engineering Inspector Toggle */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Restrained 3-way construction mode switch */}
           <div className="hidden lg:flex items-center p-0.5 rounded-[4px] bg-[#EFEDE8] text-[11px]">
             {(
@@ -789,8 +789,8 @@ export function App() {
         </div>
       )}
 
-      {/* COMPACT PHASE RAIL FOR TABLET & SMALL DESKTOP (< xl) */}
-      <div className="xl:hidden shrink-0 flex items-center gap-1 px-3 py-1.5 bg-[#F6F5F1] border-b border-[#141413]/10 overflow-x-auto no-scrollbar">
+      {/* CLEAN DEDICATED PHASE RAIL FOR LAPTOPS, MACBOOKS & TABLETS (< 2xl) */}
+      <div className="2xl:hidden shrink-0 flex items-center gap-1 px-3 py-1.5 bg-[#F6F5F1] border-b border-[#141413]/10 overflow-x-auto no-scrollbar">
         {PHASES.map((p) => {
           const status = getPhaseStatus(p.id);
           const locked = !canEnterPhase(p.id);

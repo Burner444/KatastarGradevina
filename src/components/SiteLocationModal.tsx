@@ -58,7 +58,30 @@ interface SiteLocationModalProps {
   onClose: () => void;
 }
 
-type BaseMapStyle = 'satellite' | 'light' | 'osm';
+type BaseMapStyle = 'satellite' | 'dof' | 'light' | 'osm';
+
+/** Computes the exact buildingRotationDeg (0..359) that aligns the building parallel to polygon edge [i -> i+1]. */
+function computeEdgeAlignedRotationDeg(poly: [number, number][], edgeIndex: number): number {
+  if (poly.length < 2) return 0;
+  const idx = ((edgeIndex % poly.length) + poly.length) % poly.length;
+  const p0 = poly[idx];
+  const p1 = poly[(idx + 1) % poly.length];
+  const dx = p1[0] - p0[0]; // world East
+  const dz = p1[1] - p0[1]; // world South
+  if (Math.hypot(dx, dz) < 0.01) return 0;
+  // Local +X axis maps to (cos(rot), sin(rot)) in (worldE, worldS)
+  let deg = Math.round((Math.atan2(dz, dx) * 180) / Math.PI);
+  // Pick orientation where main South facade (+Z) points roughly toward the parcel interior / sea
+  const midE = (p0[0] + p1[0]) / 2;
+  const midS = (p0[1] + p1[1]) / 2;
+  const rad = (deg * Math.PI) / 180;
+  const localPlusZ_E = -Math.sin(rad);
+  const localPlusZ_S = Math.cos(rad);
+  // Vector from edge midpoint toward parcel center (0, 0) is (-midE, -midS)
+  const dotIntoParcel = localPlusZ_E * -midE + localPlusZ_S * -midS;
+  if (dotIntoParcel < 0) deg += 180;
+  return ((deg % 360) + 360) % 360;
+}
 
 /** Converts local (x=East, z=South) meters rotated by rotDeg clockwise into WGS84 [lat, lng] */
 function localMetersToLatLng(
@@ -237,7 +260,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       center: [draft.lat, draft.lng],
       zoom: 17,
       zoomControl: false,
-      maxZoom: 20,
+      maxZoom: 21,
       minZoom: 9,
     });
 
@@ -288,21 +311,38 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       baseLayerRef.current = null;
     }
 
-    let url = '';
-    let attribution = '';
-    if (baseStyle === 'satellite') {
-      url =
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-      attribution = 'Esri World Imagery';
+    let layer: L.TileLayer;
+    if (baseStyle === 'dof') {
+      // Official Croatian DGU High-Res Orthophoto WMS (crisp down to 1:500 across Zadar County!)
+      layer = L.tileLayer.wms(
+        'https://geoportal.dgu.hr/services/inspire/orthophoto_2022/wms',
+        {
+          layers: 'OI.OrthoimageCoverage',
+          format: 'image/jpeg',
+          transparent: false,
+          maxZoom: 21,
+          attribution: 'DGU DOF RH (INSPIRE)',
+        },
+      );
+    } else if (baseStyle === 'satellite') {
+      // CRITICAL: maxNativeZoom: 18 prevents Esri grey "Map data not yet available" tiles at zoom 19-21!
+      layer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 21, maxNativeZoom: 18, attribution: 'Esri World Imagery' },
+      );
     } else if (baseStyle === 'light') {
-      url = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-      attribution = '© OpenStreetMap, © CARTO';
+      layer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 21,
+        maxNativeZoom: 18,
+        attribution: '© OpenStreetMap, © CARTO',
+      });
     } else {
-      url = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-      attribution = '© OpenStreetMap';
+      layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 21,
+        maxNativeZoom: 18,
+        attribution: '© OpenStreetMap',
+      });
     }
-
-    const layer = L.tileLayer(url, { maxZoom: 20, maxNativeZoom: 19, attribution });
     layer.addTo(map);
     layer.bringToBack();
     baseLayerRef.current = layer;
@@ -325,8 +365,8 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
           layers: 'CP.CadastralParcel',
           format: 'image/png',
           transparent: true,
-          opacity: 0.78,
-          maxZoom: 20,
+          opacity: 0.85,
+          maxZoom: 21,
           attribution: 'DGU Katastar RH (INSPIRE)',
         },
       );
@@ -345,8 +385,12 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
     const halfPW = parcelWidthM / 2;
     const halfPD = parcelDepthM / 2;
 
-    // 0. Draw fetched OpenStreetMap surrounding buildings on map (highlight sea-view blockers!)
-    if (draft.showNeighborsIn3D !== false && draft.neighborBuildings?.length) {
+    // 0. Draw ONLY real OpenStreetMap surrounding buildings on the 2D cadastral map (never synthetic fallback boxes over real DGU parcels!)
+    if (
+      draft.showNeighborsIn3D !== false &&
+      draft.neighborSource === 'osm-overpass' &&
+      draft.neighborBuildings?.length
+    ) {
       const mPerDegLat = 111320;
       const mPerDegLng = 111320 * Math.cos((lat * Math.PI) / 180);
       const groundBlockers = new Set(seaViewsByFloor[0]?.blockingNeighborIds ?? []);
@@ -485,11 +529,11 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       ).addTo(group);
     }
 
-    // Optional swimming pool footprint
+    // Optional swimming pool footprint (tightly placed behind south terrace so it respects parcel setbacks!)
     if (config.hasPool) {
       const pl = config.poolLengthM ?? 8.0;
       const pw = config.poolWidthM ?? 3.6;
-      const pz0 = halfBL + 3.2;
+      const pz0 = halfBL + 1.85;
       const pz1 = pz0 + pw;
       L.polygon(
         [
@@ -498,7 +542,12 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
           localMetersToLatLng(lat, lng, pl / 2, pz1, buildingRotationDeg),
           localMetersToLatLng(lat, lng, -pl / 2, pz1, buildingRotationDeg),
         ],
-        { color: '#0e7490', weight: 1.5, fillColor: '#38bdf8', fillOpacity: 0.72 },
+        {
+          color: gup.setbackPass ? '#0e7490' : '#B42318',
+          weight: 1.5,
+          fillColor: '#38bdf8',
+          fillOpacity: 0.74,
+        },
       ).addTo(group);
     }
 
@@ -571,24 +620,57 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
   const handleFinishPolygon = () => {
     if (drawingLatLngs.length < 3) return;
-    const cLat = drawingLatLngs.reduce((s, p) => s + p[0], 0) / drawingLatLngs.length;
-    const cLng = drawingLatLngs.reduce((s, p) => s + p[1], 0) / drawingLatLngs.length;
+    const rawCenterLat = drawingLatLngs.reduce((s, p) => s + p[0], 0) / drawingLatLngs.length;
+    const rawCenterLng = drawingLatLngs.reduce((s, p) => s + p[1], 0) / drawingLatLngs.length;
     const mPerDegLat = 111320;
-    const mPerDegLng = 111320 * Math.cos((cLat * Math.PI) / 180);
+    const mPerDegLng = 111320 * Math.cos((rawCenterLat * Math.PI) / 180);
 
-    const worldPts: [number, number][] = drawingLatLngs.map(([plat, plng]) => [
-      Number(((plng - cLng) * mPerDegLng).toFixed(2)),
-      Number((-(plat - cLat) * mPerDegLat).toFixed(2)),
+    // 1. Convert vertices to local meters around raw mean
+    const rawPts: [number, number][] = drawingLatLngs.map(([plat, plng]) => [
+      (plng - rawCenterLng) * mPerDegLng,
+      -(plat - rawCenterLat) * mPerDegLat,
     ]);
+
+    // 2. Compute true buildable inset polygon & shift building anchor directly to its centroid!
+    const roadSetback = draft.roadSetbackM ?? 5.0;
+    const insetPts = insetPolygonM(rawPts, draft.setbackM, 0, roadSetback);
+    const anchorPts = insetPts.length >= 3 ? insetPts : rawPts;
+    const shiftE = anchorPts.reduce((s, p) => s + p[0], 0) / anchorPts.length;
+    const shiftS = anchorPts.reduce((s, p) => s + p[1], 0) / anchorPts.length;
+
+    const cLat = rawCenterLat - shiftS / mPerDegLat;
+    const cLng = rawCenterLng + shiftE / mPerDegLng;
+
+    const worldPts: [number, number][] = rawPts.map(([we, ws]) => [
+      Number((we - shiftE).toFixed(2)),
+      Number((ws - shiftS).toFixed(2)),
+    ]);
+
+    // 3. Automatically align building rotation EXACTLY parallel to the parcel's street frontage edge!
+    const alignedRotDeg = computeEdgeAlignedRotationDeg(worldPts, 0);
 
     const xs = worldPts.map((p) => p[0]);
     const zs = worldPts.map((p) => p[1]);
-    const bbW = Math.max(12, Math.round(Math.max(...xs) - Math.min(...xs)));
-    const bbD = Math.max(12, Math.round(Math.max(...zs) - Math.min(...zs)));
+    const bbW = Math.max(10, Math.round(Math.max(...xs) - Math.min(...xs)));
+    const bbD = Math.max(10, Math.round(Math.max(...zs) - Math.min(...zs)));
 
     setDrawMode(false);
     setDrawingLatLngs([]);
-    setPendingAutoFit(null);
+
+    // 4. Immediately compute GUP Auto-Fit so the building fits cleanly inside the real drawn parcel!
+    const nextDraftForFit: SiteLocationConfig = {
+      ...draft,
+      lat: Number(cLat.toFixed(6)),
+      lng: Number(cLng.toFixed(6)),
+      parcelWidthM: bbW,
+      parcelDepthM: bbD,
+      parcelPolygonWorldM: worldPts,
+      buildingRotationDeg: alignedRotDeg,
+      roadSetbackM: roadSetback,
+      roadEdgeIndex: 0,
+    };
+    const fit = computeGupAutoFit(config, nextDraftForFit);
+    setPendingAutoFit(fit);
 
     const detected = detectZadarZone(cLat, cLng);
     void loadCoordinateTerrain(cLat, cLng, {
@@ -597,7 +679,8 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       parcelWidthM: bbW,
       parcelDepthM: bbD,
       parcelPolygonWorldM: worldPts,
-      roadSetbackM: draft.roadSetbackM ?? 5.0,
+      buildingRotationDeg: alignedRotDeg,
+      roadSetbackM: roadSetback,
       roadEdgeIndex: 0,
     });
   };
@@ -717,6 +800,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   {(
                     [
                       ['satellite', 'Satelit'],
+                      ['dof', 'DOF RH'],
                       ['light', 'Karta'],
                       ['osm', 'OSM'],
                     ] as const
@@ -819,6 +903,60 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 </div>
               </div>
 
+              {/* Guided Prompt Banner when using generic rectangle instead of real parcel corners */}
+              {!drawMode && !(draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3) && (
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2.5 text-[11px] max-w-[94%]">
+                  <span className="text-[#53524D]">
+                    Okvir je privremen — označi stvarne kuteve svoje čestice po crnim linijama Katastra RH:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawingLatLngs([]);
+                      setDrawMode(true);
+                    }}
+                    className="px-2.5 py-1 rounded-[3px] bg-[#B8502A] hover:bg-[#9c4221] text-white font-semibold flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                  >
+                    <PenTool className="w-3 h-3" />
+                    Nacrtaj međe čestice
+                  </button>
+                </div>
+              )}
+
+              {/* Quick Align-to-Edge action bar once real polygon is drawn */}
+              {!drawMode && draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3 && (
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3 py-1.5 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
+                  <span className="text-[#1B6B40] font-semibold">
+                    Prava čestica ({draft.parcelPolygonWorldM.length} kuteva · {gup.parcelAreaM2} m²)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((p) => ({
+                        ...p,
+                        buildingRotationDeg: computeEdgeAlignedRotationDeg(
+                          p.parcelPolygonWorldM ?? [],
+                          p.roadEdgeIndex ?? 0,
+                        ),
+                      }))
+                    }
+                    className="px-2 py-0.5 rounded-[3px] bg-[#141413] text-[#F6F5F1] hover:bg-[#2b2a28] font-medium cursor-pointer transition"
+                  >
+                    Poravnaj kuću uz među
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawingLatLngs([]);
+                      setDrawMode(true);
+                    }}
+                    className="px-2 py-0.5 rounded-[3px] border border-[#141413]/20 hover:border-[#B8502A] text-[#53524D] hover:text-[#141413] cursor-pointer transition"
+                  >
+                    Nacrtaj ponovo
+                  </button>
+                </div>
+              )}
+
               {/* Interactive Polygon Drawing Floating Action Bar */}
               {drawMode && (
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#141413] text-[#FCFBF8] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2.5 text-[11px] max-w-[92%]">
@@ -834,7 +972,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                       onClick={handleFinishPolygon}
                       className="px-2.5 py-1 rounded-[3px] bg-[#1B6B40] hover:bg-[#155a35] text-white font-semibold cursor-pointer transition"
                     >
-                      Završi poligon ✓
+                      Završi i poravnaj kuću ✓
                     </button>
                   )}
                   {drawingLatLngs.length > 0 && (

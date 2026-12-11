@@ -96,19 +96,15 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
   stars.visible = false;
   scene.add(stars);
 
-  // 4. Slow Drifting Volumetric 3D Mediterranean Clouds (tinted warm at Golden Hour!)
+  // 4. Slow Drifting Lightweight 3D Mediterranean Clouds (MeshBasicMaterial = zero PBR/shadow GPU overhead!)
   const cloudsGroup = new THREE.Group();
-  const cloudMat = new THREE.MeshStandardMaterial({
+  const cloudMat = new THREE.MeshBasicMaterial({
     color: '#ffffff',
-    emissive: '#e8eff8',
-    emissiveIntensity: 0.35,
-    roughness: 1.0,
-    metalness: 0.0,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.72,
     depthWrite: false,
   });
-  const cloudPuffGeo = new THREE.SphereGeometry(1, 12, 10);
+  const cloudPuffGeo = new THREE.SphereGeometry(1, 8, 6);
 
   interface CloudItem {
     group: THREE.Group;
@@ -117,21 +113,21 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
   }
   const cloudItems: CloudItem[] = [];
 
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 8; i++) {
     const cg = new THREE.Group();
-    const ang = (i / 12) * Math.PI * 2 + (i % 3) * 0.18;
-    const dist = 85 + (i % 4) * 30;
-    const alt = 48 + (i % 3) * 11;
+    const ang = (i / 8) * Math.PI * 2 + (i % 3) * 0.22;
+    const dist = 92 + (i % 3) * 34;
+    const alt = 50 + (i % 3) * 10;
     cg.position.set(Math.cos(ang) * dist, alt, Math.sin(ang) * dist);
 
-    const puffCount = 4 + (i % 3);
+    const puffCount = 3 + (i % 2);
     for (let p = 0; p < puffCount; p++) {
       const puff = new THREE.Mesh(cloudPuffGeo, cloudMat);
-      const sx = 6.5 + ((i * 7 + p * 5) % 7);
-      const sy = 2.4 + ((i + p) % 3) * 0.9;
-      const sz = 5.0 + ((i * 3 + p * 4) % 5);
+      const sx = 7.5 + ((i * 7 + p * 5) % 6);
+      const sy = 2.4 + ((i + p) % 2) * 0.8;
+      const sz = 5.5 + ((i * 3 + p * 4) % 5);
       puff.scale.set(sx, sy, sz);
-      puff.position.set((p - (puffCount - 1) / 2) * 5.8, (p % 2) * 1.1, ((p * 3) % 3 - 1) * 2.4);
+      puff.position.set((p - (puffCount - 1) / 2) * 6.2, (p % 2) * 1.0, ((p * 3) % 3 - 1) * 2.2);
       cg.add(puff);
     }
     cloudsGroup.add(cg);
@@ -194,9 +190,7 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
     skyUniforms['mieCoefficient'].value = isGolden ? 0.008 : 0.004;
     skyUniforms['mieDirectionalG'].value = isGolden ? 0.88 : 0.8;
 
-    cloudMat.color.set(isGolden ? '#ffe0c2' : '#ffffff');
-    cloudMat.emissive.set(isGolden ? '#ffaa70' : '#dde8f5');
-    cloudMat.emissiveIntensity = isGolden ? 0.42 : 0.32;
+    cloudMat.color.set(isGolden ? '#ffdfb8' : '#f4f8ff');
   };
 
   /**
