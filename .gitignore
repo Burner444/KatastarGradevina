@@ -11,3 +11,7 @@ dist/
 # Environment variables
 .env
 .env.*
+
+# Cloudflare Wrangler
+.wrangler/
+.dev.vars*

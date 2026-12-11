@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
+  BookmarkPlus,
   Box,
   Calendar,
   FolderOpen,
@@ -10,8 +11,10 @@ import {
   Lock,
   MapPin,
   PanelLeft,
+  Share2,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
@@ -22,6 +25,7 @@ import { LandScoutModal } from './components/LandScoutModal';
 import { OptimizerModal } from './components/OptimizerModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
+import { ShareProjectModal } from './components/ShareProjectModal';
 import { SiteLocationModal } from './components/SiteLocationModal';
 import { SolarRoiModal } from './components/SolarRoiModal';
 import { TenderModal } from './components/TenderModal';
@@ -44,6 +48,11 @@ import type {
   ViewMode,
   ZadarZoneId,
 } from './types/building';
+import {
+  clearShareTokenFromUrl,
+  decodeSharedProjectFromCurrentUrl,
+  type SharedProjectPayload,
+} from './utils/shareLink';
 import {
   deleteSavedProject,
   duplicateSavedProject,
@@ -73,7 +82,14 @@ export function App() {
   const [showLandScout, setShowLandScout] = useState(false);
   const [showOptimizer, setShowOptimizer] = useState(false);
   const [showSolarRoi, setShowSolarRoi] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
+  const [sharedBanner, setSharedBanner] = useState<{
+    projectName: string;
+    senderNote?: string;
+    presentationMode: boolean;
+    saved?: boolean;
+  } | null>(null);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
   const [landScoutCandidates, setLandScoutCandidates] = useState<LandScoutCandidate[]>(() =>
@@ -301,6 +317,58 @@ export function App() {
     setMobilePane('engineering');
   }, []);
 
+  // Automatically load shared public project links (#p=... or ?p=...) on boot & hashchange
+  useEffect(() => {
+    let active = true;
+    const applySharedPayload = (payload: SharedProjectPayload) => {
+      setConfig(structuredClone(payload.c));
+      setActiveSavedId(null);
+      setCashflowOverride(null);
+      setContractorBidsOverride(null);
+      setCurrentPhase(8);
+      if (payload.z) setZadarZone(payload.z);
+      if (typeof payload.p === 'boolean') setIncludePermits(payload.p);
+      if (payload.o) setPriceOverrides(payload.o);
+      if (payload.vw) {
+        setInspection((prev) => ({
+          ...prev,
+          sunHour: payload.vw?.sunHour ?? prev.sunHour,
+          sunSeason: payload.vw?.sunSeason ?? prev.sunSeason,
+          nightMode: payload.vw?.nightMode ?? prev.nightMode,
+          viewMode: payload.vw?.viewMode ?? prev.viewMode,
+          showFurniture: payload.vw?.showFurniture ?? prev.showFurniture,
+        }));
+      }
+      if (payload.pm) {
+        setConfiguratorOpen(false);
+        setInspectorOpen(false);
+        setMobilePane('viewport');
+      }
+      setSharedBanner({
+        projectName: payload.c.projectName || 'Dijeljeni projekt',
+        senderNote: payload.sn,
+        presentationMode: Boolean(payload.pm),
+      });
+    };
+
+    const loadFromUrl = async () => {
+      const decoded = await decodeSharedProjectFromCurrentUrl();
+      if (active && decoded) {
+        applySharedPayload(decoded);
+      }
+    };
+
+    void loadFromUrl();
+    const onHashChange = () => {
+      void loadFromUrl();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      active = false;
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
+
   // Keyboard accessibility & pro workflow shortcuts (disabled for WASD when walking inside!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -313,6 +381,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showShareModal) setShowShareModal(false);
         else if (showSolarRoi) setShowSolarRoi(false);
         else if (showLandScout) setShowLandScout(false);
         else if (showOptimizer) setShowOptimizer(false);
@@ -358,6 +427,8 @@ export function App() {
         setShowLandScout((v) => !v);
       } else if (e.key.toLowerCase() === 'v') {
         setShowSolarRoi((v) => !v);
+      } else if (e.key.toLowerCase() === 'p') {
+        setShowShareModal((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -384,6 +455,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showShareModal,
     showSolarRoi,
     showLandScout,
     showOptimizer,
@@ -597,6 +669,15 @@ export function App() {
           </button>
 
           <button
+            onClick={() => setShowShareModal(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/20 bg-[#141413] hover:bg-[#2b2a28] text-xs font-medium text-[#F6F5F1] transition cursor-pointer"
+            title="Podijeli projekt javnim linkom ili QR kodom (tipka P)"
+          >
+            <Share2 className="w-3.5 h-3.5 text-[#D9825B]" />
+            <span className="hidden sm:inline">Podijeli</span>
+          </button>
+
+          <button
             onClick={() => setInspectorOpen((v) => !v)}
             className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] text-xs font-medium transition cursor-pointer ${
               inspectorOpen
@@ -621,6 +702,56 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {/* SHARED PUBLIC LINK RECEIVER BANNER (Buyers / Field Mobile View) */}
+      {sharedBanner && (
+        <div className="shrink-0 px-3 sm:px-5 py-2 bg-[#141413] text-[#F6F5F1] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs z-25">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="px-1.5 py-0.5 rounded-[3px] bg-[#B8502A] text-white font-mono text-[10px] uppercase tracking-[0.08em] shrink-0">
+              Dijeljeni link
+            </span>
+            <span className="font-semibold truncate">{sharedBanner.projectName}</span>
+            {sharedBanner.senderNote && (
+              <span className="text-white/75 truncate hidden md:inline">
+                — {sharedBanner.senderNote}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                handleSaveProject(sharedBanner.projectName);
+                setSharedBanner((prev) => (prev ? { ...prev, saved: true } : null));
+              }}
+              className="px-2.5 py-1 rounded-[3px] bg-white/12 hover:bg-white/20 text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5 text-[#D9825B]" />
+              <span>{sharedBanner.saved ? 'Spremljeno!' : 'Spremi u projekte'}</span>
+            </button>
+            {!configuratorOpen && (
+              <button
+                type="button"
+                onClick={() => setConfiguratorOpen(true)}
+                className="hidden md:inline-flex items-center px-2.5 py-1 rounded-[3px] border border-white/20 hover:bg-white/10 text-white text-[11px] font-medium cursor-pointer transition"
+              >
+                Uredi projekt
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearShareTokenFromUrl();
+                setSharedBanner(null);
+              }}
+              className="p-1 rounded-[3px] text-white/70 hover:text-white hover:bg-white/10 cursor-pointer transition"
+              title="Zatvori traku dijeljenog projekta"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* COMPACT PHASE RAIL FOR TABLET & SMALL DESKTOP (< xl) */}
       <div className="xl:hidden shrink-0 flex items-center gap-1 px-3 py-1.5 bg-[#F6F5F1] border-b border-[#141413]/10 overflow-x-auto no-scrollbar">
@@ -943,6 +1074,18 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* SHARE PROJECT PUBLIC LINK & QR CODE MODAL */}
+      {showShareModal && (
+        <ShareProjectModal
+          config={config}
+          zadarZone={zadarZone}
+          includePermits={includePermits}
+          priceOverrides={priceOverrides}
+          inspection={inspection}
+          onClose={() => setShowShareModal(false)}
         />
       )}
 
