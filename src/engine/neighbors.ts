@@ -42,6 +42,7 @@ interface OverpassResponse {
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
@@ -75,65 +76,15 @@ function estimateBuildingHeightM(tags: Record<string, string> | undefined, idSee
 }
 
 /**
- * Generates a realistic Dalmatian neighborhood fallback context if OSM Overpass is offline
- * or the clicked coordinate is an unmapped greenfield plot.
+ * Never fabricates fake/invented buildings on empty land.
+ * Returns an empty list when no real OpenStreetMap buildings exist around the parcel.
  */
 export function buildZadarUrbanContextFallback(
-  lat: number,
-  lng: number,
-  parcelHalfClearM = 14,
+  _lat: number,
+  _lng: number,
+  _parcelHalfClearM = 14,
 ): NeighborBuildingFootprint[] {
-  const seed = Math.round(Math.abs(lat * 10000 + lng * 10000));
-  const pseudo = (n: number) => {
-    const x = Math.sin(seed * 0.13 + n * 12.9898) * 43758.5453;
-    return x - Math.floor(x);
-  };
-
-  const slots: Array<[number, number, number, number, number]> = [
-    [-parcelHalfClearM - 12, -4, 11.5, 9.0, 7.6],
-    [parcelHalfClearM + 13, -3, 12.0, 9.5, 8.4],
-    [-parcelHalfClearM - 10, parcelHalfClearM + 12, 10.5, 8.8, 7.2],
-    [parcelHalfClearM + 11, parcelHalfClearM + 14, 13.0, 9.5, 9.4],
-    [0, parcelHalfClearM + 18, 12.5, 9.0, 7.8],
-    [-parcelHalfClearM - 14, -parcelHalfClearM - 13, 11.0, 8.5, 8.2],
-    [parcelHalfClearM + 14, -parcelHalfClearM - 14, 13.5, 10.0, 9.8],
-    [2, -parcelHalfClearM - 16, 11.0, 8.8, 7.5],
-    [-parcelHalfClearM - 30, 12, 13.0, 9.5, 8.8],
-    [parcelHalfClearM + 30, 10, 14.0, 10.5, 10.2],
-    [-18, parcelHalfClearM + 32, 12.0, 9.0, 7.4],
-    [22, parcelHalfClearM + 34, 11.5, 8.5, 8.0],
-  ];
-
-  return slots.map(([cx, cz, w, d, baseH], idx) => {
-    const rot = (pseudo(idx + 1) - 0.5) * 0.45;
-    const jx = (pseudo(idx + 20) - 0.5) * 4;
-    const jz = (pseudo(idx + 40) - 0.5) * 4;
-    const x0 = cx + jx;
-    const z0 = cz + jz;
-    const hw = w / 2;
-    const hd = d / 2;
-    const corners: [number, number][] = [
-      [-hw, -hd],
-      [hw, -hd],
-      [hw, hd],
-      [-hw, hd],
-    ].map(([px, pz]) => [
-      Number((x0 + px * Math.cos(rot) - pz * Math.sin(rot)).toFixed(2)),
-      Number((z0 + px * Math.sin(rot) + pz * Math.cos(rot)).toFixed(2)),
-    ]);
-
-    const dist = Math.hypot(x0, z0);
-    const bearingDeg = Math.round(((Math.atan2(x0, -z0) * 180) / Math.PI + 360) % 360);
-    return {
-      id: `fallback-${idx}`,
-      footprintWorldM: corners,
-      heightM: Number((baseH + (pseudo(idx + 60) - 0.4) * 2.2).toFixed(1)),
-      distanceM: Math.round(dist),
-      bearingDeg,
-      roofHint: idx % 3 === 0 ? 'flat' : 'pitched',
-      label: idx % 4 === 0 ? 'Susjedna vila' : 'Susjedni objekt',
-    };
-  });
+  return [];
 }
 
 /**
@@ -230,22 +181,19 @@ export async function fetchOsmNeighborBuildings(
         });
       }
 
-      if (buildings.length > 0) {
-        buildings.sort((a, b) => a.distanceM - b.distanceM);
-        return {
-          buildings: buildings.slice(0, 56),
-          source: 'osm-overpass',
-        };
-      }
-      // Valid empty OSM area (greenfield outside village) -> return fallback so user still sees context
-      break;
+      buildings.sort((a, b) => a.distanceM - b.distanceM);
+      return {
+        buildings: buildings.slice(0, 56),
+        source: 'osm-overpass',
+      };
     } catch {
       // Try next mirror
     }
   }
 
+  // Never invent fake neighbor cubes if Overpass is unreachable
   return {
-    buildings: buildZadarUrbanContextFallback(lat, lng),
+    buildings: [],
     source: 'zadar-urban-fallback',
   };
 }

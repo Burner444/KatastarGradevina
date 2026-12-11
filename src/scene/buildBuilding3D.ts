@@ -825,9 +825,10 @@ export function buildBuildingScene(
         root.add(apronMesh);
       }
 
-      // 5. REAL OPENSTREETMAP 3D NEIGHBOR BUILDINGS (Atelier White Architectural Massing + Real Shadows!)
+      // 5. REAL OPENSTREETMAP 3D NEIGHBOR BUILDINGS ONLY (never render invented/synthetic fallback boxes!)
       if (
         site.showNeighborsIn3D !== false &&
+        site.neighborSource === 'osm-overpass' &&
         site.neighborBuildings &&
         site.neighborBuildings.length > 0 &&
         !isThermal

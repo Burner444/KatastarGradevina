@@ -38,7 +38,6 @@ import {
 } from '../engine/geolocation';
 import {
   analyzeSeaViewByFloor,
-  buildZadarUrbanContextFallback,
   fetchOsmNeighborBuildings,
 } from '../engine/neighbors';
 import type { BuildingConfig, SiteLocationConfig, ZadarZoneId } from '../types/building';
@@ -123,8 +122,8 @@ function buildInitialSite(config: BuildingConfig): SiteLocationConfig {
     hasSeaView: sea.hasSeaView,
     detectedZadarZone: p.zone,
     elevationGrid: buildFallbackElevationGrid(p.fallbackSlopeDeg, p.fallbackAspectDeg),
-    neighborBuildings: buildZadarUrbanContextFallback(p.lat, p.lng),
-    neighborSource: 'zadar-urban-fallback',
+    neighborBuildings: [],
+    neighborSource: 'osm-overpass',
     showNeighborsIn3D: true,
     terrainTextureMode: 'orthophoto',
     orthophotoOpacity: 0.95,
