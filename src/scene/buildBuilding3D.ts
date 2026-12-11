@@ -27,13 +27,21 @@ import type {
   StructuralReport,
 } from '../types/building';
 import {
+  createWaterRippleBumpTexture,
+  getAsphaltTexture,
   getClayBrickTexture,
   getCltTimberTexture,
   getConcreteBlockTexture,
   getConcreteTexture,
+  getContactAoTexture,
+  getDryStoneWallTexture,
+  getFacadeBumpTexture,
   getFacadeRenderTexture,
   getGarageDoorTexture,
   getInsulationTexture,
+  getLimestonePavingTexture,
+  getPoolMosaicTexture,
+  getRoofBumpTexture,
   getRoofCoveringTexture,
   getSolarPanelTexture,
   getSteelSandwichTexture,
@@ -54,6 +62,7 @@ export interface BuiltSceneHandles {
   interiorLights: THREE.PointLight[];
   windParticles: THREE.Mesh[];
   stressPulses: THREE.Mesh[];
+  waterBumpTextures: THREE.CanvasTexture[];
   totalHeightM: number;
   dispose: () => void;
 }
@@ -194,9 +203,13 @@ export function buildBuildingScene(
       : 0;
 
   // Material factory respecting X-Ray, Thermal & Section Clipping!
+  const waterBumpTextures: THREE.CanvasTexture[] = [];
   const makeMat = (opts: {
     color?: string | number;
     map?: THREE.Texture;
+    bumpMap?: THREE.Texture;
+    bumpScale?: number;
+    envMapIntensity?: number;
     roughness?: number;
     metalness?: number;
     transparent?: boolean;
@@ -229,6 +242,13 @@ export function buildBuildingScene(
     } else {
       matOpts.color = new THREE.Color(opts.color ?? '#cccccc');
       if (opts.map) matOpts.map = opts.map;
+      if (opts.bumpMap) {
+        matOpts.bumpMap = opts.bumpMap;
+        matOpts.bumpScale = opts.bumpScale ?? 0.03;
+      }
+      if (opts.envMapIntensity !== undefined) {
+        matOpts.envMapIntensity = opts.envMapIntensity;
+      }
       if (opts.transparent) {
         matOpts.transparent = true;
         matOpts.opacity = opts.opacity ?? 0.5;
@@ -345,9 +365,12 @@ export function buildBuildingScene(
 
   const matRoofCover = makeMat({
     map: getRoofCoveringTexture(roofCover.pattern, roofCover.colorHex, 5, 4),
+    bumpMap: getRoofBumpTexture(roofCover.pattern, 5, 4),
+    bumpScale: roofCover.pattern === 'standing_seam' ? 0.045 : 0.07,
     color: '#ffffff',
-    roughness: roofCover.pattern === 'standing_seam' ? 0.38 : 0.78,
-    metalness: roofCover.pattern === 'standing_seam' ? 0.55 : 0.05,
+    roughness: roofCover.pattern === 'standing_seam' ? 0.32 : 0.72,
+    metalness: roofCover.pattern === 'standing_seam' ? 0.65 : 0.06,
+    envMapIntensity: roofCover.pattern === 'standing_seam' ? 1.35 : 0.85,
     thermalU: physics.uRoof,
     xrayGhost: true,
   });
@@ -374,14 +397,18 @@ export function buildBuildingScene(
       1.6,
       1.6,
     ),
+    bumpMap: getFacadeBumpTexture(config.facadeInsulation === 'ventilated_hpl', 1.6, 1.6),
+    bumpScale: config.facadeInsulation === 'ventilated_hpl' ? 0.035 : 0.018,
     color: '#ffffff',
-    roughness: config.facadeInsulation === 'ventilated_hpl' ? 0.45 : 0.86,
+    roughness: config.facadeInsulation === 'ventilated_hpl' ? 0.42 : 0.84,
+    envMapIntensity: config.facadeInsulation === 'ventilated_hpl' ? 1.1 : 0.65,
     thermalU: physics.uWall,
     xrayGhost: true,
   });
 
   const matPlinth = makeMat({
-    color: config.facadePlinthColorHex,
+    map: getDryStoneWallTexture(2.5, 1),
+    color: '#d4cfc5',
     roughness: 0.88,
     thermalU: Math.min(1.2, physics.uWall * 1.45),
     xrayGhost: true,
@@ -389,8 +416,9 @@ export function buildBuildingScene(
 
   const matWindowFrame = makeMat({
     color: winColor.hex,
-    roughness: winProfile.material === 'ALU' ? 0.35 : 0.55,
-    metalness: winProfile.material === 'ALU' ? 0.65 : 0.1,
+    roughness: winProfile.material === 'ALU' ? 0.28 : 0.48,
+    metalness: winProfile.material === 'ALU' ? 0.78 : 0.14,
+    envMapIntensity: winProfile.material === 'ALU' ? 1.45 : 0.95,
     thermalU: Math.min(1.45, physics.uWindow * 1.15),
     xrayGhost: true,
   });
@@ -402,14 +430,18 @@ export function buildBuildingScene(
       })
     : trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(isNightLed ? '#ffd89c' : glazing.tintHex),
+          color: new THREE.Color(isNightLed ? '#ffdaa0' : glazing.tintHex),
           emissive: new THREE.Color(isNightLed ? '#ffad47' : '#000000'),
-          emissiveIntensity: isNightLed ? 0.62 : 0,
+          emissiveIntensity: isNightLed ? 0.68 : 0,
           transparent: true,
-          opacity: isXray ? 0.12 : isNightLed ? 0.76 : 0.42,
-          roughness: 0.08,
-          metalness: isNightLed ? 0.05 : 0.12,
-          reflectivity: 0.9,
+          opacity: isXray ? 0.12 : isNightLed ? 0.78 : 0.36,
+          roughness: 0.04,
+          metalness: isNightLed ? 0.06 : 0.16,
+          reflectivity: 0.96,
+          ior: 1.52,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.04,
+          envMapIntensity: isNightLed ? 1.15 : 2.1,
           side: THREE.DoubleSide,
           clippingPlanes: activeClips,
         }),
@@ -2450,25 +2482,50 @@ export function buildBuildingScene(
       tagPickable(hpGroup, 'hvac');
     }
 
-    // Southern architectural patio deck with deep foundation plinth grounded into even steep 28° slopes!
+    // Southern architectural patio deck with Dalmatian cut limestone paving & deep grounded plinth!
     const patioTopY = -0.04;
     const patioPlinthH = Math.max(2.6, basementH + Math.tan((config.terrainSlopeDeg * Math.PI) / 180) * (L / 2 + 3.2) + 1.2);
     const patioDeck = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(W * 0.72, 0.14, 2.6)),
-      makeMat({ color: '#aba79e', roughness: 0.85, thermalU: 0.18, xrayGhost: true }),
+      trackGeom(new THREE.BoxGeometry(W * 0.76, 0.14, 2.75)),
+      makeMat({
+        map: getLimestonePavingTexture(4, 2),
+        color: '#ffffff',
+        roughness: 0.78,
+        thermalU: 0.18,
+        xrayGhost: true,
+      }),
     );
-    patioDeck.position.set(0, patioTopY - 0.07, L / 2 + facadeInsT + 1.35);
+    patioDeck.position.set(0, patioTopY - 0.07, L / 2 + facadeInsT + 1.4);
     patioDeck.receiveShadow = true;
     patioDeck.castShadow = true;
     buildingRig.add(patioDeck);
 
     const patioBase = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(W * 0.70, patioPlinthH, 2.48)),
+      trackGeom(new THREE.BoxGeometry(W * 0.74, patioPlinthH, 2.62)),
       matPlinth,
     );
-    patioBase.position.set(0, patioTopY - 0.14 - patioPlinthH / 2, L / 2 + facadeInsT + 1.35);
+    patioBase.position.set(0, patioTopY - 0.14 - patioPlinthH / 2, L / 2 + facadeInsT + 1.4);
     patioBase.receiveShadow = true;
     buildingRig.add(patioBase);
+
+    // Subtle Architectural Contact AO shadow grounding the building onto terrain
+    if (!isXray && !isThermal && config.terrainSlopeDeg <= 5) {
+      const aoMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: getContactAoTexture(),
+          transparent: true,
+          opacity: 0.62,
+          depthWrite: false,
+        }),
+      );
+      const aoPlane = new THREE.Mesh(
+        trackGeom(new THREE.PlaneGeometry(W + 4.4, L + 4.4)),
+        aoMat,
+      );
+      aoPlane.rotation.x = -Math.PI / 2;
+      aoPlane.position.set(0, 0.025, 0);
+      buildingRig.add(aoPlane);
+    }
 
     // BIOCLIMATIC ALU PERGOLA OVER SOUTH TERRACE (Shifts clear of L-Wing!)
     if (config.hasPergola && !isXray && !isThermal) {
@@ -2572,9 +2629,14 @@ export function buildBuildingScene(
       basePlinth.receiveShadow = true;
       poolGroup.add(basePlinth);
 
-      // Warm limestone sun deck framing around pool
-      const deckMat = makeMat({ color: '#d6d0c4', roughness: 0.84 });
-      const borderT = 1.3;
+      // Warm Dalmatian cut limestone sun deck framing around pool + crisp stone coping edge
+      const deckMat = makeMat({
+        map: getLimestonePavingTexture(5, 3),
+        color: '#ffffff',
+        roughness: 0.76,
+      });
+      const copingMat = makeMat({ color: '#ece6da', roughness: 0.62 });
+      const borderT = 1.45;
       const addDeckEdge = (bx: number, bz: number, px: number, pz: number) => {
         const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, 0.16, bz)), deckMat);
         m.position.set(px, -0.06, pz);
@@ -2587,51 +2649,118 @@ export function buildBuildingScene(
       addDeckEdge(borderT, pW, -(pL / 2 + borderT / 2), 0);
       addDeckEdge(borderT, pW, pL / 2 + borderT / 2, 0);
 
-      // Recessed azure pool interior floor
+      // Raised travertine coping stones framing water edge
+      const addCoping = (bx: number, bz: number, px: number, pz: number) => {
+        const c = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, 0.05, bz)), copingMat);
+        c.position.set(px, 0.04, pz);
+        c.receiveShadow = true;
+        c.castShadow = true;
+        poolGroup.add(c);
+      };
+      addCoping(pL + 0.56, 0.28, 0, -(pW / 2 + 0.14));
+      addCoping(pL + 0.56, 0.28, 0, pW / 2 + 0.14);
+      addCoping(0.28, pW, -(pL / 2 + 0.14), 0);
+      addCoping(0.28, pW, pL / 2 + 0.14, 0);
+
+      // Recessed turquoise ceramic mosaic pool floor & inner walls with sunlit caustics
+      const poolMosaicMat = makeMat({
+        map: getPoolMosaicTexture(5, 3),
+        color: '#ffffff',
+        roughness: 0.35,
+      });
       const poolFloor = new THREE.Mesh(
         trackGeom(new THREE.BoxGeometry(pL, 0.12, pW)),
-        makeMat({ color: '#1b6d8a', roughness: 0.4 }),
+        poolMosaicMat,
       );
-      poolFloor.position.y = -0.35;
+      poolFloor.position.y = -0.58;
       poolGroup.add(poolFloor);
 
-      // Shimmering translucent Mediterranean turquoise water surface (+ Underwater LED Glow in Night Mode!)
+      // Animated shimmering Mediterranean turquoise water surface (+ Underwater LED Glow in Night Mode!)
+      const waterBumpTex = createWaterRippleBumpTexture();
+      waterBumpTextures.push(waterBumpTex);
       const waterMat = trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(isNightLed ? '#22e4f0' : '#2ca8c9'),
+          color: new THREE.Color(isNightLed ? '#22e4f0' : '#1fa3c7'),
           emissive: new THREE.Color(isNightLed ? '#0ea5c6' : '#000000'),
-          emissiveIntensity: isNightLed ? 1.15 : 0,
+          emissiveIntensity: isNightLed ? 1.2 : 0,
+          bumpMap: waterBumpTex,
+          bumpScale: 0.045,
           transparent: true,
-          opacity: isNightLed ? 0.88 : 0.72,
-          roughness: 0.08,
-          metalness: 0.05,
-          reflectivity: 0.92,
+          opacity: isNightLed ? 0.86 : 0.66,
+          roughness: 0.05,
+          metalness: 0.08,
+          reflectivity: 0.96,
+          ior: 1.333,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.05,
+          envMapIntensity: isNightLed ? 1.2 : 2.25,
         }),
       );
       const waterMesh = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(pL - 0.04, 0.24, pW - 0.04)),
+        trackGeom(new THREE.BoxGeometry(pL - 0.04, 0.44, pW - 0.04)),
         waterMat,
       );
       if (isNightLed) {
-        const poolLedLight = new THREE.PointLight('#22e8f6', 3.6, 15, 1.5);
+        const poolLedLight = new THREE.PointLight('#22e8f6', 3.8, 16, 1.5);
         poolLedLight.position.set(0, 0.45, 0);
         poolGroup.add(poolLedLight);
       }
-      waterMesh.position.y = -0.14;
+      waterMesh.position.y = -0.26;
       poolGroup.add(waterMesh);
 
-      // 2 Minimalist Architectural Sun Loungers on the sun deck!
-      const loungerMat = makeMat({ color: '#edeae3', roughness: 0.88 });
-      const frameMat = makeMat({ color: '#383d45', metalness: 0.6, roughness: 0.4 });
-      for (const lx of [-1.4, 1.4]) {
-        const bed = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.72, 0.12, 1.85)), loungerMat);
-        bed.position.set(lx, 0.24, -(pW / 2 + 0.72));
+      // Brushed stainless steel pool ladder handrails
+      const inoxMat = makeMat({ color: '#d9e0e7', metalness: 0.92, roughness: 0.16, envMapIntensity: 1.6 });
+      for (const lz of [-0.26, 0.26]) {
+        const rail = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.78, 10)), inoxMat);
+        rail.position.set(pL / 2 - 0.18, 0.28, lz);
+        poolGroup.add(rail);
+      }
+
+      // 2 Resort Sun Loungers with reclined backrests, terracotta pillows & cantilever umbrella!
+      const loungerMat = makeMat({ color: '#f3efe8', roughness: 0.86 });
+      const towelMat = makeMat({ color: '#c0653e', roughness: 0.92 });
+      const frameMat = makeMat({ color: '#2b3038', metalness: 0.68, roughness: 0.32, envMapIntensity: 1.2 });
+      for (const lx of [-1.45, 1.45]) {
+        const lz = -(pW / 2 + 0.82);
+        const legBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.7, 0.16, 1.68)), frameMat);
+        legBase.position.set(lx, 0.12, lz);
+        legBase.castShadow = true;
+        poolGroup.add(legBase);
+
+        const bed = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.74, 0.1, 1.32)), loungerMat);
+        bed.position.set(lx, 0.25, lz + 0.28);
         bed.castShadow = true;
         poolGroup.add(bed);
-        const legBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.16, 1.6)), frameMat);
-        legBase.position.set(lx, 0.1, -(pW / 2 + 0.72));
-        poolGroup.add(legBase);
+
+        const backrest = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.74, 0.1, 0.65)), loungerMat);
+        backrest.position.set(lx, 0.42, lz - 0.62);
+        backrest.rotation.x = 0.56;
+        backrest.castShadow = true;
+        poolGroup.add(backrest);
+
+        const pillow = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.09, 0.24)), towelMat);
+        pillow.position.set(lx, 0.52, lz - 0.72);
+        pillow.rotation.x = 0.56;
+        poolGroup.add(pillow);
       }
+
+      // Architectural Cantilever Sun Umbrella beside the loungers
+      const umbX = -3.05;
+      const umbZ = -(pW / 2 + 0.85);
+      const umbBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.55, 0.1, 0.55)), frameMat);
+      umbBase.position.set(umbX, 0.07, umbZ);
+      poolGroup.add(umbBase);
+      const umbPole = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.035, 0.04, 2.55, 10)), frameMat);
+      umbPole.position.set(umbX, 1.32, umbZ);
+      umbPole.castShadow = true;
+      poolGroup.add(umbPole);
+      const umbCanopy = new THREE.Mesh(
+        trackGeom(new THREE.ConeGeometry(1.75, 0.42, 8)),
+        makeMat({ color: '#ede7db', roughness: 0.88 }),
+      );
+      umbCanopy.position.set(umbX + 0.72, 2.55, umbZ + 0.2);
+      umbCanopy.castShadow = true;
+      poolGroup.add(umbCanopy);
 
       buildingRig.add(poolGroup);
     }
@@ -3721,10 +3850,12 @@ export function buildBuildingScene(
     interiorLights,
     windParticles,
     stressPulses,
+    waterBumpTextures,
     totalHeightM,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      for (const t of waterBumpTextures) t.dispose();
       for (const fn of companionDisposers) fn();
     },
   };
@@ -3765,25 +3896,49 @@ function buildArchitecturalEnvironment(
     );
 
   const matAsphalt = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#3b3e42', roughness: 0.92, metalness: 0.03 }),
+    new THREE.MeshStandardMaterial({
+      map: getAsphaltTexture(12, 2),
+      color: '#ffffff',
+      roughness: 0.9,
+      metalness: 0.04,
+    }),
   );
   const matRoadStripe = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#dcd9d0', roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ color: '#e6e2d8', roughness: 0.75 }),
   );
   const matCurb = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#b4b1a9', roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: '#c4bfb5', roughness: 0.88 }),
   );
   const matPaving = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#c4c0b6', roughness: 0.88 }),
+    new THREE.MeshStandardMaterial({
+      map: getLimestonePavingTexture(3, 5),
+      color: '#ffffff',
+      roughness: 0.8,
+    }),
   );
   const matFencePlinth = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#a29f97', roughness: 0.92 }),
+    new THREE.MeshStandardMaterial({
+      map: getDryStoneWallTexture(2.2, 1),
+      color: '#e6e1d7',
+      roughness: 0.88,
+    }),
   );
   const matFenceMetal = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#2b2f35', roughness: 0.42, metalness: 0.55 }),
+    new THREE.MeshStandardMaterial({
+      color: '#252930',
+      roughness: 0.34,
+      metalness: 0.72,
+      envMapIntensity: 1.3,
+    }),
   );
   const matTrunk = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#6b4f3a', roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: '#6b5340', roughness: 0.95 }),
+  );
+  const matOliveFoliage = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#798b6c', roughness: 0.88 }),
+  );
+  const matLavender = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#7b6aa8', roughness: 0.9 }),
   );
 
   // Helper: creates a terrain-conforming horizontal ribbon/strip mesh!
@@ -3955,23 +4110,82 @@ function buildArchitecturalEnvironment(
     tree.position.set(tx, ty, tz);
 
     if (config.climateZone === 'coastal') {
-      // Sculptural Mediterranean Cypress
-      const trunk = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.09 * sc, 0.14 * sc, 1.3 * sc, 7)),
-        matTrunk,
-      );
-      trunk.position.y = 0.65 * sc;
-      trunk.castShadow = true;
-      tree.add(trunk);
+      if (i % 2 === 0) {
+        // Sculptural Mediterranean Olive Tree (gnarled angled trunk + layered silver-green canopy!)
+        const trunk1 = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.11 * sc, 0.22 * sc, 1.55 * sc, 8)),
+          matTrunk,
+        );
+        trunk1.position.set(0, 0.72 * sc, 0);
+        trunk1.rotation.z = 0.14;
+        trunk1.castShadow = true;
+        tree.add(trunk1);
 
-      const crown = new THREE.Mesh(
-        trackGeom(new THREE.ConeGeometry(0.72 * sc, 4.4 * sc, 10)),
-        i % 2 === 0 ? matFoliage1 : matFoliage2,
-      );
-      crown.position.y = 3.1 * sc;
-      crown.castShadow = true;
-      crown.receiveShadow = true;
-      tree.add(crown);
+        const branchA = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.06 * sc, 0.1 * sc, 1.0 * sc, 6)),
+          matTrunk,
+        );
+        branchA.position.set(0.32 * sc, 1.65 * sc, 0.1 * sc);
+        branchA.rotation.z = -0.58;
+        branchA.castShadow = true;
+        tree.add(branchA);
+
+        const branchB = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.05 * sc, 0.09 * sc, 0.95 * sc, 6)),
+          matTrunk,
+        );
+        branchB.position.set(-0.28 * sc, 1.62 * sc, -0.15 * sc);
+        branchB.rotation.z = 0.52;
+        branchB.castShadow = true;
+        tree.add(branchB);
+
+        const oliveClouds: [number, number, number, number][] = [
+          [0, 2.55, 0, 1.18],
+          [0.78, 2.25, 0.28, 0.88],
+          [-0.74, 2.3, -0.25, 0.86],
+          [0.24, 2.95, -0.32, 0.82],
+          [-0.22, 2.15, 0.65, 0.76],
+          [0.52, 2.6, -0.58, 0.72],
+        ];
+        oliveClouds.forEach(([bx, by, bz, br], ci) => {
+          const leaf = new THREE.Mesh(
+            trackGeom(new THREE.DodecahedronGeometry(br * sc, 1)),
+            ci % 2 === 0 ? matOliveFoliage : matFoliage2,
+          );
+          leaf.position.set(bx * sc, by * sc, bz * sc);
+          leaf.scale.set(1.15, 0.74, 1.1);
+          leaf.castShadow = true;
+          leaf.receiveShadow = true;
+          tree.add(leaf);
+        });
+      } else {
+        // Multi-tiered Sculptural Dalmatian Cypress (rich tapered organic profile!)
+        const trunk = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.08 * sc, 0.14 * sc, 1.2 * sc, 7)),
+          matTrunk,
+        );
+        trunk.position.y = 0.6 * sc;
+        trunk.castShadow = true;
+        tree.add(trunk);
+
+        const cLayers: [number, number, number][] = [
+          [0.74, 1.9, 1.65],
+          [0.64, 2.0, 2.65],
+          [0.48, 1.9, 3.65],
+          [0.28, 1.5, 4.55],
+        ];
+        cLayers.forEach(([r, h, cy], ci) => {
+          const seg = new THREE.Mesh(
+            trackGeom(new THREE.ConeGeometry(r * sc, h * sc, 10)),
+            ci % 2 === 0 ? matFoliage1 : matFoliage2,
+          );
+          seg.position.y = cy * sc;
+          seg.rotation.y = ci * 0.6;
+          seg.castShadow = true;
+          seg.receiveShadow = true;
+          tree.add(seg);
+        });
+      }
     } else if (config.climateZone === 'mountain') {
       // Multi-tiered Alpine Spruce
       const trunk = new THREE.Mesh(
@@ -4028,24 +4242,46 @@ function buildArchitecturalEnvironment(
     env.add(tree);
   }
 
-  // Subtle manicured hedge shrubs framing the southern garden
+  // Organic Mediterranean Lavender & Rosemary Garden Borders (replaces boxy hedges!)
   if (visiblePhase >= 7) {
     const hedgeSpots: [number, number][] = [
       [-W * 0.44, L / 2 + 2.2],
       [W * 0.44, L / 2 + 2.2],
       [-W / 2 - 1.6, -L * 0.25],
       [-W / 2 - 1.6, L * 0.25],
+      [W / 2 + 1.6, L * 0.2],
     ];
     for (const [hx, hz] of hedgeSpots) {
       const hy = elev(hx, hz);
-      const bush = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(1.4, 0.72, 0.65)),
-        matFoliage2,
-      );
-      bush.position.set(hx, hy + 0.34, hz);
-      bush.castShadow = true;
-      bush.receiveShadow = true;
-      env.add(bush);
+      const shrubGroup = new THREE.Group();
+      shrubGroup.position.set(hx, hy, hz);
+      const offsets: [number, number, number][] = [
+        [-0.36, 0.26, 0.05],
+        [0, 0.34, -0.04],
+        [0.36, 0.25, 0.06],
+      ];
+      offsets.forEach(([ox, oy, oz], idx) => {
+        const bush = new THREE.Mesh(
+          trackGeom(new THREE.DodecahedronGeometry(0.36 + (idx === 1 ? 0.08 : 0), 1)),
+          idx === 1 ? matOliveFoliage : matFoliage2,
+        );
+        bush.position.set(ox, oy, oz);
+        bush.scale.set(1.15, 0.78, 1.05);
+        bush.castShadow = true;
+        bush.receiveShadow = true;
+        shrubGroup.add(bush);
+
+        if (config.climateZone === 'coastal') {
+          const bloom = new THREE.Mesh(
+            trackGeom(new THREE.DodecahedronGeometry(0.16, 0)),
+            matLavender,
+          );
+          bloom.position.set(ox, oy + 0.26, oz);
+          bloom.scale.set(1.2, 0.65, 1.1);
+          shrubGroup.add(bloom);
+        }
+      });
+      env.add(shrubGroup);
     }
   }
 

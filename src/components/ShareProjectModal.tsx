@@ -271,7 +271,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                     type="url"
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
-                    placeholder="https://struktura-3d.antic-mate.workers.dev"
+                    placeholder="https://katastargradevina.antic-mate.workers.dev"
                     className="flex-1 px-3 py-1.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs font-mono text-[#141413] focus:outline-none focus:border-[#B8502A]"
                   />
                   {baseUrl !== window.location.origin && (

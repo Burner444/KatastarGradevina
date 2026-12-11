@@ -8,8 +8,9 @@ function makeCanvasTexture(
   draw: (ctx: CanvasRenderingContext2D, size: number) => void,
   repeatX = 1,
   repeatY = 1,
+  isDataMap = false,
 ): THREE.CanvasTexture {
-  const fullKey = `${key}_${repeatX}_${repeatY}`;
+  const fullKey = `${key}_${repeatX}_${repeatY}_${isDataMap ? 'd' : 'c'}`;
   const cached = textureCache.get(fullKey);
   if (cached) return cached;
 
@@ -23,8 +24,8 @@ function makeCanvasTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.colorSpace = isDataMap ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   textureCache.set(fullKey, tex);
   return tex;
 }
@@ -239,31 +240,76 @@ export function getInsulationTexture(
 
 export function getFacadeRenderTexture(hex: string, ventilated = false, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
   return makeCanvasTexture(
-    `render_${hex}_${ventilated}`,
-    256,
+    `render_v2_${hex}_${ventilated}`,
+    512,
     (ctx, s) => {
       ctx.fillStyle = hex;
       ctx.fillRect(0, 0, s, s);
       if (ventilated) {
-        // Architectural HPL panel grid with shadow joints
-        ctx.strokeStyle = 'rgba(15,20,25,0.55)';
-        ctx.lineWidth = 4;
-        ctx.strokeRect(2, 2, s / 2 - 4, s / 2 - 4);
-        ctx.strokeRect(s / 2 + 2, 2, s / 2 - 4, s / 2 - 4);
-        ctx.strokeRect(2, s / 2 + 2, s / 2 - 4, s / 2 - 4);
-        ctx.strokeRect(s / 2 + 2, s / 2 + 2, s / 2 - 4, s / 2 - 4);
+        // Architectural HPL/fibre-cement panel grid with deep shadow joints & subtle sheen gradient
+        const grad = ctx.createLinearGradient(0, 0, s, s);
+        grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+        grad.addColorStop(0.5, 'rgba(0,0,0,0.0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.07)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, s, s);
+        ctx.strokeStyle = 'rgba(15,20,25,0.58)';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(3, 3, s / 2 - 6, s / 2 - 6);
+        ctx.strokeRect(s / 2 + 3, 3, s / 2 - 6, s / 2 - 6);
+        ctx.strokeRect(3, s / 2 + 3, s / 2 - 6, s / 2 - 6);
+        ctx.strokeRect(s / 2 + 3, s / 2 + 3, s / 2 - 6, s / 2 - 6);
       } else {
-        // Fine architectural stucco micro-grain
-        for (let i = 0; i < 600; i++) {
-          const x = (i * 53) % s;
-          const y = (i * 113) % s;
-          ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+        // Fine architectural silicone plaster micro-grain + soft organic plaster mottling
+        for (let m = 0; m < 40; m++) {
+          const mx = (m * 137) % s;
+          const my = (m * 223) % s;
+          const mr = 32 + (m % 4) * 18;
+          const rg = ctx.createRadialGradient(mx, my, 2, mx, my, mr);
+          rg.addColorStop(0, m % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.035)');
+          rg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+        }
+        for (let i = 0; i < 3200; i++) {
+          const x = (i * 97 + ((i >> 4) * 31)) % s;
+          const y = (i * 193 + ((i >> 3) * 17)) % s;
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.055)';
           ctx.fillRect(x, y, 2, 2);
         }
       }
     },
     repeatX,
     repeatY,
+  );
+}
+
+export function getFacadeBumpTexture(ventilated = false, repeatX = 1.6, repeatY = 1.6): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    `render_bump_${ventilated}`,
+    512,
+    (ctx, s) => {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, s, s);
+      if (ventilated) {
+        ctx.strokeStyle = '#181818';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(3, 3, s / 2 - 6, s / 2 - 6);
+        ctx.strokeRect(s / 2 + 3, 3, s / 2 - 6, s / 2 - 6);
+        ctx.strokeRect(3, s / 2 + 3, s / 2 - 6, s / 2 - 6);
+        ctx.strokeRect(s / 2 + 3, s / 2 + 3, s / 2 - 6, s / 2 - 6);
+      } else {
+        for (let i = 0; i < 5200; i++) {
+          const x = (i * 83 + ((i >> 5) * 29)) % s;
+          const y = (i * 179 + ((i >> 4) * 23)) % s;
+          ctx.fillStyle = i % 2 === 0 ? '#a8a8a8' : '#585858';
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+    },
+    repeatX,
+    repeatY,
+    true,
   );
 }
 
@@ -274,8 +320,8 @@ export function getRoofCoveringTexture(
   repeatY = 4,
 ): THREE.CanvasTexture {
   return makeCanvasTexture(
-    `roof_${pattern}_${colorHex}`,
-    256,
+    `roof_v2_${pattern}_${colorHex}`,
+    512,
     (ctx, s) => {
       ctx.fillStyle = colorHex;
       ctx.fillRect(0, 0, s, s);
@@ -286,51 +332,125 @@ export function getRoofCoveringTexture(
         const rh = s / rows;
         const cw = s / cols;
         for (let r = 0; r < rows; r++) {
-          // Horizontal tile lip shadow
-          ctx.fillStyle = 'rgba(0,0,0,0.26)';
-          ctx.fillRect(0, (r + 1) * rh - 4, s, 4);
-          ctx.fillStyle = 'rgba(255,255,255,0.08)';
-          ctx.fillRect(0, r * rh, s, 3);
           for (let c = 0; c < cols; c++) {
             const x = c * cw;
-            // Vertical wave crest/trough
+            const y = r * rh;
+            // Natural per-tile terracotta / Mediterranean color variation
+            const tone = ((r * 11 + c * 17) % 5) - 2;
+            if (tone !== 0) {
+              ctx.fillStyle =
+                tone > 0
+                  ? `rgba(255,215,175,${tone * 0.045})`
+                  : `rgba(35,12,4,${Math.abs(tone) * 0.06})`;
+              ctx.fillRect(x, y, cw, rh);
+            }
+            // Curved Mediterranean barrel/wave highlight & trough shadow
             const grad = ctx.createLinearGradient(x, 0, x + cw, 0);
-            grad.addColorStop(0, 'rgba(0,0,0,0.22)');
-            grad.addColorStop(0.5, 'rgba(255,255,255,0.12)');
-            grad.addColorStop(1, 'rgba(0,0,0,0.22)');
+            grad.addColorStop(0, 'rgba(0,0,0,0.34)');
+            grad.addColorStop(0.28, 'rgba(255,255,255,0.14)');
+            grad.addColorStop(0.55, 'rgba(255,255,255,0.06)');
+            grad.addColorStop(1, 'rgba(0,0,0,0.34)');
             ctx.fillStyle = grad;
-            ctx.fillRect(x, r * rh, cw, rh);
+            ctx.fillRect(x, y, cw, rh);
           }
+          // Deep horizontal overlap lip shadow under each tile course
+          ctx.fillStyle = 'rgba(0,0,0,0.38)';
+          ctx.fillRect(0, (r + 1) * rh - 7, s, 7);
+          ctx.fillStyle = 'rgba(255,255,255,0.11)';
+          ctx.fillRect(0, r * rh, s, 4);
         }
       } else if (pattern === 'standing_seam') {
         const cols = 6;
         const cw = s / cols;
         for (let c = 0; c < cols; c++) {
           const x = c * cw;
-          ctx.fillStyle = 'rgba(255,255,255,0.14)';
-          ctx.fillRect(x, 0, 3, s);
-          ctx.fillStyle = 'rgba(0,0,0,0.38)';
-          ctx.fillRect(x + 3, 0, 3, s);
+          const pGrad = ctx.createLinearGradient(x, 0, x + cw, 0);
+          pGrad.addColorStop(0, 'rgba(255,255,255,0.08)');
+          pGrad.addColorStop(0.5, 'rgba(0,0,0,0.0)');
+          pGrad.addColorStop(1, 'rgba(0,0,0,0.12)');
+          ctx.fillStyle = pGrad;
+          ctx.fillRect(x, 0, cw, s);
+          ctx.fillStyle = 'rgba(255,255,255,0.22)';
+          ctx.fillRect(x, 0, 5, s);
+          ctx.fillStyle = 'rgba(0,0,0,0.48)';
+          ctx.fillRect(x + 5, 0, 5, s);
         }
       } else if (pattern === 'gravel_flat') {
-        for (let i = 0; i < 900; i++) {
-          const x = (i * 47) % s;
-          const y = (i * 131) % s;
-          ctx.fillStyle = i % 3 === 0 ? '#a9aba6' : i % 3 === 1 ? '#70736e' : '#c0c2bc';
-          ctx.fillRect(x, y, 3, 3);
+        for (let i = 0; i < 3200; i++) {
+          const x = (i * 89 + ((i >> 4) * 23)) % s;
+          const y = (i * 173 + ((i >> 3) * 31)) % s;
+          ctx.fillStyle =
+            i % 4 === 0 ? '#b7b6ae' : i % 4 === 1 ? '#7d7f79' : i % 4 === 2 ? '#d2d0c7' : '#96968e';
+          ctx.beginPath();
+          ctx.arc(x, y, 2 + (i % 3), 0, Math.PI * 2);
+          ctx.fill();
         }
       } else {
         // Green sedum roof
-        for (let i = 0; i < 950; i++) {
-          const x = (i * 59) % s;
-          const y = (i * 107) % s;
-          ctx.fillStyle = i % 3 === 0 ? '#5b8c4e' : i % 3 === 1 ? '#3e6635' : '#789e55';
+        for (let i = 0; i < 3200; i++) {
+          const x = (i * 79 + ((i >> 3) * 19)) % s;
+          const y = (i * 157 + ((i >> 4) * 29)) % s;
+          ctx.fillStyle =
+            i % 4 === 0 ? '#5c8a4b' : i % 4 === 1 ? '#3d6334' : i % 4 === 2 ? '#7ea358' : '#4a743d';
+          ctx.beginPath();
+          ctx.arc(x, y, 2.5 + (i % 3), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    },
+    repeatX,
+    repeatY,
+  );
+}
+
+export function getRoofBumpTexture(
+  pattern: 'clay_tile' | 'concrete_tile' | 'standing_seam' | 'gravel_flat' | 'green_roof',
+  repeatX = 4,
+  repeatY = 4,
+): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    `roof_bump_${pattern}`,
+    512,
+    (ctx, s) => {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, s, s);
+      if (pattern === 'clay_tile' || pattern === 'concrete_tile') {
+        const rows = 8;
+        const cols = 8;
+        const rh = s / rows;
+        const cw = s / cols;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const x = c * cw;
+            const grad = ctx.createLinearGradient(x, 0, x + cw, 0);
+            grad.addColorStop(0, '#303030');
+            grad.addColorStop(0.5, '#e8e8e8');
+            grad.addColorStop(1, '#303030');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x, r * rh, cw, rh);
+          }
+          ctx.fillStyle = '#141414';
+          ctx.fillRect(0, (r + 1) * rh - 7, s, 7);
+        }
+      } else if (pattern === 'standing_seam') {
+        const cols = 6;
+        const cw = s / cols;
+        for (let c = 0; c < cols; c++) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(c * cw, 0, 8, s);
+        }
+      } else {
+        for (let i = 0; i < 3000; i++) {
+          const x = (i * 73) % s;
+          const y = (i * 149) % s;
+          ctx.fillStyle = i % 2 === 0 ? '#c8c8c8' : '#3e3e3e';
           ctx.fillRect(x, y, 4, 4);
         }
       }
     },
     repeatX,
     repeatY,
+    true,
   );
 }
 
@@ -512,29 +632,238 @@ export function getSolarPanelTexture(): THREE.CanvasTexture {
 
 export function getTerrainGrassTexture(soilHex: string): THREE.CanvasTexture {
   return makeCanvasTexture(
-    `grass_${soilHex}`,
+    `grass_v2_${soilHex}`,
+    512,
+    (ctx, s) => {
+      // Natural warm Adriatic / Mediterranean meadow base
+      ctx.fillStyle = '#5c7448';
+      ctx.fillRect(0, 0, s, s);
+
+      // Soft organic lawn mottling (avoids artificial flat green plastic)
+      for (let m = 0; m < 65; m++) {
+        const mx = (m * 131 + 19) % s;
+        const my = (m * 197 + 43) % s;
+        const mr = 30 + (m % 5) * 16;
+        const rg = ctx.createRadialGradient(mx, my, 2, mx, my, mr);
+        const tint =
+          m % 3 === 0
+            ? 'rgba(118,144,82,0.22)'
+            : m % 3 === 1
+              ? 'rgba(62,85,46,0.24)'
+              : 'rgba(138,136,92,0.16)';
+        rg.addColorStop(0, tint);
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
+      }
+
+      // Fine organic grass blades & subtle soil texture
+      for (let i = 0; i < 4200; i++) {
+        const x = (i * 97 + ((i >> 4) * 29)) % s;
+        const y = (i * 163 + ((i >> 3) * 17)) % s;
+        ctx.fillStyle =
+          i % 5 === 0
+            ? 'rgba(145,168,104,0.26)'
+            : i % 5 === 1
+              ? 'rgba(54,74,40,0.28)'
+              : i % 5 === 2
+                ? 'rgba(165,158,110,0.18)'
+                : `${soilHex}26`;
+        ctx.fillRect(x, y, 2, 5);
+      }
+    },
+    14,
+    14,
+  );
+}
+
+/**
+ * Warm Dalmatian / Brač-style cut limestone paving tiles for sun decks, terraces and walkways.
+ */
+export function getLimestonePavingTexture(repeatX = 4, repeatY = 3): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'limestone_paving_v2',
+    512,
+    (ctx, s) => {
+      // Grout joints
+      ctx.fillStyle = '#a7a092';
+      ctx.fillRect(0, 0, s, s);
+      const rows = 4;
+      const cols = 4;
+      const rh = s / rows;
+      const cw = s / cols;
+
+      const palette = ['#ddd6c9', '#d6cfc1', '#e2dcd0', '#cfc8b9', '#dad3c5'];
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (cw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const x = c * cw + offset;
+          const y = r * rh;
+          ctx.fillStyle = palette[Math.abs(r * 7 + c * 11) % palette.length];
+          ctx.fillRect(x + 2.5, y + 2.5, cw - 5, rh - 5);
+          // Subtle natural travertine veining
+          ctx.fillStyle = 'rgba(110,100,85,0.06)';
+          ctx.fillRect(x + 6, y + rh * 0.38, cw - 14, 4);
+          ctx.fillStyle = 'rgba(255,252,245,0.09)';
+          ctx.fillRect(x + 4, y + 4, cw - 8, 3);
+        }
+      }
+      // Natural mineral micro-pores
+      for (let i = 0; i < 1600; i++) {
+        const x = (i * 83) % s;
+        const y = (i * 151) % s;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(90,82,70,0.06)' : 'rgba(255,255,255,0.07)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    },
+    repeatX,
+    repeatY,
+  );
+}
+
+/**
+ * Dalmatian carved dry-stone wall texture for garden perimeter plinths & retaining walls.
+ */
+export function getDryStoneWallTexture(repeatX = 3, repeatY = 1): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'dalmatian_stone_wall',
+    512,
+    (ctx, s) => {
+      ctx.fillStyle = '#8b8579';
+      ctx.fillRect(0, 0, s, s);
+      const rows = 6;
+      const rh = s / rows;
+      const stoneCols = ['#cbc4b6', '#bfb7a8', '#d4cec0', '#b5ad9e', '#c8c0b0'];
+      for (let r = 0; r < rows; r++) {
+        let x = -((r * 47) % 80);
+        let idx = r * 13;
+        while (x < s) {
+          const w = 54 + ((idx * 37) % 68);
+          ctx.fillStyle = stoneCols[idx % stoneCols.length];
+          ctx.fillRect(x + 2, r * rh + 2, w - 4, rh - 4);
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          ctx.fillRect(x + 3, r * rh + 3, w - 6, 4);
+          ctx.fillStyle = 'rgba(30,26,20,0.18)';
+          ctx.fillRect(x + 2, (r + 1) * rh - 5, w - 4, 3);
+          x += w;
+          idx++;
+        }
+      }
+    },
+    repeatX,
+    repeatY,
+  );
+}
+
+/**
+ * Mediterranean turquoise ceramic mosaic pool bottom with subtle sunlit caustics.
+ */
+export function getPoolMosaicTexture(repeatX = 5, repeatY = 3): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'pool_mosaic_caustics',
     256,
     (ctx, s) => {
-      ctx.fillStyle = '#4e6b40';
+      ctx.fillStyle = '#176c8a';
       ctx.fillRect(0, 0, s, s);
-      // Subtle organic grass & contour speckles
-      for (let i = 0; i < 800; i++) {
-        const x = (i * 67) % s;
-        const y = (i * 127) % s;
-        ctx.fillStyle =
-          i % 4 === 0
-            ? 'rgba(105,138,78,0.26)'
-            : i % 4 === 1
-              ? 'rgba(54,78,42,0.28)'
-              : `${soilHex}33`;
-        ctx.fillRect(x, y, 4, 4);
+      const step = 16;
+      for (let y = 0; y < s; y += step) {
+        for (let x = 0; x < s; x += step) {
+          const shade = (x * 3 + y * 5) % 4;
+          ctx.fillStyle =
+            shade === 0 ? '#1b82a3' : shade === 1 ? '#157294' : shade === 2 ? '#2394b5' : '#126585';
+          ctx.fillRect(x + 1, y + 1, step - 2, step - 2);
+        }
       }
-      // Faint architectural survey grid (1m cues)
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(0, 0, s, s);
+      // Subtle sunlit caustic shimmer webs
+      ctx.strokeStyle = 'rgba(180,245,255,0.22)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) {
+        const cx = (i * 53 + 20) % s;
+        const cy = (i * 89 + 30) % s;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 26, 14, (i * 0.7) % Math.PI, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     },
-    18,
-    18,
+    repeatX,
+    repeatY,
+  );
+}
+
+/**
+ * Seamless tileable water ripple bump map (animated by scrolling UV offset in Viewport3D!).
+ */
+export function createWaterRippleBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const u = (x / size) * Math.PI * 2;
+        const v = (y / size) * Math.PI * 2;
+        // Seamless multi-frequency Mediterranean pool wave heightfield
+        const w1 = Math.sin(u * 3 + v * 2);
+        const w2 = Math.cos(u * 5 - v * 4) * 0.6;
+        const w3 = Math.sin(u * 2 - v * 6) * 0.45;
+        const w4 = Math.cos(u * 8 + v * 7) * 0.25;
+        const val = Math.max(0, Math.min(255, Math.round(128 + (w1 + w2 + w3 + w4) * 48)));
+        const idx = (y * size + x) * 4;
+        img.data[idx] = val;
+        img.data[idx + 1] = val;
+        img.data[idx + 2] = val;
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.5, 2.2);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
+/**
+ * Soft Contact Ambient Occlusion (AO) alpha texture that grounds buildings, pools & terraces into the terrain.
+ */
+export function getContactAoTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'contact_ao_soft',
+    256,
+    (ctx, s) => {
+      ctx.clearRect(0, 0, s, s);
+      const grad = ctx.createRadialGradient(s / 2, s / 2, s * 0.16, s / 2, s / 2, s * 0.49);
+      grad.addColorStop(0, 'rgba(12,14,18,0.48)');
+      grad.addColorStop(0.62, 'rgba(12,14,18,0.26)');
+      grad.addColorStop(1, 'rgba(12,14,18,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, s, s);
+    },
+    1,
+    1,
+  );
+}
+
+export function getAsphaltTexture(repeatX = 12, repeatY = 2): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'asphalt_road_v2',
+    256,
+    (ctx, s) => {
+      ctx.fillStyle = '#383b40';
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 2400; i++) {
+        const x = (i * 73 + ((i >> 4) * 19)) % s;
+        const y = (i * 139 + ((i >> 3) * 11)) % s;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    },
+    repeatX,
+    repeatY,
   );
 }

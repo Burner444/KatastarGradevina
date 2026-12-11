@@ -89,7 +89,7 @@ export function savePublicBaseUrl(url: string): void {
   }
 }
 
-export const DEFAULT_PRODUCTION_URL = 'https://struktura-3d.antic-mate.workers.dev';
+export const DEFAULT_PRODUCTION_URL = 'https://katastargradevina.antic-mate.workers.dev';
 
 export function getDefaultShareBaseUrl(): string {
   const origin = window.location.origin;

@@ -25,6 +25,7 @@ import { getCompassDirectionHr } from '../engine/geolocation';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
+import { createSkyEnvironmentRig, type SkyEnvironmentRig } from '../scene/skyEnvironment';
 import { computeSolarState, formatSolarHour } from '../scene/solar';
 import type {
   BomReport,
@@ -121,6 +122,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [rulerActive, setRulerActive] = useState(false);
   const [rulerPoints, setRulerPoints] = useState<[number, number, number][]>([]);
   const rulerGroupRef = useRef<THREE.Group | null>(null);
+  const skyRigRef = useRef<SkyEnvironmentRig | null>(null);
+  const lastEnvKeyRef = useRef<string>('');
 
   const seaViewAnalysis = useMemo(
     () => (config.siteLocation ? analyzeSeaViewByFloor(config, config.siteLocation) : []),
@@ -392,43 +395,53 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.03;
+    renderer.toneMappingExposure = 1.06;
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
+
+    // Physical 3D Sky Dome, Starry Night Dome & PMREM HDRI Reflection Rig
+    const skyRig = createSkyEnvironmentRig(scene);
+    skyRigRef.current = skyRig;
+    skyRig.updateSun([18, 26, 16], 46, false, false);
+    scene.environment = skyRig.rebuildEnvironment(renderer, false);
+    lastEnvKeyRef.current = 'day_mid';
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.maxPolarAngle = Math.PI * 0.6;
+    controls.maxPolarAngle = Math.PI * 0.56;
     controls.minDistance = 4;
-    controls.maxDistance = 115;
+    controls.maxDistance = 125;
     controls.target.set(0, 3.0, 0);
     controls.update();
     controlsRef.current = controls;
 
-    // Gallery Daylight Studio Lighting
-    const hemiLight = new THREE.HemisphereLight('#ffffff', '#d4d0c5', 1.08);
-    hemiLight.position.set(0, 32, 0);
+    // Crisp Mediterranean ArchViz Lighting (Sun + Warm Ground Hemisphere + Sky Fill)
+    const hemiLight = new THREE.HemisphereLight('#f2f8ff', '#a99e8b', 0.92);
+    hemiLight.position.set(0, 38, 0);
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const sunLight = new THREE.DirectionalLight('#fffaf0', 2.05);
+    const isMobileViewport = window.innerWidth < 768;
+    const shadowRes = isMobileViewport ? 2048 : 4096;
+    const sunLight = new THREE.DirectionalLight('#fff8eb', 2.25);
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.mapSize.width = shadowRes;
+    sunLight.shadow.mapSize.height = shadowRes;
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 150;
-    sunLight.shadow.camera.left = -48;
-    sunLight.shadow.camera.right = 48;
-    sunLight.shadow.camera.top = 48;
-    sunLight.shadow.camera.bottom = -48;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.camera.far = 160;
+    sunLight.shadow.camera.left = -32;
+    sunLight.shadow.camera.right = 32;
+    sunLight.shadow.camera.top = 32;
+    sunLight.shadow.camera.bottom = -32;
+    sunLight.shadow.bias = -0.0002;
+    sunLight.shadow.normalBias = 0.035;
     scene.add(sunLight);
     sunLightRef.current = sunLight;
 
-    const fillLight = new THREE.DirectionalLight('#dce8f5', 0.42);
-    fillLight.position.set(-16, 12, -14);
+    const fillLight = new THREE.DirectionalLight('#cce2ff', 0.45);
+    fillLight.position.set(-18, 14, -16);
     scene.add(fillLight);
 
     const resizeObserver = new ResizeObserver(() => {
@@ -543,6 +556,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             }
           });
         }
+
+        // Gentle live Mediterranean swimming pool water ripple shimmer
+        if (h.waterBumpTextures.length > 0) {
+          h.waterBumpTextures.forEach((wt) => {
+            wt.offset.x = (wt.offset.x + dt * 0.032) % 1;
+            wt.offset.y = (wt.offset.y + dt * 0.021) % 1;
+          });
+        }
       }
 
       renderer.render(scene, camera);
@@ -557,6 +578,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         handlesRef.current.dispose();
         handlesRef.current = null;
       }
+      if (skyRigRef.current) {
+        skyRigRef.current.dispose();
+        skyRigRef.current = null;
+      }
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -565,25 +590,47 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
   }, []);
 
-  // Update Astronomical Sun Position, Sky Atmosphere & Dynamic Interior Dusk Lamps!
+  // Update Astronomical Sun Position, 3D Physical Sky Dome, PMREM HDRI & Dynamic Interior Dusk Lamps!
   useEffect(() => {
     const scene = sceneRef.current;
     const sun = sunLightRef.current;
     const hemi = hemiLightRef.current;
+    const renderer = rendererRef.current;
+    const skyRig = skyRigRef.current;
     if (!scene || !sun || !hemi) return;
+
+    const isDarkTech = inspection.viewMode === 'thermal' || inspection.viewMode === 'xray_rebar';
+    const isNight = Boolean(inspection.nightMode) && !isDarkTech;
 
     const bgHex =
       inspection.viewMode === 'thermal'
         ? '#0B0C12'
         : inspection.viewMode === 'xray_rebar'
           ? '#16181C'
-          : inspection.nightMode
-            ? '#0d1524'
+          : isNight
+            ? '#0c1528'
             : solar.skyColorHex;
+
     scene.background = new THREE.Color(bgHex);
-    scene.fog = config.siteLocation
-      ? new THREE.Fog(bgHex, 78, 225)
-      : new THREE.Fog(bgHex, 52, 132);
+    scene.fog = isDarkTech
+      ? new THREE.Fog(bgHex, 60, 160)
+      : config.siteLocation
+        ? new THREE.FogExp2(isNight ? '#0e1930' : solar.skyColorHex, isNight ? 0.0038 : 0.0024)
+        : new THREE.FogExp2(isNight ? '#0e1930' : solar.skyColorHex, isNight ? 0.0055 : 0.0036);
+
+    // Dynamically tighten shadow camera bounds for ultra-crisp shadows on house vs full site/complex
+    const needsWideShadow = Boolean(
+      config.siteLocation?.neighborBuildings?.length ||
+        (config.complexBuildings && config.complexBuildings.length > 0),
+    );
+    const frustum = needsWideShadow ? 62 : 30;
+    if (sun.shadow.camera.right !== frustum) {
+      sun.shadow.camera.left = -frustum;
+      sun.shadow.camera.right = frustum;
+      sun.shadow.camera.top = frustum;
+      sun.shadow.camera.bottom = -frustum;
+      sun.shadow.camera.updateProjectionMatrix();
+    }
 
     if (inspection.viewMode === 'thermal') {
       hemi.intensity = 0.55;
@@ -593,20 +640,40 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       hemi.intensity = 0.72;
       sun.intensity = 1.25;
       sun.color.set('#ffffff');
-    } else if (inspection.nightMode) {
-      hemi.intensity = 0.24;
-      sun.intensity = 0.36;
+    } else if (isNight) {
+      hemi.intensity = 0.22;
+      sun.intensity = 0.34;
       sun.color.set('#7a9ad1');
     } else {
-      hemi.intensity = solar.hemiIntensity;
-      sun.intensity = solar.sunIntensity;
+      hemi.intensity = Math.max(0.55, solar.hemiIntensity * 0.9);
+      sun.intensity = solar.sunIntensity * 1.1;
       sun.color.set(solar.sunColorHex);
     }
 
-    if (inspection.nightMode) {
+    if (isNight) {
       sun.position.set(-18, 24, -14);
     } else {
       sun.position.set(...solar.position);
+    }
+
+    // Update 3D Physical Sky Dome + rebuild PMREM HDRI reflection map on lighting regime transitions
+    if (skyRig) {
+      skyRig.updateSun(solar.position, solar.elevationDeg, isNight, isDarkTech);
+      const envKey = isDarkTech
+        ? 'tech'
+        : isNight
+          ? 'night'
+          : solar.elevationDeg < 22
+            ? 'day_golden'
+            : 'day_mid';
+      if (renderer && envKey !== lastEnvKeyRef.current) {
+        lastEnvKeyRef.current = envKey;
+        if (isDarkTech) {
+          scene.environment = null;
+        } else {
+          scene.environment = skyRig.rebuildEnvironment(renderer, isNight);
+        }
+      }
     }
 
     // Dynamically adjust warm interior ceiling lights at dusk/evening & Night LED Mode!
@@ -615,12 +682,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       handles.interiorLights.forEach((light) => {
         light.intensity =
           inspection.viewMode === 'realistic' || inspection.viewMode === 'section'
-            ? (inspection.nightMode ? 2.35 : solar.interiorLampIntensity) *
+            ? (inspection.nightMode ? 2.45 : solar.interiorLampIntensity) *
               (inspection.walkthroughActive ? 1.5 : 1.0)
             : 0;
       });
     }
-  }, [inspection.viewMode, inspection.walkthroughActive, inspection.nightMode, solar, config.siteLocation]);
+  }, [
+    inspection.viewMode,
+    inspection.walkthroughActive,
+    inspection.nightMode,
+    solar,
+    config.siteLocation,
+    config.complexBuildings,
+  ]);
 
   // Smooth Clipping Plane Updates
   useEffect(() => {
