@@ -6,7 +6,9 @@ import {
   Building2,
   Camera,
   CloudSnow,
+  Columns2,
   Compass,
+  Download,
   Eye,
   Footprints,
   MapPin,
@@ -16,6 +18,7 @@ import {
   RotateCcw,
   Ruler,
   Sun,
+  Sunset,
   Waves,
   Wind,
   X,
@@ -121,6 +124,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
   const [rulerActive, setRulerActive] = useState(false);
   const [rulerPoints, setRulerPoints] = useState<[number, number, number][]>([]);
+  const [splitState, setSplitState] = useState<{
+    preset: 'thermal' | 'xray_rebar' | 'night';
+    leftUrl: string;
+    rightUrl: string;
+    leftLabel: string;
+    rightLabel: string;
+    ratio: number;
+  } | null>(null);
+  const splitDraggingRef = useRef(false);
   const rulerGroupRef = useRef<THREE.Group | null>(null);
   const skyRigRef = useRef<SkyEnvironmentRig | null>(null);
   const lastEnvKeyRef = useRef<string>('');
@@ -253,6 +265,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         setOpenPopover('none');
         setRulerActive(false);
         setRulerPoints([]);
+        setSplitState(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -564,6 +577,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             wt.offset.y = (wt.offset.y + dt * 0.021) % 1;
           });
         }
+      }
+
+      if (skyRigRef.current) {
+        skyRigRef.current.updateClouds(dt);
       }
 
       renderer.render(scene, camera);
@@ -962,6 +979,179 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
     ctrl.update();
     setOpenPopover('none');
+  };
+
+  // Instant 3D Before / After Split-Screen Capture (Realistic Day vs Thermal / X-Ray / Night LED!)
+  const captureSplitCompare = (preset: 'thermal' | 'xray_rebar' | 'night') => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    const sun = sunLightRef.current;
+    const hemi = hemiLightRef.current;
+    const skyRig = skyRigRef.current;
+    const prevHandles = handlesRef.current;
+    if (!renderer || !scene || !camera || !sun || !hemi || !prevHandles) return;
+
+    const savedBg = scene.background;
+    const savedFog = scene.fog;
+    const savedEnv = scene.environment;
+    const savedSunPos = sun.position.clone();
+    const savedSunColor = sun.color.clone();
+    const savedSunInt = sun.intensity;
+    const savedHemiInt = hemi.intensity;
+
+    const activePlanes = [clipPlaneYRef.current, clipPlaneXRef.current];
+    const renderVariant = (variantInsp: InspectionSettings, modeKey: 'day' | 'thermal' | 'xray_rebar' | 'night'): string => {
+      const built = buildBuildingScene(
+        config,
+        structural,
+        physics,
+        visiblePhase,
+        variantInsp,
+        activePlanes,
+      );
+      scene.add(built.root);
+
+      const isTech = modeKey === 'thermal' || modeKey === 'xray_rebar';
+      const isNight = modeKey === 'night';
+      const daySolar = computeSolarState(
+        modeKey === 'day' && inspection.nightMode ? 13.5 : inspection.sunHour,
+        inspection.sunSeason,
+        config.climateZone,
+        36,
+        config.siteLocation,
+      );
+
+      if (modeKey === 'thermal') {
+        scene.background = new THREE.Color('#0B0C12');
+        scene.fog = new THREE.Fog('#0B0C12', 60, 160);
+        scene.environment = null;
+        hemi.intensity = 0.55;
+        sun.intensity = 0.9;
+        sun.color.set('#ffffff');
+      } else if (modeKey === 'xray_rebar') {
+        scene.background = new THREE.Color('#16181C');
+        scene.fog = new THREE.Fog('#16181C', 60, 160);
+        scene.environment = null;
+        hemi.intensity = 0.72;
+        sun.intensity = 1.25;
+        sun.color.set('#ffffff');
+      } else if (isNight) {
+        scene.background = new THREE.Color('#0c1528');
+        scene.fog = new THREE.FogExp2('#0e1930', 0.0045);
+        hemi.intensity = 0.22;
+        sun.intensity = 0.34;
+        sun.color.set('#7a9ad1');
+        sun.position.set(-18, 24, -14);
+        if (skyRig) {
+          skyRig.updateSun(daySolar.position, daySolar.elevationDeg, true, false);
+          scene.environment = skyRig.rebuildEnvironment(renderer, true);
+        }
+      } else {
+        scene.background = new THREE.Color(daySolar.skyColorHex);
+        scene.fog = new THREE.FogExp2(daySolar.skyColorHex, config.siteLocation ? 0.0024 : 0.0036);
+        hemi.intensity = Math.max(0.55, daySolar.hemiIntensity * 0.9);
+        sun.intensity = daySolar.sunIntensity * 1.1;
+        sun.color.set(daySolar.sunColorHex);
+        sun.position.set(...daySolar.position);
+        if (skyRig) {
+          skyRig.updateSun(daySolar.position, daySolar.elevationDeg, false, false);
+          scene.environment = skyRig.rebuildEnvironment(renderer, false);
+        }
+      }
+
+      if (skyRig && isTech) {
+        skyRig.updateSun(daySolar.position, daySolar.elevationDeg, false, true);
+      }
+
+      built.interiorLights.forEach((l) => {
+        l.intensity = isTech ? 0 : isNight ? 2.45 : daySolar.interiorLampIntensity;
+      });
+
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL('image/png');
+      scene.remove(built.root);
+      built.dispose();
+      return url;
+    };
+
+    // Temporarily detach active scene
+    scene.remove(prevHandles.root);
+
+    const leftUrl = renderVariant(
+      { ...inspection, viewMode: 'realistic', nightMode: false },
+      'day',
+    );
+    const rightInsp: InspectionSettings =
+      preset === 'night'
+        ? { ...inspection, viewMode: 'realistic', nightMode: true }
+        : { ...inspection, viewMode: preset, nightMode: false };
+    const rightUrl = renderVariant(rightInsp, preset);
+
+    // Restore original active scene & lighting cleanly
+    scene.add(prevHandles.root);
+    scene.background = savedBg;
+    scene.fog = savedFog;
+    scene.environment = savedEnv;
+    sun.position.copy(savedSunPos);
+    sun.color.copy(savedSunColor);
+    sun.intensity = savedSunInt;
+    hemi.intensity = savedHemiInt;
+    if (skyRig) {
+      const origDarkTech = inspection.viewMode === 'thermal' || inspection.viewMode === 'xray_rebar';
+      skyRig.updateSun(solar.position, solar.elevationDeg, Boolean(inspection.nightMode) && !origDarkTech, origDarkTech);
+    }
+    renderer.render(scene, camera);
+
+    const rightLabels: Record<'thermal' | 'xray_rebar' | 'night', string> = {
+      thermal: 'Termovizija',
+      xray_rebar: 'Armatura (X-Ray)',
+      night: 'Noć LED (21:30)',
+    };
+
+    setSelectedPart(null);
+    setOpenPopover('none');
+    setSplitState((prev) => ({
+      preset,
+      leftUrl,
+      rightUrl,
+      leftLabel: preset === 'night' ? 'Dan (Realistično)' : 'Realistično',
+      rightLabel: rightLabels[preset],
+      ratio: prev?.ratio ?? 0.5,
+    }));
+  };
+
+  const handleDownloadSplitPng = () => {
+    if (!splitState) return;
+    const imgL = new Image();
+    const imgR = new Image();
+    let loaded = 0;
+    const finish = () => {
+      loaded++;
+      if (loaded < 2) return;
+      const w = imgL.width;
+      const h = imgL.height;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      const splitX = Math.round(w * splitState.ratio);
+      ctx.drawImage(imgR, 0, 0, w, h);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, splitX, h);
+      ctx.clip();
+      ctx.drawImage(imgL, 0, 0, w, h);
+      ctx.restore();
+      ctx.fillStyle = '#FCFBF8';
+      ctx.fillRect(splitX - 2, 0, 4, h);
+      downloadDataUrlPng(c.toDataURL('image/png'), config.projectName, `split-${splitState.preset}`);
+    };
+    imgL.onload = finish;
+    imgR.onload = finish;
+    imgL.src = splitState.leftUrl;
+    imgR.src = splitState.rightUrl;
   };
 
   const viewModes: { id: ViewMode; label: string; keyHint: string }[] = [
@@ -2239,31 +2429,111 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <Ruler className="w-3.5 h-3.5" />
           </button>
 
+          {/* INTERACTIVE 3D BEFORE / AFTER SPLIT-SCREEN COMPARE BUTTON */}
           <button
-            onClick={() =>
-              onUpdateInspection({
-                nightMode: !inspection.nightMode,
-                viewMode: !inspection.nightMode ? 'realistic' : inspection.viewMode,
-              })
-            }
-            title="Noćni render mod (21:30 — fasadna LED rasvjeta, podvodno svjetlo bazena i topli interijer)"
-            className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
-              inspection.nightMode
-                ? 'bg-[#B8502A] text-white'
+            onClick={() => {
+              if (splitState) {
+                setSplitState(null);
+              } else {
+                captureSplitCompare(
+                  inspection.viewMode === 'thermal'
+                    ? 'thermal'
+                    : inspection.viewMode === 'xray_rebar'
+                      ? 'xray_rebar'
+                      : 'night',
+                );
+              }
+            }}
+            title="Interaktivni 3D Before/After klizač (Realistično vs. Termovizija / Armatura / Noć LED)"
+            className={`px-2 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1 transition cursor-pointer shrink-0 ${
+              splitState
+                ? 'bg-[#B8502A] text-white font-semibold'
                 : isDarkStage
-                  ? 'text-white/75 hover:bg-white/10'
-                  : 'text-[#53524D] hover:bg-[#141413]/8'
+                  ? 'text-white/80 hover:bg-white/10'
+                  : 'text-[#141413] hover:bg-[#141413]/8'
             }`}
           >
-            <Moon className="w-3.5 h-3.5" />
+            <Columns2 className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Split</span>
           </button>
+
+          <div className={`w-px h-4 mx-0.5 shrink-0 ${hairlineSep}`} />
+
+          {/* 1-CLICK ATMOSPHERE SWITCHER: DAN / ZLATNI SAT / NOĆ LED */}
+          <div
+            className={`flex items-center rounded-full p-0.5 shrink-0 ${
+              isDarkStage ? 'bg-white/10' : 'bg-[#141413]/6'
+            }`}
+          >
+            <button
+              onClick={() =>
+                onUpdateInspection({
+                  nightMode: false,
+                  sunHour: 13.5,
+                  sunSeason: 'summer',
+                  viewMode: inspection.viewMode === 'thermal' || inspection.viewMode === 'xray_rebar' ? 'realistic' : inspection.viewMode,
+                })
+              }
+              title="1-klik: Jadranski dan (13:30)"
+              className={`px-2 py-1 rounded-full text-[10.5px] font-medium flex items-center gap-1 transition cursor-pointer ${
+                !inspection.nightMode && Math.abs(inspection.sunHour - 13.5) < 2.2 && !isDarkStage
+                  ? 'bg-[#141413] text-white'
+                  : isDarkStage
+                    ? 'text-white/75 hover:text-white'
+                    : 'text-[#53524D] hover:text-[#141413]'
+              }`}
+            >
+              <Sun className="w-3 h-3" />
+              <span className="hidden xl:inline">Dan</span>
+            </button>
+            <button
+              onClick={() =>
+                onUpdateInspection({
+                  nightMode: false,
+                  sunHour: 18.8,
+                  sunSeason: 'summer',
+                  viewMode: 'realistic',
+                })
+              }
+              title="1-klik: Zlatni sat (18:50)"
+              className={`px-2 py-1 rounded-full text-[10.5px] font-medium flex items-center gap-1 transition cursor-pointer ${
+                !inspection.nightMode && inspection.sunHour >= 17.5 && !isDarkStage
+                  ? 'bg-[#B8502A] text-white'
+                  : isDarkStage
+                    ? 'text-white/75 hover:text-white'
+                    : 'text-[#53524D] hover:text-[#141413]'
+              }`}
+            >
+              <Sunset className="w-3 h-3" />
+              <span className="hidden xl:inline">Zlatni sat</span>
+            </button>
+            <button
+              onClick={() =>
+                onUpdateInspection({
+                  nightMode: true,
+                  viewMode: 'realistic',
+                })
+              }
+              title="1-klik: Noć LED (21:30 — fasadna LED rasvjeta i bazensko svjetlo)"
+              className={`px-2 py-1 rounded-full text-[10.5px] font-medium flex items-center gap-1 transition cursor-pointer ${
+                inspection.nightMode
+                  ? 'bg-[#B8502A] text-white'
+                  : isDarkStage
+                    ? 'text-white/75 hover:text-white'
+                    : 'text-[#53524D] hover:text-[#141413]'
+              }`}
+            >
+              <Moon className="w-3 h-3" />
+              <span className="hidden xl:inline">Noć</span>
+            </button>
+          </div>
 
           <button
             onClick={() => {
               if (inspection.nightMode) onUpdateInspection({ nightMode: false });
               setOpenPopover((p) => (p === 'sun' ? 'none' : 'sun'));
             }}
-            title="Simulacija sunca po satima (ljeto/zima) i okoliš"
+            title="Detaljna simulacija sunca po satima (06:00 → 20:30), teren, okoliš i namještaj"
             className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
               openPopover === 'sun' || sunCyclePlaying
                 ? 'bg-[#B8502A] text-white'
@@ -2272,10 +2542,119 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   : 'text-[#53524D] hover:bg-[#141413]/8'
             }`}
           >
-            <Sun className="w-3.5 h-3.5" />
+            <Compass className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
+
+      {/* INTERACTIVE 3D BEFORE / AFTER SPLIT-SCREEN OVERLAY */}
+      {splitState && (
+        <div
+          className="absolute inset-0 z-30 select-none overflow-hidden bg-[#141413] cursor-ew-resize"
+          onPointerDown={(e) => {
+            splitDraggingRef.current = true;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0.03, Math.min(0.97, (e.clientX - rect.left) / rect.width));
+            setSplitState((prev) => (prev ? { ...prev, ratio } : null));
+          }}
+          onPointerMove={(e) => {
+            if (!splitDraggingRef.current) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.max(0.03, Math.min(0.97, (e.clientX - rect.left) / rect.width));
+            setSplitState((prev) => (prev ? { ...prev, ratio } : null));
+          }}
+          onPointerUp={() => {
+            splitDraggingRef.current = false;
+          }}
+          onPointerLeave={() => {
+            splitDraggingRef.current = false;
+          }}
+        >
+          {/* Right / After Image */}
+          <img
+            src={splitState.rightUrl}
+            alt={splitState.rightLabel}
+            draggable={false}
+            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          />
+
+          {/* Left / Before Image clipped by slider ratio */}
+          <div
+            className="absolute inset-0 overflow-hidden pointer-events-none"
+            style={{ clipPath: `inset(0 ${Math.round((1 - splitState.ratio) * 1000) / 10}% 0 0)` }}
+          >
+            <img
+              src={splitState.leftUrl}
+              alt={splitState.leftLabel}
+              draggable={false}
+              className="w-full h-full object-cover"
+            />
+          </div>
+
+          {/* Crisp Vertical Divider Line + Drag Knob */}
+          <div
+            className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_12px_rgba(0,0,0,0.7)] pointer-events-none"
+            style={{ left: `${splitState.ratio * 100}%` }}
+          >
+            <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-[#141413]/90 border-2 border-white text-white flex items-center justify-center shadow-xl">
+              <Columns2 className="w-4 h-4 text-[#D9825B]" />
+            </div>
+          </div>
+
+          {/* Left & Right Badges */}
+          <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-[#141413]/80 backdrop-blur text-white text-[11px] font-mono uppercase tracking-[0.08em] pointer-events-none">
+            {splitState.leftLabel}
+          </div>
+          <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-[#B8502A]/90 backdrop-blur text-white text-[11px] font-mono uppercase tracking-[0.08em] pointer-events-none">
+            {splitState.rightLabel}
+          </div>
+
+          {/* Bottom Floating Control Bar for Split-Screen */}
+          <div
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#141413]/90 backdrop-blur-md border border-white/15 text-white text-xs shadow-2xl cursor-default"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {(
+              [
+                ['night', 'Dan vs. Noć LED'],
+                ['thermal', 'Realistično vs. Termovizija'],
+                ['xray_rebar', 'Realistično vs. Armatura'],
+              ] as const
+            ).map(([pId, pLbl]) => (
+              <button
+                key={pId}
+                type="button"
+                onClick={() => captureSplitCompare(pId)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                  splitState.preset === pId
+                    ? 'bg-[#B8502A] text-white font-semibold'
+                    : 'text-white/80 hover:bg-white/10'
+                }`}
+              >
+                {pLbl}
+              </button>
+            ))}
+            <span className="w-px h-4 bg-white/20 mx-0.5" />
+            <button
+              type="button"
+              onClick={handleDownloadSplitPng}
+              className="px-2.5 py-1 rounded-full bg-white/12 hover:bg-white/20 text-[11px] font-medium flex items-center gap-1 cursor-pointer transition"
+              title="Preuzmi sliku usporedbe (PNG)"
+            >
+              <Download className="w-3.5 h-3.5 text-[#D9825B]" />
+              <span>PNG</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSplitState(null)}
+              className="px-2.5 py-1 rounded-full bg-white text-[#141413] hover:bg-white/90 text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Zatvori</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

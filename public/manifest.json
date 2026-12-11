@@ -1,0 +1,20 @@
+{
+  "name": "STRUKTURA 3D — Arhitektonski & Katastarski Simulator",
+  "short_name": "STRUKTURA 3D",
+  "description": "Interaktivni 3D arhitektonski, statički (Eurokod) i investitorski simulator gradnje za Zadar i Zadarsku županiju.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141413",
+  "theme_color": "#141413",
+  "lang": "hr",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -10,10 +10,12 @@ import {
   Layers,
   Lock,
   MapPin,
+  Moon,
   PanelLeft,
   Share2,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
 import { CashflowModal } from './components/CashflowModal';
@@ -120,6 +122,24 @@ export function App() {
 
   // Dedicated mobile workspace navigation
   const [mobilePane, setMobilePane] = useState<MobilePane>('viewport');
+
+  // Dark / Light Architectural Studio UI Theme (persisted in localStorage)
+  const [uiTheme, setUiTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return window.localStorage.getItem('struktura3d.uiTheme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = uiTheme;
+    try {
+      window.localStorage.setItem('struktura3d.uiTheme', uiTheme);
+    } catch {
+      // ignore
+    }
+  }, [uiTheme]);
 
   const [inspection, setInspection] = useState<InspectionSettings>({
     viewMode: 'realistic',
@@ -666,6 +686,22 @@ export function App() {
           >
             <Grid className="w-3.5 h-3.5 text-[#53524D]" />
             <span className="hidden sm:inline">2D Tlocrt</span>
+          </button>
+
+          <button
+            onClick={() => setUiTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            className="p-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-[#53524D] hover:text-[#141413] transition cursor-pointer"
+            title={
+              uiTheme === 'dark'
+                ? 'Prebaci na svijetli Atelier mod sučelja'
+                : 'Prebaci na tamni Architectural Studio mod sučelja'
+            }
+          >
+            {uiTheme === 'dark' ? (
+              <Sun className="w-3.5 h-3.5 text-[#D9825B]" />
+            ) : (
+              <Moon className="w-3.5 h-3.5" />
+            )}
           </button>
 
           <button

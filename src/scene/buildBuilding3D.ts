@@ -33,6 +33,7 @@ import {
   getCltTimberTexture,
   getConcreteBlockTexture,
   getConcreteTexture,
+  getCompassRoseTexture,
   getContactAoTexture,
   getDryStoneWallTexture,
   getFacadeBumpTexture,
@@ -2527,6 +2528,85 @@ export function buildBuildingScene(
       buildingRig.add(aoPlane);
     }
 
+    // OUTDOOR PATIO LOUNGE SET + TEAK TABLE + WARM LANTERN UNDER PERGOLA / SOUTH TERRACE
+    if (visiblePhase >= 7 && !isXray && !isThermal && config.buildingType !== 'steel_hall') {
+      const loungeX = config.hasLWing
+        ? lwSide === 'east'
+          ? -(lwW / 2 + 0.15)
+          : lwW / 2 + 0.15
+        : 0;
+      const loungeZ = L / 2 + facadeInsT + 1.45;
+      const loungeGroup = new THREE.Group();
+      loungeGroup.position.set(loungeX, patioTopY, loungeZ);
+
+      const matTeak = makeMat({ color: '#a5794d', roughness: 0.76 });
+      const matOutAlu = makeMat({ color: '#262a30', metalness: 0.65, roughness: 0.36 });
+      const matOutCushion = makeMat({ color: '#f1ede4', roughness: 0.92 });
+      const matOutPillow = makeMat({ color: '#b8502a', roughness: 0.88 });
+
+      // Outdoor teak dining/lounge table
+      const tTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.75, 0.06, 0.88)), matTeak);
+      tTop.position.set(0, 0.68, 0.08);
+      tTop.castShadow = true;
+      tTop.receiveShadow = true;
+      loungeGroup.add(tTop);
+      for (const lx of [-0.76, 0.76]) {
+        for (const lz of [-0.34, 0.34]) {
+          const leg = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.055, 0.66, 0.055)), matOutAlu);
+          leg.position.set(lx, 0.33, 0.08 + lz);
+          loungeGroup.add(leg);
+        }
+      }
+
+      // Warm table lantern (glows golden in Night LED mode!)
+      const lantern = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.08, 0.09, 0.24, 10)),
+        makeMat({
+          color: isNightLed ? '#ffe0a3' : '#d8d2c7',
+          emissive: isNightLed ? '#ffad42' : '#000000',
+          emissiveIntensity: isNightLed ? 2.4 : 0,
+          roughness: 0.3,
+        }),
+      );
+      lantern.position.set(0, 0.83, 0.08);
+      loungeGroup.add(lantern);
+
+      // Outdoor upholstered sofa bench along north edge + 2 lounge armchairs facing terrace
+      const benchBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.9, 0.34, 0.64)), matOutAlu);
+      benchBase.position.set(0, 0.17, -0.78);
+      benchBase.castShadow = true;
+      loungeGroup.add(benchBase);
+      const benchSeat = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.82, 0.12, 0.6)), matOutCushion);
+      benchSeat.position.set(0, 0.4, -0.76);
+      loungeGroup.add(benchSeat);
+      const benchBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.82, 0.36, 0.12)), matOutCushion);
+      benchBack.position.set(0, 0.62, -1.02);
+      loungeGroup.add(benchBack);
+
+      for (const px of [-0.55, 0.55]) {
+        const pil = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.32, 0.24, 0.1)), matOutPillow);
+        pil.position.set(px, 0.58, -0.92);
+        pil.rotation.x = -0.18;
+        loungeGroup.add(pil);
+      }
+
+      // 2 side outdoor armchairs
+      for (const sx of [-1.28, 1.28]) {
+        const chBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.58, 0.36, 0.58)), matOutAlu);
+        chBase.position.set(sx, 0.18, 0.08);
+        chBase.castShadow = true;
+        loungeGroup.add(chBase);
+        const chCush = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.54, 0.1, 0.54)), matOutCushion);
+        chCush.position.set(sx, 0.41, 0.08);
+        loungeGroup.add(chCush);
+        const chBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.1, 0.36, 0.54)), matOutCushion);
+        chBack.position.set(sx + (sx > 0 ? 0.24 : -0.24), 0.62, 0.08);
+        loungeGroup.add(chBack);
+      }
+
+      buildingRig.add(loungeGroup);
+    }
+
     // BIOCLIMATIC ALU PERGOLA OVER SOUTH TERRACE (Shifts clear of L-Wing!)
     if (config.hasPergola && !isXray && !isThermal) {
       const pergMat = makeMat({ color: '#2b3038', metalness: 0.68, roughness: 0.32 });
@@ -2762,6 +2842,65 @@ export function buildBuildingScene(
       umbCanopy.castShadow = true;
       poolGroup.add(umbCanopy);
 
+      // MEDITERRANEAN SUMMER KITCHEN / BUILT-IN INOX BBQ & BAR STOOLS BESIDE POOL
+      const bbqGroup = new THREE.Group();
+      bbqGroup.position.set(pL / 2 + 0.82, 0.02, 0.15);
+
+      const bbqBody = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.76, 0.88, 2.25)),
+        matPlinth,
+      );
+      bbqBody.position.set(0, 0.44, 0);
+      bbqBody.castShadow = true;
+      bbqBody.receiveShadow = true;
+      bbqGroup.add(bbqBody);
+
+      const bbqCounter = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.84, 0.06, 2.34)),
+        makeMat({ color: '#272b30', roughness: 0.35, metalness: 0.2 }),
+      );
+      bbqCounter.position.set(0, 0.91, 0);
+      bbqCounter.castShadow = true;
+      bbqGroup.add(bbqCounter);
+
+      // Stainless steel grill hood + grate
+      const grillHood = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.56, 0.34, 0.78)),
+        inoxMat,
+      );
+      grillHood.position.set(0.04, 1.1, -0.45);
+      grillHood.castShadow = true;
+      bbqGroup.add(grillHood);
+
+      // Outdoor stainless sink basin + curved faucet
+      const sinkBasin = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.46, 0.03, 0.52)),
+        inoxMat,
+      );
+      sinkBasin.position.set(0, 0.945, 0.55);
+      bbqGroup.add(sinkBasin);
+      const faucet = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.015, 0.018, 0.28, 8)),
+        inoxMat,
+      );
+      faucet.position.set(0.24, 1.08, 0.55);
+      bbqGroup.add(faucet);
+
+      // 2 Outdoor bar stools facing summer kitchen
+      for (const bz of [-0.45, 0.45]) {
+        const sLeg = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.03, 0.14, 0.64, 8)), frameMat);
+        sLeg.position.set(-0.62, 0.32, bz);
+        bbqGroup.add(sLeg);
+        const sTop = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.17, 0.16, 0.06, 12)),
+          makeMat({ color: '#a5794d', roughness: 0.76 }),
+        );
+        sTop.position.set(-0.62, 0.66, bz);
+        bbqGroup.add(sTop);
+      }
+
+      poolGroup.add(bbqGroup);
+
       buildingRig.add(poolGroup);
     }
 
@@ -2896,6 +3035,150 @@ export function buildBuildingScene(
       evGroup.add(evCable);
 
       buildingRig.add(evGroup);
+    }
+
+    // PARKED MODERN ELECTRIC SUV ON NORTH DRIVEWAY (+ LIVE TYPE-2 CABLE TO EV WALLBOX!)
+    if (
+      visiblePhase >= 7 &&
+      !isXray &&
+      !isThermal &&
+      inspection.showEnvironment &&
+      !config.multiUnit?.enabled
+    ) {
+      const carX = config.hasGarage
+        ? config.garageSide === 'west'
+          ? -(W / 2 + (config.garageWidthM ?? 4.2) * 0.5)
+          : W / 2 + (config.garageWidthM ?? 4.2) * 0.5
+        : Math.min(W / 2 - 0.6, 1.5);
+      const carZ = -(L / 2 + facadeInsT + 3.45);
+      const carGroundY = terrainElevationAt(
+        carX,
+        carZ,
+        config.terrainSlopeDeg,
+        config.slopeDirection,
+        config.siteLocation,
+      );
+
+      const carGroup = new THREE.Group();
+      carGroup.position.set(carX, carGroundY, carZ);
+
+      const matCarBody = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: '#d8dce2',
+          metalness: 0.42,
+          roughness: 0.18,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.06,
+          envMapIntensity: 1.85,
+        }),
+      );
+      const matCarGlass = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: '#1b2430',
+          metalness: 0.25,
+          roughness: 0.06,
+          clearcoat: 1.0,
+          envMapIntensity: 2.1,
+        }),
+      );
+      const matCarTrim = makeMat({ color: '#1d2026', roughness: 0.55, metalness: 0.2 });
+      const matRim = makeMat({ color: '#cfd6df', metalness: 0.88, roughness: 0.2, envMapIntensity: 1.5 });
+      const matHeadLed = makeMat({
+        color: '#f5fbff',
+        emissive: '#dbeeff',
+        emissiveIntensity: isNightLed ? 3.2 : 0.8,
+        roughness: 0.1,
+      });
+      const matTailLed = makeMat({
+        color: '#ef4444',
+        emissive: '#ef4444',
+        emissiveIntensity: isNightLed ? 2.6 : 0.5,
+        roughness: 0.15,
+      });
+
+      // Lower chassis & sculpted SUV body
+      const lowerBody = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.86, 0.58, 4.38)), matCarBody);
+      lowerBody.position.set(0, 0.58, 0);
+      lowerBody.castShadow = true;
+      lowerBody.receiveShadow = true;
+      carGroup.add(lowerBody);
+
+      // Matte black rocker skirt & wheel arches
+      const skirt = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.9, 0.16, 4.44)), matCarTrim);
+      skirt.position.set(0, 0.28, 0);
+      carGroup.add(skirt);
+
+      // Sleek tapered glass cabin greenhouse
+      const cabin = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.56, 0.52, 2.28)), matCarGlass);
+      cabin.position.set(0, 1.08, -0.18);
+      cabin.castShadow = true;
+      carGroup.add(cabin);
+
+      const roofCap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.52, 0.06, 2.05)), matCarBody);
+      roofCap.position.set(0, 1.35, -0.18);
+      carGroup.add(roofCap);
+
+      // Front LED daytime bar (+Z facing house) & Rear continuous LED tail light bar (-Z facing street)
+      const headBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.64, 0.06, 0.05)), matHeadLed);
+      headBar.position.set(0, 0.68, 2.19);
+      carGroup.add(headBar);
+
+      const tailBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.66, 0.06, 0.05)), matTailLed);
+      tailBar.position.set(0, 0.72, -2.19);
+      carGroup.add(tailBar);
+
+      // 4 Wheels with metallic alloy rims
+      const tireGeo = trackGeom(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 16));
+      tireGeo.rotateZ(Math.PI / 2);
+      const rimGeo = trackGeom(new THREE.CylinderGeometry(0.22, 0.22, 0.25, 12));
+      rimGeo.rotateZ(Math.PI / 2);
+
+      for (const wx of [-0.88, 0.88]) {
+        for (const wz of [-1.36, 1.38]) {
+          const tire = new THREE.Mesh(tireGeo, matCarTrim);
+          tire.position.set(wx, 0.35, wz);
+          tire.castShadow = true;
+          carGroup.add(tire);
+
+          const rim = new THREE.Mesh(rimGeo, matRim);
+          rim.position.set(wx, 0.35, wz);
+          carGroup.add(rim);
+        }
+      }
+
+      buildingRig.add(carGroup);
+
+      // Live Curved Type-2 Charging Cable connecting EV Wallbox directly to the parked EV SUV!
+      if (config.solarEv?.enabled && config.solarEv?.hasEvCharger) {
+        const wallboxX = config.hasGarage
+          ? config.garageSide === 'west'
+            ? -(W / 2 + 1.4)
+            : W / 2 + 1.4
+          : Math.min(W / 2 - 1.1, 2.2);
+        const wallboxZ = -(L / 2 + facadeInsT + 0.14);
+        const carPortX = carX + (wallboxX >= carX ? 0.94 : -0.94);
+        const carPortZ = carZ + 1.15;
+        const midY = Math.min(carGroundY + 0.14, 0.18);
+
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(wallboxX, 1.12, wallboxZ),
+          new THREE.Vector3(wallboxX, 0.45, wallboxZ - 0.55),
+          new THREE.Vector3((wallboxX + carPortX) / 2, midY, (wallboxZ + carPortZ) / 2),
+          new THREE.Vector3(carPortX, carGroundY + 0.68, carPortZ),
+        ]);
+        const cableGeo = trackGeom(new THREE.TubeGeometry(curve, 22, 0.022, 8, false));
+        const cableMesh = new THREE.Mesh(
+          cableGeo,
+          makeMat({
+            color: '#181b20',
+            emissive: isNightLed ? '#0c4a35' : '#000000',
+            emissiveIntensity: isNightLed ? 0.5 : 0,
+            roughness: 0.72,
+          }),
+        );
+        cableMesh.castShadow = true;
+        buildingRig.add(cableMesh);
+      }
     }
 
     // 3D ARCHITECTURAL INTERIOR FURNITURE & FLOATING OAK/STEEL STAIRCASE
@@ -3235,6 +3518,34 @@ export function buildBuildingScene(
           );
           handrail.rotation.x = -diagAng;
           furnGroup.add(handrail);
+        }
+      }
+
+      // Floor-to-ceiling sheer linen interior curtains framing South sliding glass walls on every floor!
+      const matCurtain = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#f5f2eb',
+          roughness: 0.96,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          clippingPlanes: activeClips,
+        }),
+      );
+      for (let f = 0; f < config.floors; f++) {
+        const yFloor = f * storyStep + 0.04;
+        const curtH = Math.max(1.8, floorH - 0.12);
+        const curtZ = L / 2 - wallT - 0.16;
+        for (const cx of [-innerW * 0.42, -innerW * 0.06, innerW * 0.06, innerW * 0.42]) {
+          // 3 soft pleated vertical folds per drape panel
+          for (let fold = -1; fold <= 1; fold++) {
+            const drape = new THREE.Mesh(
+              trackGeom(new THREE.CylinderGeometry(0.055, 0.065, curtH, 8)),
+              matCurtain,
+            );
+            drape.position.set(cx + fold * 0.11, yFloor + curtH / 2, curtZ + (fold === 0 ? -0.03 : 0.02));
+            furnGroup.add(drape);
+          }
         }
       }
 
@@ -4284,6 +4595,28 @@ function buildArchitecturalEnvironment(
       env.add(shrubGroup);
     }
   }
+
+  // 5. Floating 3D Architectural Ground Compass Rose (aligned with true North / buildingRotationDeg!)
+  const compX = Math.min(halfT - 2.6, parcelX + 2.4);
+  const compZ = Math.min(halfT - 2.6, parcelZ - 0.8);
+  const compY = elev(compX, compZ) + 0.1;
+  const compGeo = trackGeom(new THREE.PlaneGeometry(4.4, 4.4));
+  compGeo.rotateX(-Math.PI / 2);
+  const compMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: getCompassRoseTexture(),
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    }),
+  );
+  const compMesh = new THREE.Mesh(compGeo, compMat);
+  compMesh.position.set(compX, compY, compZ);
+  // Rotate compass so S (North) points to True North when siteLocation has custom buildingRotationDeg
+  if (config.siteLocation) {
+    compMesh.rotation.y = (config.siteLocation.buildingRotationDeg * Math.PI) / 180;
+  }
+  env.add(compMesh);
 
   return env;
 }

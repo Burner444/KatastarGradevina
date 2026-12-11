@@ -5,12 +5,14 @@ export interface SkyEnvironmentRig {
   sky: Sky;
   nightDome: THREE.Mesh;
   stars: THREE.Points;
+  cloudsGroup: THREE.Group;
   updateSun: (
     sunPosition: [number, number, number],
     elevationDeg: number,
     nightMode: boolean,
     isDarkTechnicalMode: boolean,
   ) => void;
+  updateClouds: (dt: number) => void;
   rebuildEnvironment: (renderer: THREE.WebGLRenderer, nightMode: boolean) => THREE.Texture;
   dispose: () => void;
 }
@@ -94,6 +96,63 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
   stars.visible = false;
   scene.add(stars);
 
+  // 4. Slow Drifting Volumetric 3D Mediterranean Clouds (tinted warm at Golden Hour!)
+  const cloudsGroup = new THREE.Group();
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    emissive: '#e8eff8',
+    emissiveIntensity: 0.35,
+    roughness: 1.0,
+    metalness: 0.0,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const cloudPuffGeo = new THREE.SphereGeometry(1, 12, 10);
+
+  interface CloudItem {
+    group: THREE.Group;
+    speedX: number;
+    speedZ: number;
+  }
+  const cloudItems: CloudItem[] = [];
+
+  for (let i = 0; i < 12; i++) {
+    const cg = new THREE.Group();
+    const ang = (i / 12) * Math.PI * 2 + (i % 3) * 0.18;
+    const dist = 85 + (i % 4) * 30;
+    const alt = 48 + (i % 3) * 11;
+    cg.position.set(Math.cos(ang) * dist, alt, Math.sin(ang) * dist);
+
+    const puffCount = 4 + (i % 3);
+    for (let p = 0; p < puffCount; p++) {
+      const puff = new THREE.Mesh(cloudPuffGeo, cloudMat);
+      const sx = 6.5 + ((i * 7 + p * 5) % 7);
+      const sy = 2.4 + ((i + p) % 3) * 0.9;
+      const sz = 5.0 + ((i * 3 + p * 4) % 5);
+      puff.scale.set(sx, sy, sz);
+      puff.position.set((p - (puffCount - 1) / 2) * 5.8, (p % 2) * 1.1, ((p * 3) % 3 - 1) * 2.4);
+      cg.add(puff);
+    }
+    cloudsGroup.add(cg);
+    cloudItems.push({
+      group: cg,
+      speedX: 0.75 + (i % 3) * 0.35,
+      speedZ: 0.22 + (i % 2) * 0.15,
+    });
+  }
+  scene.add(cloudsGroup);
+
+  const updateClouds = (dt: number) => {
+    if (!cloudsGroup.visible) return;
+    for (const c of cloudItems) {
+      c.group.position.x += c.speedX * dt;
+      c.group.position.z += c.speedZ * dt;
+      if (c.group.position.x > 195) c.group.position.x = -195;
+      if (c.group.position.z > 195) c.group.position.z = -195;
+    }
+  };
+
   let envRT: THREE.WebGLRenderTarget | null = null;
   let lastSunDir = new THREE.Vector3(0.4, 0.7, 0.5).normalize();
 
@@ -107,6 +166,7 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
       sky.visible = false;
       nightDome.visible = false;
       stars.visible = false;
+      cloudsGroup.visible = false;
       return;
     }
 
@@ -114,23 +174,29 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
       sky.visible = false;
       nightDome.visible = true;
       stars.visible = true;
+      cloudsGroup.visible = false;
       return;
     }
 
     sky.visible = true;
     nightDome.visible = false;
     stars.visible = false;
+    cloudsGroup.visible = true;
 
     const dir = new THREE.Vector3(sunPosition[0], Math.max(1.2, sunPosition[1]), sunPosition[2]).normalize();
     lastSunDir.copy(dir);
     skyUniforms['sunPosition'].value.copy(dir);
 
-    // Dynamically tune atmospheric scattering: crisp Adriatic blue at noon, warm terracotta gold at low sun
+    // Dynamically tune atmospheric scattering & warm cloud tinting at Golden Hour
     const isGolden = elevationDeg < 22;
     skyUniforms['turbidity'].value = isGolden ? 6.5 : 2.8;
     skyUniforms['rayleigh'].value = isGolden ? 2.4 : 1.55;
     skyUniforms['mieCoefficient'].value = isGolden ? 0.008 : 0.004;
     skyUniforms['mieDirectionalG'].value = isGolden ? 0.88 : 0.8;
+
+    cloudMat.color.set(isGolden ? '#ffe0c2' : '#ffffff');
+    cloudMat.emissive.set(isGolden ? '#ffaa70' : '#dde8f5');
+    cloudMat.emissiveIntensity = isGolden ? 0.42 : 0.32;
   };
 
   /**
@@ -240,13 +306,17 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
     nightMat.dispose();
     starGeo.dispose();
     starMat.dispose();
+    cloudPuffGeo.dispose();
+    cloudMat.dispose();
   };
 
   return {
     sky,
     nightDome,
     stars,
+    cloudsGroup,
     updateSun,
+    updateClouds,
     rebuildEnvironment,
     dispose,
   };

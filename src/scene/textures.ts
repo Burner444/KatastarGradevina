@@ -867,3 +867,82 @@ export function getAsphaltTexture(repeatX = 12, repeatY = 2): THREE.CanvasTextur
     repeatY,
   );
 }
+
+/**
+ * Architectural ground compass rose (S = Sjever/North in terracotta, J/I/Z cardinal rings).
+ */
+export function getCompassRoseTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    'architectural_compass_rose_v1',
+    512,
+    (ctx, s) => {
+      const c = s / 2;
+      ctx.clearRect(0, 0, s, s);
+
+      // Subtle translucent dark backing ring for contrast over both grass & orthophoto
+      ctx.beginPath();
+      ctx.arc(c, c, s * 0.44, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(20, 20, 19, 0.34)';
+      ctx.fill();
+
+      // Crisp architectural concentric rings
+      ctx.strokeStyle = 'rgba(252, 251, 248, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(c, c, s * 0.41, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(252, 251, 248, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(c, c, s * 0.32, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Degree ticks
+      for (let deg = 0; deg < 360; deg += 15) {
+        const rad = (deg * Math.PI) / 180;
+        const inner = deg % 45 === 0 ? s * 0.34 : s * 0.38;
+        ctx.strokeStyle = deg === 0 ? '#D9825B' : 'rgba(252, 251, 248, 0.55)';
+        ctx.lineWidth = deg % 45 === 0 ? 4 : 2;
+        ctx.beginPath();
+        ctx.moveTo(c + Math.sin(rad) * inner, c - Math.cos(rad) * inner);
+        ctx.lineTo(c + Math.sin(rad) * (s * 0.41), c - Math.cos(rad) * (s * 0.41));
+        ctx.stroke();
+      }
+
+      // North terracotta pointer needle (points toward -Z on PlaneGeometry rotated -PI/2 around X)
+      ctx.fillStyle = '#D9825B';
+      ctx.beginPath();
+      ctx.moveTo(c, c - s * 0.31);
+      ctx.lineTo(c + 24, c);
+      ctx.lineTo(c, c - 14);
+      ctx.lineTo(c - 24, c);
+      ctx.closePath();
+      ctx.fill();
+
+      // South cream counter-needle
+      ctx.fillStyle = 'rgba(252, 251, 248, 0.78)';
+      ctx.beginPath();
+      ctx.moveTo(c, c + s * 0.28);
+      ctx.lineTo(c + 18, c);
+      ctx.lineTo(c, c + 12);
+      ctx.lineTo(c - 18, c);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cardinal letters (Croatian: S / J / I / Z)
+      ctx.font = '700 44px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#D9825B';
+      ctx.fillText('S', c, c - s * 0.36);
+      ctx.fillStyle = '#FCFBF8';
+      ctx.font = '600 34px Inter, sans-serif';
+      ctx.fillText('J', c, c + s * 0.365);
+      ctx.fillText('I', c + s * 0.365, c);
+      ctx.fillText('Z', c - s * 0.365, c);
+    },
+    1,
+    1,
+  );
+}

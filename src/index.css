@@ -176,6 +176,109 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
+/* ========================================================================= */
+/* ARCHITECTURAL DARK STUDIO UI THEME (html[data-theme='dark'])             */
+/* Preserves 3D WebGL canvas & imagery untouched while transforming UI chrome*/
+/* ========================================================================= */
+html[data-theme='dark'],
+html[data-theme='dark'] body {
+  color-scheme: dark;
+  background-color: #111317;
+  color: #f2f0ea;
+}
+
+html[data-theme='dark'] .bg-\[\#FCFBF8\],
+html[data-theme='dark'] .bg-white {
+  background-color: #171a20 !important;
+}
+
+html[data-theme='dark'] .bg-\[\#F6F5F1\],
+html[data-theme='dark'] .bg-\[\#F5F4F0\] {
+  background-color: #1e222a !important;
+}
+
+html[data-theme='dark'] .bg-\[\#EFEDE8\],
+html[data-theme='dark'] .bg-\[\#EAE8E2\],
+html[data-theme='dark'] .bg-\[\#E4E1D9\] {
+  background-color: #262b35 !important;
+}
+
+html[data-theme='dark'] .text-\[\#141413\],
+html[data-theme='dark'] .text-\[\#2A2927\] {
+  color: #f2f0ea !important;
+}
+
+html[data-theme='dark'] .text-\[\#53524D\],
+html[data-theme='dark'] .text-\[\#6B6A64\] {
+  color: #b5b2a8 !important;
+}
+
+html[data-theme='dark'] .text-\[\#87857E\],
+html[data-theme='dark'] .text-\[\#7A7972\] {
+  color: #8f8d85 !important;
+}
+
+html[data-theme='dark'] .border-\[\#141413\]\/10,
+html[data-theme='dark'] .border-\[\#141413\]\/12,
+html[data-theme='dark'] .border-\[\#141413\]\/15,
+html[data-theme='dark'] .border-\[\#141413\]\/20,
+html[data-theme='dark'] .border-\[\#141413\]\/8 {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-theme='dark'] .divide-\[\#141413\]\/8 > :not(:last-child),
+html[data-theme='dark'] .divide-\[\#141413\]\/10 > :not(:last-child) {
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-theme='dark'] .bg-\[\#141413\] {
+  background-color: #d9825b !important;
+  color: #141413 !important;
+}
+
+html[data-theme='dark'] .bg-\[\#141413\]:hover,
+html[data-theme='dark'] .hover\:bg-\[\#2b2a28\]:hover {
+  background-color: #e4946e !important;
+}
+
+html[data-theme='dark'] .bg-\[\#141413\] svg {
+  color: #141413 !important;
+}
+
+html[data-theme='dark'] .hover\:bg-\[\#EFEDE8\]:hover,
+html[data-theme='dark'] .hover\:bg-\[\#141413\]\/6:hover,
+html[data-theme='dark'] .hover\:bg-\[\#141413\]\/8:hover {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme='dark'] .spatial-dock {
+  background: rgba(20, 23, 29, 0.88);
+  border-color: rgba(255, 255, 255, 0.13);
+  color: #f2f0ea;
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme='dark'] input[type='range'] {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme='dark'] input[type='range']::-webkit-slider-thumb {
+  background: #f2f0ea;
+  border-color: #171a20;
+}
+
+html[data-theme='dark'] .arch-toggle {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme='dark'] .arch-toggle[data-checked='true'] {
+  background: #d9825b;
+}
+
+html[data-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
 @media print {
   body {
     background: #ffffff !important;
