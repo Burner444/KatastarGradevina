@@ -11,12 +11,14 @@ import {
   MapPin,
   PanelLeft,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { ComplexStudioModal } from './components/ComplexStudioModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
+import { OptimizerModal } from './components/OptimizerModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
 import { SiteLocationModal } from './components/SiteLocationModal';
@@ -65,6 +67,7 @@ export function App() {
   const [showCashflow, setShowCashflow] = useState(false);
   const [showTender, setShowTender] = useState(false);
   const [showComplex, setShowComplex] = useState(false);
+  const [showOptimizer, setShowOptimizer] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
@@ -301,6 +304,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showOptimizer) setShowOptimizer(false);
         else if (showComplex) setShowComplex(false);
         else if (showTender) setShowTender(false);
         else if (showCashflow) setShowCashflow(false);
@@ -337,6 +341,8 @@ export function App() {
         setShowCashflow((v) => !v);
       } else if (e.key.toLowerCase() === 'n') {
         setShowComplex((v) => !v);
+      } else if (e.key.toLowerCase() === 'o') {
+        setShowOptimizer((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -363,6 +369,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showOptimizer,
     showComplex,
     showTender,
     showCashflow,
@@ -514,6 +521,15 @@ export function App() {
             title="Pokreni strogu gradnju korak po korak od parcele i temelja"
           >
             Od temelja
+          </button>
+
+          <button
+            onClick={() => setShowOptimizer(true)}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#B8502A]/35 bg-[#B8502A]/[0.06] hover:bg-[#B8502A]/[0.13] text-xs font-medium text-[#141413] transition cursor-pointer"
+            title="Pametni optimizator troškova, statike i ROI-a (tipka O)"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#B8502A]" />
+            <span className="hidden 2xl:inline">Optimizator</span>
           </button>
 
           <button
@@ -694,6 +710,7 @@ export function App() {
               onOpenCashflow={() => setShowCashflow(true)}
               onOpenTender={() => setShowTender(true)}
               onOpenComplex={() => setShowComplex(true)}
+              onOpenOptimizer={() => setShowOptimizer(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -784,6 +801,7 @@ export function App() {
                 onOpenCashflow={() => setShowCashflow(true)}
                 onOpenTender={() => setShowTender(true)}
                 onOpenComplex={() => setShowComplex(true)}
+                onOpenOptimizer={() => setShowOptimizer(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -879,6 +897,24 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* SMART 1-CLICK COST, STATICS & ROI OPTIMIZER MODAL */}
+      {showOptimizer && (
+        <OptimizerModal
+          config={config}
+          zadarZone={zadarZone}
+          includePermits={includePermits}
+          onApplyConfig={(nextCfg) => {
+            setConfig(structuredClone(nextCfg));
+            setActiveSavedId(null);
+          }}
+          onCompareProposal={(label, proposalCfg) => {
+            setCompareInitialB({ label, config: structuredClone(proposalCfg) });
+            setShowCompare(true);
+          }}
+          onClose={() => setShowOptimizer(false)}
         />
       )}
 

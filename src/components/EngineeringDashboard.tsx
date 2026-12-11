@@ -10,6 +10,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Sparkles,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -68,6 +69,7 @@ interface EngineeringDashboardProps {
   onOpenCashflow?: () => void;
   onOpenTender?: () => void;
   onOpenComplex?: () => void;
+  onOpenOptimizer?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -104,6 +106,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenCashflow,
   onOpenTender,
   onOpenComplex,
+  onOpenOptimizer,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -844,8 +847,22 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Action buttons: Gantt & Cash-Flow Studio + PDF Investor Feasibility */}
+                {/* Action buttons: Smart Optimizer + Gantt & Cash-Flow Studio + Complex + PDF Investor Feasibility */}
               <div className="space-y-2">
+                {onOpenOptimizer && (
+                  <button
+                    type="button"
+                    onClick={onOpenOptimizer}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#B8502A]/[0.09] hover:bg-[#B8502A]/[0.15] border border-[#B8502A]/35 text-[#141413] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#B8502A]" />
+                      Pametni optimizator (-15% / ROI &gt; 22%)
+                    </span>
+                    <span className="font-mono text-[10px] text-[#B8502A]">O</span>
+                  </button>
+                )}
+
                 {onOpenCashflow && (
                   <button
                     type="button"
