@@ -161,6 +161,7 @@ export function buildBuildingScene(
 
   const isXray = inspection.viewMode === 'xray_rebar';
   const isThermal = inspection.viewMode === 'thermal';
+  const isNightLed = Boolean(inspection.nightMode) && !isXray && !isThermal;
   const activeClips =
     inspection.viewMode === 'section' ? clippingPlanes : [];
 
@@ -396,11 +397,13 @@ export function buildBuildingScene(
       })
     : trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(glazing.tintHex),
+          color: new THREE.Color(isNightLed ? '#ffd89c' : glazing.tintHex),
+          emissive: new THREE.Color(isNightLed ? '#ffad47' : '#000000'),
+          emissiveIntensity: isNightLed ? 0.62 : 0,
           transparent: true,
-          opacity: isXray ? 0.12 : 0.42,
+          opacity: isXray ? 0.12 : isNightLed ? 0.76 : 0.42,
           roughness: 0.08,
-          metalness: 0.12,
+          metalness: isNightLed ? 0.05 : 0.12,
           reflectivity: 0.9,
           side: THREE.DoubleSide,
           clippingPlanes: activeClips,
@@ -2558,12 +2561,14 @@ export function buildBuildingScene(
       poolFloor.position.y = -0.35;
       poolGroup.add(poolFloor);
 
-      // Shimmering translucent Mediterranean turquoise water surface
+      // Shimmering translucent Mediterranean turquoise water surface (+ Underwater LED Glow in Night Mode!)
       const waterMat = trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color('#2ca8c9'),
+          color: new THREE.Color(isNightLed ? '#22e4f0' : '#2ca8c9'),
+          emissive: new THREE.Color(isNightLed ? '#0ea5c6' : '#000000'),
+          emissiveIntensity: isNightLed ? 1.15 : 0,
           transparent: true,
-          opacity: 0.72,
+          opacity: isNightLed ? 0.88 : 0.72,
           roughness: 0.08,
           metalness: 0.05,
           reflectivity: 0.92,
@@ -2573,6 +2578,11 @@ export function buildBuildingScene(
         trackGeom(new THREE.BoxGeometry(pL - 0.04, 0.24, pW - 0.04)),
         waterMat,
       );
+      if (isNightLed) {
+        const poolLedLight = new THREE.PointLight('#22e8f6', 3.6, 15, 1.5);
+        poolLedLight.position.set(0, 0.45, 0);
+        poolGroup.add(poolLedLight);
+      }
       waterMesh.position.y = -0.14;
       poolGroup.add(waterMesh);
 
@@ -2590,6 +2600,98 @@ export function buildBuildingScene(
       }
 
       buildingRig.add(poolGroup);
+    }
+
+    // ARCHITECTURAL NIGHT LED LIGHTING (21:30 — Warm 2700K Up/Down Facade Sconces, Soffit LED Strips & Terrace Glow)
+    if (isNightLed && visiblePhase >= 7) {
+      const ledGroup = new THREE.Group();
+      const matSconceBody = makeMat({ color: '#1f2329', roughness: 0.4, metalness: 0.65 });
+      const matWarmLed = makeMat({
+        color: '#ffe4b5',
+        emissive: '#ffae42',
+        emissiveIntensity: 2.2,
+        roughness: 0.2,
+      });
+      const matBeamCone = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#ffbe66',
+          transparent: true,
+          opacity: 0.16,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+
+      const addWallSconce = (x: number, y: number, z: number) => {
+        const body = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.11, 0.26, 0.1)),
+          matSconceBody,
+        );
+        body.position.set(x, y, z);
+        ledGroup.add(body);
+
+        const lens = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.09, 0.28, 0.08)),
+          matWarmLed,
+        );
+        lens.position.set(x, y, z);
+        ledGroup.add(lens);
+
+        // Subtle upward & downward architectural light wash cones
+        const upCone = new THREE.Mesh(
+          trackGeom(new THREE.ConeGeometry(0.45, 1.35, 10, 1, true)),
+          matBeamCone,
+        );
+        upCone.position.set(x, y + 0.75, z);
+        upCone.rotation.x = Math.PI;
+        ledGroup.add(upCone);
+
+        const downCone = new THREE.Mesh(
+          trackGeom(new THREE.ConeGeometry(0.48, 1.45, 10, 1, true)),
+          matBeamCone,
+        );
+        downCone.position.set(x, y - 0.8, z);
+        ledGroup.add(downCone);
+      };
+
+      const southFaceZ = L / 2 + facadeInsT + 0.06;
+      const northFaceZ = -(L / 2 + facadeInsT + 0.06);
+      const sconceXs = [-W / 2 + 0.45, 0, W / 2 - 0.45];
+
+      for (let f = 0; f < Math.min(config.floors, 4); f++) {
+        const sy = f * storyStep + 1.85;
+        sconceXs.forEach((sx) => {
+          addWallSconce(sx, sy, southFaceZ);
+          if (f === 0) addWallSconce(sx, sy, northFaceZ);
+        });
+      }
+
+      // Continuous warm architectural LED strip along South terrace / balcony soffit & cornice
+      const stripGeo = trackGeom(new THREE.BoxGeometry(W - 0.5, 0.04, 0.06));
+      const southStrip = new THREE.Mesh(stripGeo, matWarmLed);
+      southStrip.position.set(0, floorH - 0.04, southFaceZ + 0.05);
+      ledGroup.add(southStrip);
+
+      if (config.hasBalcony && config.floors >= 2) {
+        const bStrip = new THREE.Mesh(stripGeo, matWarmLed);
+        bStrip.position.set(
+          0,
+          storyStep - 0.08,
+          southFaceZ + (config.balconyDepthM ?? 1.8) - 0.15,
+        );
+        ledGroup.add(bStrip);
+      }
+
+      // Warm exterior point lights casting golden architectural glow on patio & entrance
+      const southPatioLight = new THREE.PointLight('#ffb95c', 3.2, 16, 1.5);
+      southPatioLight.position.set(0, 2.6, southFaceZ + 1.8);
+      ledGroup.add(southPatioLight);
+
+      const northEntryLight = new THREE.PointLight('#ffc470', 2.4, 13, 1.6);
+      northEntryLight.position.set(0, 2.5, northFaceZ - 1.4);
+      ledGroup.add(northEntryLight);
+
+      buildingRig.add(ledGroup);
     }
   }
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Box,
@@ -12,6 +12,7 @@ import {
   FileText,
   Sparkles,
   TrendingUp,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -39,6 +40,9 @@ import {
 import {
   exportApartmentBrochurePdf,
   exportBlankTenderCsv,
+  exportCustomPriceListJson,
+  parseImportedPriceListJson,
+  type BrochureLang,
 } from '../engine/tenderAndBrochure';
 import type {
   BomReport,
@@ -64,6 +68,7 @@ interface EngineeringDashboardProps {
   onToggleIncludePermits: (v: boolean) => void;
   onUpdateUnitPrice: (code: string, newPrice: number) => void;
   onResetUnitPrices: () => void;
+  onImportUnitPrices?: (overrides: Record<string, number>, zone?: ZadarZoneId) => void;
   onUpdateConfig?: (patch: Partial<BuildingConfig>) => void;
   cashflowAssumptions?: CashflowAssumptions;
   onOpenCashflow?: () => void;
@@ -101,6 +106,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onToggleIncludePermits,
   onUpdateUnitPrice,
   onResetUnitPrices,
+  onImportUnitPrices,
   onUpdateConfig,
   cashflowAssumptions,
   onOpenCashflow,
@@ -118,6 +124,28 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [editingVal, setEditingVal] = useState<string>('');
   const [showAllUnits, setShowAllUnits] = useState<boolean>(true);
+  const [brochureLang, setBrochureLang] = useState<BrochureLang>('hr');
+  const [priceImportStatus, setPriceImportStatus] = useState<string | null>(null);
+  const priceFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePriceListFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportUnitPrices) return;
+    try {
+      const text = await file.text();
+      const parsed = parseImportedPriceListJson(text);
+      if (parsed.count === 0) {
+        setPriceImportStatus('Datoteka ne sadrži valjane cijene stavki.');
+        return;
+      }
+      onImportUnitPrices(parsed.overrides, parsed.zadarZone);
+      setPriceImportStatus(`Uvezen vlastiti cjenik (${parsed.count} stavki).`);
+      window.setTimeout(() => setPriceImportStatus(null), 4500);
+    } catch {
+      setPriceImportStatus('Greška pri čitanju JSON cjenika.');
+    }
+  };
 
   const investorReport = useMemo(
     () => computeInvestorFeasibility(config, bom, zadarZone),
@@ -491,6 +519,44 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   className="accent-[#141413]"
                 />
               </label>
+
+              {/* Custom Contractor Price List JSON Export / Import */}
+              <div className="flex items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => exportCustomPriceListJson(bom, zadarZone, config.projectName)}
+                  className="flex-1 py-1.5 px-2 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/12 text-[10.5px] font-medium text-[#141413] flex items-center justify-center gap-1 cursor-pointer transition"
+                  title="Spremi trenutne jedinične cijene kao vlastiti JSON predložak cjenika"
+                >
+                  <Download className="w-3 h-3 text-[#53524D]" />
+                  Izvezi cjenik (.JSON)
+                </button>
+                {onImportUnitPrices && (
+                  <>
+                    <input
+                      ref={priceFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handlePriceListFileChange}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => priceFileInputRef.current?.click()}
+                      className="flex-1 py-1.5 px-2 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/12 text-[10.5px] font-medium text-[#141413] flex items-center justify-center gap-1 cursor-pointer transition"
+                      title="Učitaj prethodno spremljeni cjenik lokalnog izvođača (.JSON)"
+                    >
+                      <Upload className="w-3 h-3 text-[#B8502A]" />
+                      Uvezi cjenik (.JSON)
+                    </button>
+                  </>
+                )}
+              </div>
+              {priceImportStatus && (
+                <div className="text-[10.5px] font-medium text-[#1B6B40] bg-[#1B6B40]/[0.07] px-2.5 py-1 rounded-[3px]">
+                  {priceImportStatus}
+                </div>
+              )}
             </div>
 
             {/* LEVEL 1: MONUMENTAL TOTAL + ZADAR STAGE TIERS (ROH-BAU / VISOKI / KLJUČ U RUKE) */}
@@ -1118,23 +1184,46 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
               </div>
             </div>
 
-            {/* UNIT-BY-UNIT APARTMENT SCHEDULE (ETAŽNI POPIS STANOVA) */}
+            {/* UNIT-BY-UNIT APARTMENT SCHEDULE (ETAŽNI POPIS STANOVA + HR / EN / DE BROCHURE) */}
             <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => setShowAllUnits((v) => !v)}
-                className="w-full flex items-center justify-between text-left cursor-pointer"
-              >
-                <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E] flex items-center gap-1.5">
-                  <Building2 className="w-3 h-3 text-[#B8502A]" />
-                  Etažni popis stanova ({investorReport.units.length})
-                </span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#87857E] transition-transform ${
-                    showAllUnits ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAllUnits((v) => !v)}
+                  className="flex items-center gap-1.5 text-left cursor-pointer"
+                >
+                  <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E] flex items-center gap-1.5">
+                    <Building2 className="w-3 h-3 text-[#B8502A]" />
+                    Etažni popis stanova ({investorReport.units.length})
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#87857E] transition-transform ${
+                      showAllUnits ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {/* HR / EN / DE Sales Brochure Language Switcher */}
+                <div
+                  className="flex items-center p-0.5 rounded-[3px] bg-[#EFEDE8] text-[9.5px] font-mono"
+                  title="Jezik PDF prodajnog prospekta stana (HR / EN / DE)"
+                >
+                  {(['hr', 'en', 'de'] as BrochureLang[]).map((lng) => (
+                    <button
+                      key={lng}
+                      type="button"
+                      onClick={() => setBrochureLang(lng)}
+                      className={`px-1.5 py-0.5 rounded-[2px] uppercase cursor-pointer transition ${
+                        brochureLang === lng
+                          ? 'bg-[#141413] text-[#FCFBF8] font-semibold'
+                          : 'text-[#53524D] hover:text-[#141413]'
+                      }`}
+                    >
+                      {lng}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               {showAllUnits && (
                 <div className="divide-y divide-[#141413]/8 border-t border-[#141413]/8">
@@ -1164,12 +1253,19 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                             type="button"
                             onClick={() => {
                               const renderImg = onCaptureRenderPng ? onCaptureRenderPng(1.6) : null;
-                              exportApartmentBrochurePdf(u, config, physics, zadarZone, renderImg);
+                              exportApartmentBrochurePdf(
+                                u,
+                                config,
+                                physics,
+                                zadarZone,
+                                renderImg,
+                                brochureLang,
+                              );
                             }}
-                            title={`Generiraj prodajni prospekt (PDF) za ${u.code}`}
+                            title={`Generiraj prodajni prospekt (${brochureLang.toUpperCase()} PDF) za ${u.code}`}
                             className="px-1.5 py-0.5 rounded-[3px] bg-[#141413] hover:bg-[#B8502A] text-[#FCFBF8] text-[9.5px] font-medium cursor-pointer transition"
                           >
-                            Prospekt
+                            Prospekt {brochureLang.toUpperCase()}
                           </button>
                         </div>
                       </div>

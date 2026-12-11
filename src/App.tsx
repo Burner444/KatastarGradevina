@@ -705,6 +705,10 @@ export function App() {
                 setPriceOverrides((prev) => ({ ...prev, [code]: val }))
               }
               onResetUnitPrices={() => setPriceOverrides({})}
+              onImportUnitPrices={(overrides, zone) => {
+                setPriceOverrides(overrides);
+                if (zone) setZadarZone(zone);
+              }}
               onUpdateConfig={handleUpdateConfig}
               cashflowAssumptions={cashflowAssumptions}
               onOpenCashflow={() => setShowCashflow(true)}
@@ -796,6 +800,10 @@ export function App() {
                   setPriceOverrides((prev) => ({ ...prev, [code]: val }))
                 }
                 onResetUnitPrices={() => setPriceOverrides({})}
+                onImportUnitPrices={(overrides, zone) => {
+                  setPriceOverrides(overrides);
+                  if (zone) setZadarZone(zone);
+                }}
                 onUpdateConfig={handleUpdateConfig}
                 cashflowAssumptions={cashflowAssumptions}
                 onOpenCashflow={() => setShowCashflow(true)}

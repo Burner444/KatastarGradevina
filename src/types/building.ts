@@ -532,6 +532,8 @@ export interface InspectionSettings {
   sunElevationDeg: number; // 15..75
   sunHour: number; // 6.0 .. 20.5 (decimal hour of day)
   sunSeason: SolarSeason;
+  /** Architectural Night Render Mode (21:30 — warm facade LED, underwater turquoise pool LED, interior glow) */
+  nightMode?: boolean;
   walkthroughActive: boolean;
   simulation: SimulationType;
   simulationIntensity: number; // 0.2..1.5

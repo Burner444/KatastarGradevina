@@ -468,8 +468,235 @@ export function exportBidComparisonPdf(
   win.document.close();
 }
 
+export type BrochureLang = 'hr' | 'en' | 'de';
+
+const BROCHURE_I18N: Record<
+  BrochureLang,
+  {
+    htmlLang: string;
+    locale: string;
+    docTitle: string;
+    eyebrow: string;
+    inclVat: string;
+    printBtn: string;
+    kpiArea: string;
+    kpiFloor: string;
+    kpiParking: string;
+    kpiEnergy: string;
+    seaViewHeader: string;
+    seaViewOpen: string;
+    seaDistDefault: string;
+    seaDistLabel: string;
+    floorplanTitle: string;
+    areaSpecTitle: string;
+    areaInterior: string;
+    areaBalcony: string;
+    areaTotal: string;
+    areaParking: string;
+    specTitle: string;
+    specStructure: string;
+    specFacade: string;
+    specWindows: string;
+    specGlazing: string;
+    specAcoustics: string;
+    specHvac: string;
+    specLift: string;
+    specLiftYes: string;
+    specLiftNo: string;
+    specGarage: string;
+    specGarageUnder: string;
+    specGaragePriv: string;
+    specGarageOut: string;
+    specSecurity: string;
+    specSecurityVal: string;
+    locationTitle: string;
+    cadastralLabel: string;
+    coordsLabel: string;
+    distAdriatic: string;
+    mapsCta: string;
+    locationFallback: string;
+    footerLeft: string;
+    groundFloor: string;
+    floorSuffix: (n: number) => string;
+    parkingGpm: string;
+    parkingVpm: string;
+  }
+> = {
+  hr: {
+    htmlLang: 'hr',
+    locale: 'hr-HR',
+    docTitle: 'Prodajni prospekt',
+    eyebrow: 'Prodajni prospekt nekretnine',
+    inclVat: 'NKP (s PDV-om)',
+    printBtn: 'Ispiši / Spremi PDF prospekt',
+    kpiArea: 'Prodajna površina (NKP)',
+    kpiFloor: 'Etaža / Pozicija',
+    kpiParking: 'Parkirno mjesto',
+    kpiEnergy: 'Energetski razred',
+    seaViewHeader: 'Analiza pogleda na more s kata',
+    seaViewOpen: 'otvorena vizura prema moru',
+    seaDistDefault: 'Zadarska županija · Mediteranska lokacija',
+    seaDistLabel: 'km od mora',
+    floorplanTitle: 'Tlocrt etaže i prostorna organizacija',
+    areaSpecTitle: 'Specifikacija površina (HRN ISO 9836)',
+    areaInterior: 'Neto zatvoreni stambeni prostor',
+    areaBalcony: 'Balkon / Loggia / Terasa (obračunski NKP)',
+    areaTotal: 'UKUPNO OBRAČUNSKI NKP',
+    areaParking: 'Pripadajuće parkiranje',
+    specTitle: 'Standard gradnje i opreme',
+    specStructure: 'Nosiva konstrukcija',
+    specFacade: 'Toplinska fasada',
+    specWindows: 'Vanjska stolarija',
+    specGlazing: 'Stakleni paket',
+    specAcoustics: 'Zvučna izolacija fasade',
+    specHvac: 'Grijanje i hlađenje',
+    specLift: 'Dizalo (lift)',
+    specLiftYes: 'Da (Kone / Schindler 630 kg)',
+    specLiftNo: 'Nije predviđeno',
+    specGarage: 'Podzemna garaža',
+    specGarageUnder: 'Da (AB garaža s rampom)',
+    specGaragePriv: 'Privatna garaža',
+    specGarageOut: 'Vanjski parking',
+    specSecurity: 'Sigurnost i ulaz',
+    specSecurityVal: 'Protuprovalna / T30 vrata, video-portafon',
+    locationTitle: 'Lokacija i mikrolokacija',
+    cadastralLabel: 'Katastarska općina',
+    coordsLabel: 'Koordinate',
+    distAdriatic: 'Udaljenost od Jadranskog mora',
+    mapsCta: 'Otvori točnu lokaciju na Google Kartama ↗',
+    locationFallback: 'Moderna nZEB novogradnja vrhunske energetske učinkovitosti u Zadarskoj županiji.',
+    footerLeft: 'Izrađeno u STRUKTURA 3D · Informativni prodajni list nekretnine',
+    groundFloor: 'Prizemlje',
+    floorSuffix: (n) => `${n}. kat`,
+    parkingGpm: 'GPM (Podzemna garaža)',
+    parkingVpm: 'VPM (Vanjski parking)',
+  },
+  en: {
+    htmlLang: 'en',
+    locale: 'en-IE',
+    docTitle: 'Property Sales Brochure',
+    eyebrow: 'Luxury Adriatic Real Estate Brochure',
+    inclVat: 'Net Area (incl. VAT)',
+    printBtn: 'Print / Save PDF Brochure',
+    kpiArea: 'Net Saleable Area',
+    kpiFloor: 'Floor Level',
+    kpiParking: 'Parking Allocation',
+    kpiEnergy: 'Energy Class',
+    seaViewHeader: '3D Sea-View Line-of-Sight Analysis',
+    seaViewOpen: 'unobstructed Adriatic sea panorama',
+    seaDistDefault: 'Zadar County · Adriatic Coast, Croatia',
+    seaDistLabel: 'km to the Adriatic Sea',
+    floorplanTitle: 'Architectural Floorplan & Spatial Layout',
+    areaSpecTitle: 'Area Schedule (ISO 9836 Net)',
+    areaInterior: 'Interior Net Living Area',
+    areaBalcony: 'Balcony / Loggia / Terrace (Weighted)',
+    areaTotal: 'TOTAL NET SALEABLE AREA',
+    areaParking: 'Included Parking',
+    specTitle: 'Construction & Equipment Standard',
+    specStructure: 'Structural System',
+    specFacade: 'Thermal Facade (ETICS)',
+    specWindows: 'Windows & Doors',
+    specGlazing: 'Glazing Package',
+    specAcoustics: 'Facade Acoustic Rating',
+    specHvac: 'Heating & Cooling (HVAC)',
+    specLift: 'Passenger Elevator',
+    specLiftYes: 'Yes (Kone / Schindler 630 kg)',
+    specLiftNo: 'Not included',
+    specGarage: 'Garage / Parking',
+    specGarageUnder: 'Underground RC Garage with Ramp',
+    specGaragePriv: 'Private Attached Garage',
+    specGarageOut: 'Private Outdoor Parking',
+    specSecurity: 'Security & Access',
+    specSecurityVal: 'Armored Fire-Rated Door (T30), Video Intercom',
+    locationTitle: 'Location & Micro-Location',
+    cadastralLabel: 'Cadastral Municipality',
+    coordsLabel: 'GPS Coordinates',
+    distAdriatic: 'Distance to the Adriatic Sea',
+    mapsCta: 'Open exact site location on Google Maps ↗',
+    locationFallback: 'Contemporary nZEB coastal development in Zadar County, Dalmatia.',
+    footerLeft: 'Generated with STRUKTURA 3D · Property Sales Information Sheet',
+    groundFloor: 'Ground Floor',
+    floorSuffix: (n) => (n === 1 ? '1st Floor' : n === 2 ? '2nd Floor' : n === 3 ? '3rd Floor' : `${n}th Floor`),
+    parkingGpm: 'Underground Garage Spot',
+    parkingVpm: 'Outdoor Parking Spot',
+  },
+  de: {
+    htmlLang: 'de',
+    locale: 'de-DE',
+    docTitle: 'Immobilien-Exposé',
+    eyebrow: 'Exklusives Immobilien-Exposé · Adria / Zadar',
+    inclVat: 'Wohnfläche (inkl. MwSt.)',
+    printBtn: 'Exposé drucken / als PDF speichern',
+    kpiArea: 'Wohn- / Nutzfläche',
+    kpiFloor: 'Etage / Geschoss',
+    kpiParking: 'Stellplatz',
+    kpiEnergy: 'Energieklasse',
+    seaViewHeader: '3D-Meerblick-Analyse ab dieser Etage',
+    seaViewOpen: 'freier Panoramablick auf die Adria',
+    seaDistDefault: 'Gespanschaft Zadar · Kroatische Adria',
+    seaDistLabel: 'km bis zum Meer',
+    floorplanTitle: 'Architekturgrundriss & Raumaufteilung',
+    areaSpecTitle: 'Flächenberechnung (ISO 9836)',
+    areaInterior: 'Reine Wohnfläche innen',
+    areaBalcony: 'Balkon / Loggia / Terrasse (anteilig)',
+    areaTotal: 'GESAMTWOHNFLÄCHE (NKP)',
+    areaParking: 'Zugeordneter Stellplatz',
+    specTitle: 'Bauqualität & Ausstattung',
+    specStructure: 'Tragwerk / Massivbau',
+    specFacade: 'Wärmedämmfassade (WDVS)',
+    specWindows: 'Fenster & Balkontüren',
+    specGlazing: 'Verglasung',
+    specAcoustics: 'Fassaden-Schallschutz',
+    specHvac: 'Heizung & Kühlung',
+    specLift: 'Personenaufzug',
+    specLiftYes: 'Ja (Kone / Schindler 630 kg)',
+    specLiftNo: 'Nicht vorgesehen',
+    specGarage: 'Tiefgarage / Parken',
+    specGarageUnder: 'Tiefgarage mit beheizter Zufahrtsrampe',
+    specGaragePriv: 'Private Garage',
+    specGarageOut: 'Außenstellplatz',
+    specSecurity: 'Sicherheit & Zugang',
+    specSecurityVal: 'Einbruchhemmende T30-Tür, Video-Gegensprechanlage',
+    locationTitle: 'Lage & Mikrolage',
+    cadastralLabel: 'Katastralgemeinde',
+    coordsLabel: 'GPS-Koordinaten',
+    distAdriatic: 'Entfernung zur Adria',
+    mapsCta: 'Exakte Lage auf Google Maps öffnen ↗',
+    locationFallback: 'Moderner nZEB-Neubau höchster Energieeffizienz in der Region Zadar, Kroatien.',
+    footerLeft: 'Erstellt mit STRUKTURA 3D · Unverbindliches Verkaufs-Exposé',
+    groundFloor: 'Erdgeschoss',
+    floorSuffix: (n) => `${n}. Obergeschoss`,
+    parkingGpm: 'Tiefgaragenstellplatz (TG)',
+    parkingVpm: 'Außenstellplatz',
+  },
+};
+
+function localizeTypology(typologyHr: string, lang: BrochureLang): string {
+  if (lang === 'hr') return typologyHr;
+  if (lang === 'en') {
+    return typologyHr
+      .replace('1S+DB (Jednosobni)', '1-Bedroom Apartment')
+      .replace('2S+DB (Dvosobni)', '2-Bedroom Apartment')
+      .replace('3S+DB (Trosobni)', '3-Bedroom Apartment')
+      .replace('4S+DB (Četverosobni)', '4-Bedroom Residence')
+      .replace('3S+DB Penthouse', '3-Bedroom Sea-View Penthouse')
+      .replace('4S+DB Penthouse', '4-Bedroom Luxury Penthouse')
+      .replace('Luksuzna vila', 'Luxury Mediterranean Villa')
+      .replace('Obiteljska kuća', 'Contemporary Family Residence');
+  }
+  return typologyHr
+    .replace('1S+DB (Jednosobni)', '2-Zimmer-Wohnung')
+    .replace('2S+DB (Dvosobni)', '3-Zimmer-Wohnung')
+    .replace('3S+DB (Trosobni)', '4-Zimmer-Wohnung')
+    .replace('4S+DB (Četverosobni)', '5-Zimmer-Wohnung')
+    .replace('3S+DB Penthouse', '4-Zimmer-Penthouse mit Meerblick')
+    .replace('4S+DB Penthouse', '5-Zimmer-Luxus-Penthouse')
+    .replace('Luksuzna vila', 'Luxusvilla mit Pool')
+    .replace('Obiteljska kuća', 'Modernes Einfamilienhaus');
+}
+
 /**
- * Generates a luxury Croatian Real-Estate Apartment Sales Brochure (Prodajni list stana — PDF)
+ * Generates a luxury multi-language (HR / EN / DE) Real-Estate Apartment Sales Brochure (PDF)
  * for any individual apartment S1..Sn (or villa/house) complete with 3D studio render,
  * real Zadar location, distance to sea, exact sea-view percentage from THAT floor, 2D floorplan SVG & technical specs!
  */
@@ -479,10 +706,12 @@ export function exportApartmentBrochurePdf(
   physics: PhysicsReport,
   zadarZone: ZadarZoneId,
   renderImageDataUrl?: string | null,
+  lang: BrochureLang = 'hr',
 ): void {
   const win = window.open('', '_blank', 'width=1024,height=860');
   if (!win) return;
 
+  const t = BROCHURE_I18N[lang];
   const zoneInfo = ZADAR_ZONES[zadarZone];
   const site = config.siteLocation;
   const masonry = MASONRY_CATALOG[config.masonry];
@@ -496,37 +725,50 @@ export function exportApartmentBrochurePdf(
     ? analyzeSeaViewByFloor(config, site).find((fl) => fl.floorIndex === unit.floorIndex) ?? null
     : null;
 
+  const floorLocalized =
+    unit.code === 'OBJ-1'
+      ? unit.floorLabel
+      : unit.floorIndex === 0
+        ? t.groundFloor
+        : t.floorSuffix(unit.floorIndex);
+  const typologyLocalized = localizeTypology(unit.typology, lang);
+  const parkingLocalized = unit.parkingLabel.includes('GPM')
+    ? t.parkingGpm
+    : unit.parkingLabel.includes('VPM')
+      ? t.parkingVpm
+      : unit.parkingLabel;
+
   const locationTitle = site ? site.name : zoneInfo.name.split('(')[0].trim();
   const seaSummary = site
-    ? `${site.distanceToSeaKm} km od mora (${getCompassDirectionHr(site.seaBearingDeg)}) · ${site.elevationM} m n.v.`
-    : 'Zadarska županija · Mediteranska lokacija';
+    ? `${site.distanceToSeaKm} ${t.seaDistLabel} (${getCompassDirectionHr(site.seaBearingDeg)}) · ${site.elevationM} m`
+    : t.seaDistDefault;
 
   const mapsLink = site
     ? `https://www.google.com/maps?q=${site.lat.toFixed(6)},${site.lng.toFixed(6)}`
     : null;
 
   win.document.write(`<!doctype html>
-  <html lang="hr">
+  <html lang="${t.htmlLang}">
   <head>
     <meta charset="utf-8" />
-    <title>Prodajni prospekt — ${unit.code} (${config.projectName})</title>
+    <title>${t.docTitle} — ${unit.code} (${config.projectName})</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; color: #141413; margin: 0; background: #fcfbf8; }
       .page { max-width: 900px; margin: 0 auto; padding: 28px 34px 36px; }
       .topbar { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #141413; padding-bottom: 12px; }
       .eyebrow { font-size: 10px; text-transform: uppercase; letter-spacing: 0.14em; color: #b8502a; font-weight: 700; }
-      h1 { font-size: 26px; margin: 4px 0 2px; letter-spacing: -0.02em; }
+      h1 { font-size: 25px; margin: 4px 0 2px; letter-spacing: -0.02em; }
       .price-box { text-align: right; }
-      .price-main { font-size: 26px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, monospace; color: #141413; }
+      .price-main { font-size: 25px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, monospace; color: #141413; }
       .price-sub { font-size: 12px; color: #53524d; font-family: ui-monospace, SFMono-Regular, monospace; }
       .hero { margin: 16px 0; border-radius: 6px; overflow: hidden; border: 1px solid #d6d3cb; background: #eae8e2; position: relative; }
       .hero img { width: 100%; max-height: 360px; object-fit: cover; display: block; }
       .kpi-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
       .kpi { border: 1px solid #dcd9d0; background: #f6f5f1; border-radius: 5px; padding: 10px 12px; }
       .kpi label { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #6b6a64; display: block; }
-      .kpi strong { font-size: 16px; display: block; margin-top: 2px; }
+      .kpi strong { font-size: 15px; display: block; margin-top: 2px; }
       .two-col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; margin-top: 18px; }
-      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid #141413; padding-bottom: 4px; margin: 0 0 10px; }
+      h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid #141413; padding-bottom: 4px; margin: 0 0 10px; }
       table { width: 100%; border-collapse: collapse; font-size: 12px; }
       td { padding: 6px 4px; border-bottom: 1px solid #e5e2da; }
       .svg-wrap { border: 1px solid #dcd9d0; border-radius: 5px; background: #fcfbf8; padding: 8px; overflow: hidden; }
@@ -542,90 +784,170 @@ export function exportApartmentBrochurePdf(
     <div class="page">
       <div class="topbar">
         <div>
-          <div class="eyebrow">Prodajni prospekt nekretnine · ${locationTitle}</div>
-          <h1>${unit.code} — ${unit.typology} (${unit.floorLabel})</h1>
+          <div class="eyebrow">${t.eyebrow} · ${locationTitle}</div>
+          <h1>${unit.code} — ${typologyLocalized} (${floorLocalized})</h1>
           <div style="font-size:12.5px;color:#53524d">${config.projectName} · ${seaSummary}</div>
         </div>
         <div class="price-box">
-          <div class="price-main">${unit.unitPriceEur.toLocaleString('hr-HR')} €</div>
-          <div class="price-sub">${unit.pricePerM2Eur.toLocaleString('hr-HR')} €/m² NKP (s PDV-om)</div>
-          <button class="no-print" onclick="window.print()" style="margin-top:8px;padding:6px 12px;background:#141413;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600">Ispiši / Spremi PDF prospekt</button>
+          <div class="price-main">${unit.unitPriceEur.toLocaleString(t.locale)} €</div>
+          <div class="price-sub">${unit.pricePerM2Eur.toLocaleString(t.locale)} €/m² ${t.inclVat}</div>
+          <button class="no-print" onclick="window.print()" style="margin-top:8px;padding:6px 12px;background:#141413;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;font-weight:600">${t.printBtn}</button>
         </div>
       </div>
 
       ${
         renderImageDataUrl
           ? `<div class="hero">
-               <img src="${renderImageDataUrl}" alt="3D Vizualizacija zgrade" />
+               <img src="${renderImageDataUrl}" alt="3D Render" />
              </div>`
           : ''
       }
 
       <div class="kpi-strip">
-        <div class="kpi"><label>Prodajna površina (NKP)</label><strong>${unit.totalNkpM2.toFixed(1)} m²</strong></div>
-        <div class="kpi"><label>Etaža / Pozicija</label><strong>${unit.floorLabel}</strong></div>
-        <div class="kpi"><label>Parkirno mjesto</label><strong>${unit.parkingLabel}</strong></div>
-        <div class="kpi"><label>Energetski razred</label><strong>${physics.energyClass} ${physics.nzebPass ? '(nZEB)' : ''}</strong></div>
+        <div class="kpi"><label>${t.kpiArea}</label><strong>${unit.totalNkpM2.toFixed(1)} m²</strong></div>
+        <div class="kpi"><label>${t.kpiFloor}</label><strong>${floorLocalized}</strong></div>
+        <div class="kpi"><label>${t.kpiParking}</label><strong>${parkingLocalized}</strong></div>
+        <div class="kpi"><label>${t.kpiEnergy}</label><strong>${physics.energyClass} ${physics.nzebPass ? '(nZEB)' : ''}</strong></div>
       </div>
 
       ${
         seaViewFloor
           ? `<div class="seaview-card">
-               <strong>Analiza pogleda na more s kata (${unit.floorLabel} · +${seaViewFloor.eyeHeightAboveGroundM} m / ${seaViewFloor.eyeElevationSeaM} m n.v.):</strong>
-               <strong>${seaViewFloor.openSeaViewPct}% otvorena vizura prema moru</strong> — ${seaViewFloor.summaryNote}
+               <strong>${t.seaViewHeader} (${floorLocalized} · +${seaViewFloor.eyeHeightAboveGroundM} m / ${seaViewFloor.eyeElevationSeaM} m):</strong>
+               <strong>${seaViewFloor.openSeaViewPct}% ${t.seaViewOpen}</strong>${lang === 'hr' ? ` — ${seaViewFloor.summaryNote}` : ''}
              </div>`
           : ''
       }
 
       <div class="two-col">
         <div>
-          <h2>Tlocrt etaže i prostorna organizacija</h2>
+          <h2>${t.floorplanTitle}</h2>
           <div class="svg-wrap">${floorplanSvg}</div>
 
-          <h2 style="margin-top:16px">Specifikacija površina (HRN ISO 9836)</h2>
+          <h2 style="margin-top:16px">${t.areaSpecTitle}</h2>
           <table>
-            <tr><td>Neto zatvoreni stambeni prostor</td><td style="text-align:right;font-family:monospace"><strong>${unit.interiorNetM2.toFixed(1)} m²</strong></td></tr>
-            <tr><td>Balkon / Loggia / Terasa (obračunski NKP)</td><td style="text-align:right;font-family:monospace"><strong>${unit.balconyOrTerraceNkpM2.toFixed(1)} m²</strong></td></tr>
-            <tr style="background:#f3f1eb"><td><strong>UKUPNO OBRAČUNSKI NKP</strong></td><td style="text-align:right;font-family:monospace"><strong>${unit.totalNkpM2.toFixed(1)} m²</strong></td></tr>
-            <tr><td>Pripadajuće parkiranje</td><td style="text-align:right">${unit.parkingLabel}</td></tr>
+            <tr><td>${t.areaInterior}</td><td style="text-align:right;font-family:monospace"><strong>${unit.interiorNetM2.toFixed(1)} m²</strong></td></tr>
+            <tr><td>${t.areaBalcony}</td><td style="text-align:right;font-family:monospace"><strong>${unit.balconyOrTerraceNkpM2.toFixed(1)} m²</strong></td></tr>
+            <tr style="background:#f3f1eb"><td><strong>${t.areaTotal}</strong></td><td style="text-align:right;font-family:monospace"><strong>${unit.totalNkpM2.toFixed(1)} m²</strong></td></tr>
+            <tr><td>${t.areaParking}</td><td style="text-align:right">${parkingLocalized}</td></tr>
           </table>
         </div>
 
         <div>
-          <h2>Standard gradnje i opreme</h2>
+          <h2>${t.specTitle}</h2>
           <ul class="spec-list">
-            <li><span>Nosiva konstrukcija</span><strong>${masonry.name}</strong></li>
-            <li><span>Toplinska fasada</span><strong>${facadeIns.name} (${config.facadeInsulationThicknessMm} mm)</strong></li>
-            <li><span>Vanjska stolarija</span><strong>${winProf.name}</strong></li>
-            <li><span>Stakleni paket</span><strong>${glazing.name}</strong></li>
-            <li><span>Zvučna izolacija fasade</span><strong>Rw = ${physics.facadeRwDb} dB</strong></li>
-            <li><span>Grijanje i hlađenje</span><strong>${hvac.name}</strong></li>
-            <li><span>Dizalo (lift)</span><strong>${config.multiUnit?.hasElevator ? 'Da (Kone / Schindler 630 kg)' : 'Nije predviđeno'}</strong></li>
-            <li><span>Podzemna garaža</span><strong>${config.multiUnit?.hasUndergroundGarage ? 'Da (AB garaža s rampom)' : config.hasGarage ? 'Privatna garaža' : 'Vanjski parking'}</strong></li>
-            <li><span>Sigurnost i ulaz</span><strong>Protuprovalna / T30 vrata, video-portafon</strong></li>
+            <li><span>${t.specStructure}</span><strong>${masonry.name}</strong></li>
+            <li><span>${t.specFacade}</span><strong>${facadeIns.name} (${config.facadeInsulationThicknessMm} mm)</strong></li>
+            <li><span>${t.specWindows}</span><strong>${winProf.name}</strong></li>
+            <li><span>${t.specGlazing}</span><strong>${glazing.name}</strong></li>
+            <li><span>${t.specAcoustics}</span><strong>Rw = ${physics.facadeRwDb} dB</strong></li>
+            <li><span>${t.specHvac}</span><strong>${hvac.name}</strong></li>
+            <li><span>${t.specLift}</span><strong>${config.multiUnit?.hasElevator ? t.specLiftYes : t.specLiftNo}</strong></li>
+            <li><span>${t.specGarage}</span><strong>${config.multiUnit?.hasUndergroundGarage ? t.specGarageUnder : config.hasGarage ? t.specGaragePriv : t.specGarageOut}</strong></li>
+            <li><span>${t.specSecurity}</span><strong>${t.specSecurityVal}</strong></li>
           </ul>
 
-          <h2 style="margin-top:18px">Lokacija i mikrolokacija</h2>
+          <h2 style="margin-top:18px">${t.locationTitle}</h2>
           <div style="font-size:11.5px;color:#53524d;line-height:1.55">
             <strong>${locationTitle}</strong><br/>
             ${
               site
-                ? `Katastarska općina: <strong>${site.cadastralMunicipality}</strong> (k.č. ${site.parcelNumber})<br/>
-                   Koordinate: <span style="font-family:monospace">${site.lat.toFixed(5)}° N, ${site.lng.toFixed(5)}° E</span><br/>
-                   Udaljenost od Jadranskog mora: <strong>${site.distanceToSeaKm} km (${getCompassDirectionHr(site.seaBearingDeg)})</strong><br/>
-                   ${mapsLink ? `<a href="${mapsLink}" target="_blank" style="color:#b8502a;text-decoration:underline">Otvori točnu lokaciju na Google Kartama ↗</a>` : ''}`
-                : `${zoneInfo.name}<br/>Moderna nZEB novogradnja vrhunske energetske učinkovitosti.`
+                ? `${t.cadastralLabel}: <strong>${site.cadastralMunicipality}</strong> (k.č. ${site.parcelNumber})<br/>
+                   ${t.coordsLabel}: <span style="font-family:monospace">${site.lat.toFixed(5)}° N, ${site.lng.toFixed(5)}° E</span><br/>
+                   ${t.distAdriatic}: <strong>${site.distanceToSeaKm} km (${getCompassDirectionHr(site.seaBearingDeg)})</strong><br/>
+                   ${mapsLink ? `<a href="${mapsLink}" target="_blank" style="color:#b8502a;text-decoration:underline">${t.mapsCta}</a>` : ''}`
+                : `${zoneInfo.name}<br/>${t.locationFallback}`
             }
           </div>
         </div>
       </div>
 
       <div class="footer">
-        <span>Izrađeno u STRUKTURA 3D · Informativni prodajni list nekretnine</span>
-        <span>${unit.code} · ${unit.totalNkpM2.toFixed(1)} m² NKP · ${unit.unitPriceEur.toLocaleString('hr-HR')} €</span>
+        <span>${t.footerLeft}</span>
+        <span>${unit.code} · ${unit.totalNkpM2.toFixed(1)} m² · ${unit.unitPriceEur.toLocaleString(t.locale)} €</span>
       </div>
     </div>
   </body>
   </html>`);
   win.document.close();
+}
+
+/**
+ * Exports the user's current Zadar / custom contractor unit price list as a reusable JSON template
+ * that can be edited or imported into any future STRUKTURA 3D project in 1 click!
+ */
+export function exportCustomPriceListJson(
+  bom: BomReport,
+  zadarZone: ZadarZoneId,
+  projectName: string,
+): void {
+  const itemsMap: Record<string, { name: string; unit: string; unitPriceEur: number }> = {};
+  const priceOverrides: Record<string, number> = {};
+
+  for (const it of bom.items) {
+    itemsMap[it.code] = {
+      name: it.name,
+      unit: it.unit,
+      unitPriceEur: it.unitPriceEur,
+    };
+    priceOverrides[it.code] = it.unitPriceEur;
+  }
+
+  const payload = {
+    format: 'struktura-3d-pricelist-v1',
+    exportedAt: new Date().toISOString(),
+    sourceProject: projectName,
+    zadarZone,
+    note: 'Vlastiti cjenik jediničnih cijena (EUR bez PDV-a). Može se uvesti u bilo koji STRUKTURA 3D projekt.',
+    priceOverrides,
+    items: itemsMap,
+  };
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `cjenik-izvodaca-${slugify(projectName)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Parses an imported custom contractor price list JSON into a clean Record<code, unitPriceEur>.
+ */
+export function parseImportedPriceListJson(rawText: string): {
+  overrides: Record<string, number>;
+  zadarZone?: ZadarZoneId;
+  count: number;
+} {
+  const parsed = JSON.parse(rawText) as {
+    priceOverrides?: Record<string, unknown>;
+    items?: Record<string, { unitPriceEur?: unknown }>;
+    zadarZone?: ZadarZoneId;
+  };
+
+  const overrides: Record<string, number> = {};
+
+  if (parsed.items && typeof parsed.items === 'object') {
+    for (const [code, entry] of Object.entries(parsed.items)) {
+      const val = Number(entry?.unitPriceEur);
+      if (Number.isFinite(val) && val > 0) overrides[code] = val;
+    }
+  }
+  if (parsed.priceOverrides && typeof parsed.priceOverrides === 'object') {
+    for (const [code, rawVal] of Object.entries(parsed.priceOverrides)) {
+      const val = Number(rawVal);
+      if (Number.isFinite(val) && val > 0) overrides[code] = val;
+    }
+  }
+
+  return {
+    overrides,
+    zadarZone: parsed.zadarZone,
+    count: Object.keys(overrides).length,
+  };
 }

@@ -10,9 +10,11 @@ import {
   Eye,
   Footprints,
   MapPin,
+  Moon,
   Pause,
   Play,
   RotateCcw,
+  Ruler,
   Sun,
   Waves,
   Wind,
@@ -116,6 +118,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [hoveredPart, setHoveredPart] = useState<PickablePartId | null>(null);
   const [walkFloor, setWalkFloor] = useState<number>(0);
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
+  const [rulerActive, setRulerActive] = useState(false);
+  const [rulerPoints, setRulerPoints] = useState<[number, number, number][]>([]);
+  const rulerGroupRef = useRef<THREE.Group | null>(null);
 
   const seaViewAnalysis = useMemo(
     () => (config.siteLocation ? analyzeSeaViewByFloor(config, config.siteLocation) : []),
@@ -153,6 +158,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const isDarkStage =
     inspection.viewMode === 'xray_rebar' ||
     inspection.viewMode === 'thermal' ||
+    Boolean(inspection.nightMode) ||
     !solar.isDaylight;
 
   // Register synchronous HD PNG Render capture & .GLB 3D export actions for App/Dashboard
@@ -242,6 +248,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (e.key === 'Escape') {
         setSelectedPart(null);
         setOpenPopover('none');
+        setRulerActive(false);
+        setRulerPoints([]);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -569,7 +577,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         ? '#0B0C12'
         : inspection.viewMode === 'xray_rebar'
           ? '#16181C'
-          : solar.skyColorHex;
+          : inspection.nightMode
+            ? '#0d1524'
+            : solar.skyColorHex;
     scene.background = new THREE.Color(bgHex);
     scene.fog = config.siteLocation
       ? new THREE.Fog(bgHex, 78, 225)
@@ -583,25 +593,34 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       hemi.intensity = 0.72;
       sun.intensity = 1.25;
       sun.color.set('#ffffff');
+    } else if (inspection.nightMode) {
+      hemi.intensity = 0.24;
+      sun.intensity = 0.36;
+      sun.color.set('#7a9ad1');
     } else {
       hemi.intensity = solar.hemiIntensity;
       sun.intensity = solar.sunIntensity;
       sun.color.set(solar.sunColorHex);
     }
 
-    sun.position.set(...solar.position);
+    if (inspection.nightMode) {
+      sun.position.set(-18, 24, -14);
+    } else {
+      sun.position.set(...solar.position);
+    }
 
-    // Dynamically adjust warm interior ceiling lights at dusk/evening!
+    // Dynamically adjust warm interior ceiling lights at dusk/evening & Night LED Mode!
     const handles = handlesRef.current;
     if (handles) {
       handles.interiorLights.forEach((light) => {
         light.intensity =
           inspection.viewMode === 'realistic' || inspection.viewMode === 'section'
-            ? solar.interiorLampIntensity * (inspection.walkthroughActive ? 1.5 : 1.0)
+            ? (inspection.nightMode ? 2.35 : solar.interiorLampIntensity) *
+              (inspection.walkthroughActive ? 1.5 : 1.0)
             : 0;
       });
     }
-  }, [inspection.viewMode, inspection.walkthroughActive, solar, config.siteLocation]);
+  }, [inspection.viewMode, inspection.walkthroughActive, inspection.nightMode, solar, config.siteLocation]);
 
   // Smooth Clipping Plane Updates
   useEffect(() => {
@@ -677,8 +696,68 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.showTerrain,
     inspection.showEnvironment,
     inspection.walkthroughActive,
+    inspection.nightMode,
     solar.interiorLampIntensity,
   ]);
+
+  // Render Interactive 3D Ruler Markers & Dimension Line (Point A -> Point B + ΔY height helper)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (rulerGroupRef.current) {
+      scene.remove(rulerGroupRef.current);
+      rulerGroupRef.current.traverse((obj) => {
+        const m = obj as THREE.Mesh | THREE.Line;
+        if (m.geometry) m.geometry.dispose();
+        if (m.material) {
+          if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
+          else m.material.dispose();
+        }
+      });
+      rulerGroupRef.current = null;
+    }
+    if (!rulerActive || rulerPoints.length === 0) return;
+
+    const grp = new THREE.Group();
+    grp.name = '__ruler_overlay__';
+    const ptMat = new THREE.MeshBasicMaterial({ color: '#ff6b2b', depthTest: false });
+    const ptGeo = new THREE.SphereGeometry(0.16, 14, 14);
+
+    rulerPoints.forEach(([x, y, z]) => {
+      const sph = new THREE.Mesh(ptGeo, ptMat);
+      sph.position.set(x, y, z);
+      sph.renderOrder = 999;
+      grp.add(sph);
+    });
+
+    if (rulerPoints.length === 2) {
+      const a = new THREE.Vector3(...rulerPoints[0]);
+      const b = new THREE.Vector3(...rulerPoints[1]);
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([a, b]);
+      const lineMat = new THREE.LineBasicMaterial({ color: '#ff6b2b', depthTest: false });
+      const mainLine = new THREE.Line(lineGeo, lineMat);
+      mainLine.renderOrder = 998;
+      grp.add(mainLine);
+
+      // Subtle vertical ΔY & horizontal ΔXZ guide lines if points differ in height
+      if (Math.abs(a.y - b.y) > 0.15) {
+        const corner = new THREE.Vector3(b.x, a.y, b.z);
+        const guideGeo = new THREE.BufferGeometry().setFromPoints([a, corner, b]);
+        const guideMat = new THREE.LineBasicMaterial({
+          color: '#38bdf8',
+          transparent: true,
+          opacity: 0.75,
+          depthTest: false,
+        });
+        const guideLine = new THREE.Line(guideGeo, guideMat);
+        guideLine.renderOrder = 997;
+        grp.add(guideLine);
+      }
+    }
+
+    scene.add(grp);
+    rulerGroupRef.current = grp;
+  }, [rulerActive, rulerPoints]);
 
   // Raycast helper (respects active section clipping planes)
   const pickPartAtPointer = (clientX: number, clientY: number): PickablePartId | null => {
@@ -751,6 +830,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (!down || inspection.walkthroughActive) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     if (moved < 5) {
+      if (rulerActive) {
+        const container = mountRef.current;
+        const camera = cameraRef.current;
+        const handles = handlesRef.current;
+        if (container && camera && handles) {
+          const rect = container.getBoundingClientRect();
+          const ndc = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1,
+          );
+          raycasterRef.current.setFromCamera(ndc, camera);
+          const hits = raycasterRef.current.intersectObjects(handles.root.children, true);
+          const firstMeshHit = hits.find((h) => (h.object as THREE.Mesh).isMesh);
+          if (firstMeshHit) {
+            const p: [number, number, number] = [
+              firstMeshHit.point.x,
+              firstMeshHit.point.y,
+              firstMeshHit.point.z,
+            ];
+            setRulerPoints((prev) => (prev.length >= 2 ? [p] : [...prev, p]));
+          }
+        }
+        return;
+      }
       const part = pickPartAtPointer(e.clientX, e.clientY);
       setSelectedPart(part);
     }
@@ -829,9 +932,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         className={`w-full h-full ${
           inspection.walkthroughActive
             ? 'cursor-move'
-            : hoveredPart
-              ? 'cursor-pointer'
-              : 'cursor-grab active:cursor-grabbing'
+            : rulerActive
+              ? 'cursor-crosshair'
+              : hoveredPart
+                ? 'cursor-pointer'
+                : 'cursor-grab active:cursor-grabbing'
         }`}
       />
 
@@ -1025,6 +1130,65 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       {/* BOTTOM-CENTER SPATIAL FLOATING STACK */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 max-w-[94%]">
+        {/* INTERACTIVE 3D RULER MEASUREMENT HUD */}
+        {!inspection.walkthroughActive && rulerActive && (
+          <div className={`rounded-md px-4 py-2.5 w-[min(94vw,520px)] flex flex-wrap items-center justify-between gap-2 text-xs ${dockClass}`}>
+            <div className="flex items-center gap-2">
+              <Ruler className="w-4 h-4 text-[#B8502A] shrink-0" />
+              {rulerPoints.length === 0 ? (
+                <span>
+                  <strong>3D Ravnalo:</strong> Klikni 1. točku na kući, bazenu ili terenu
+                </span>
+              ) : rulerPoints.length === 1 ? (
+                <span>
+                  <strong>Točka A postavljena</strong> — klikni 2. točku za izračun udaljenosti
+                </span>
+              ) : (() => {
+                const [ax, ay, az] = rulerPoints[0];
+                const [bx, by, bz] = rulerPoints[1];
+                const dist3d = Math.hypot(bx - ax, by - ay, bz - az);
+                const distHoriz = Math.hypot(bx - ax, bz - az);
+                const distVert = Math.abs(by - ay);
+                return (
+                  <div className="flex flex-wrap items-center gap-3 font-mono">
+                    <span className="text-sm font-semibold text-[#B8502A]">
+                      {dist3d.toFixed(2)} m
+                    </span>
+                    <span className={`text-[11px] ${mutedText}`}>
+                      Horiz: <strong className={isDarkStage ? 'text-white' : 'text-[#141413]'}>{distHoriz.toFixed(2)} m</strong>
+                    </span>
+                    <span className={`text-[11px] ${mutedText}`}>
+                      Visina ΔY: <strong className="text-[#0284c7]">{distVert.toFixed(2)} m</strong>
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {rulerPoints.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRulerPoints([])}
+                  className="px-2 py-0.5 rounded-[3px] border border-current/20 text-[10.5px] cursor-pointer hover:bg-current/10"
+                >
+                  Očisti
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setRulerActive(false);
+                  setRulerPoints([]);
+                }}
+                className="p-1 rounded-[3px] cursor-pointer hover:bg-current/10"
+                title="Zatvori 3D ravnalo (Esc)"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* FIRST-PERSON WALK-THROUGH HUD (Rooms, Floors & Live Sun-Hour Sweep) */}
         {inspection.walkthroughActive && (
           <div className={`rounded-md px-4 py-3 w-[min(94vw,590px)] space-y-2.5 text-xs ${dockClass}`}>
@@ -1497,16 +1661,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 </span>
                 {(
                   [
-                    [8.2, 'Jutro'],
-                    [13.5, 'Podne'],
-                    [18.8, 'Zlatni sat'],
+                    [8.2, 'Jutro', false],
+                    [13.5, 'Podne', false],
+                    [18.8, 'Zlatni sat', false],
+                    [21.5, 'Noć LED', true],
                   ] as const
-                ).map(([hr, lbl]) => (
+                ).map(([hr, lbl, isNight]) => (
                   <button
                     key={lbl}
-                    onClick={() => onUpdateInspection({ sunHour: hr, sunSeason: 'summer' })}
+                    onClick={() =>
+                      onUpdateInspection({
+                        sunHour: isNight ? 20.5 : hr,
+                        sunSeason: 'summer',
+                        nightMode: isNight,
+                      })
+                    }
                     className={`px-2 py-0.5 rounded-[3px] cursor-pointer transition ${
-                      isDarkStage ? 'hover:bg-white/15 text-white/85' : 'hover:bg-[#141413]/8 text-[#141413]'
+                      Boolean(inspection.nightMode) === isNight && (isNight || Math.abs(inspection.sunHour - hr) < 0.6)
+                        ? 'bg-[#B8502A] text-white font-semibold'
+                        : isDarkStage
+                          ? 'hover:bg-white/15 text-white/85'
+                          : 'hover:bg-[#141413]/8 text-[#141413]'
                     }`}
                   >
                     {lbl}
@@ -1943,7 +2118,50 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </button>
 
           <button
-            onClick={() => setOpenPopover((p) => (p === 'sun' ? 'none' : 'sun'))}
+            onClick={() => {
+              setSelectedPart(null);
+              setOpenPopover('none');
+              setRulerActive((v) => {
+                if (v) setRulerPoints([]);
+                return !v;
+              });
+            }}
+            title="Interaktivno 3D ravnalo — klikni 2 točke za mjerenje udaljenosti i visine"
+            className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
+              rulerActive
+                ? 'bg-[#B8502A] text-white'
+                : isDarkStage
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+          >
+            <Ruler className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() =>
+              onUpdateInspection({
+                nightMode: !inspection.nightMode,
+                viewMode: !inspection.nightMode ? 'realistic' : inspection.viewMode,
+              })
+            }
+            title="Noćni render mod (21:30 — fasadna LED rasvjeta, podvodno svjetlo bazena i topli interijer)"
+            className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
+              inspection.nightMode
+                ? 'bg-[#B8502A] text-white'
+                : isDarkStage
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+          >
+            <Moon className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => {
+              if (inspection.nightMode) onUpdateInspection({ nightMode: false });
+              setOpenPopover((p) => (p === 'sun' ? 'none' : 'sun'));
+            }}
             title="Simulacija sunca po satima (ljeto/zima) i okoliš"
             className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
               openPopover === 'sun' || sunCyclePlaying
