@@ -18,6 +18,7 @@ import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { ComplexStudioModal } from './components/ComplexStudioModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
+import { LandScoutModal } from './components/LandScoutModal';
 import { OptimizerModal } from './components/OptimizerModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
@@ -29,7 +30,8 @@ import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
 import { evaluateBuildingPhysics } from './engine/buildingPhysics';
 import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engine/cashflow';
-import { computeInvestorFeasibility } from './engine/investor';
+import { computeInvestorFeasibility, getDefaultMultiUnitConfig } from './engine/investor';
+import { createDefaultLandScoutCandidates, type LandScoutCandidate } from './engine/landScout';
 import { evaluateStructure } from './engine/structural';
 import { createInitialContractorBids, type ContractorBid } from './engine/tenderAndBrochure';
 import type {
@@ -67,10 +69,14 @@ export function App() {
   const [showCashflow, setShowCashflow] = useState(false);
   const [showTender, setShowTender] = useState(false);
   const [showComplex, setShowComplex] = useState(false);
+  const [showLandScout, setShowLandScout] = useState(false);
   const [showOptimizer, setShowOptimizer] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
+  const [landScoutCandidates, setLandScoutCandidates] = useState<LandScoutCandidate[]>(() =>
+    createDefaultLandScoutCandidates(),
+  );
   const [showCompare, setShowCompare] = useState(false);
   const [compareInitialB, setCompareInitialB] = useState<{
     label: string;
@@ -304,6 +310,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showLandScout) setShowLandScout(false);
         else if (showOptimizer) setShowOptimizer(false);
         else if (showComplex) setShowComplex(false);
         else if (showTender) setShowTender(false);
@@ -343,6 +350,8 @@ export function App() {
         setShowComplex((v) => !v);
       } else if (e.key.toLowerCase() === 'o') {
         setShowOptimizer((v) => !v);
+      } else if (e.key.toLowerCase() === 'l') {
+        setShowLandScout((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -369,6 +378,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showLandScout,
     showOptimizer,
     showComplex,
     showTender,
@@ -653,6 +663,7 @@ export function App() {
               onUpdateConfig={handleUpdateConfig}
               onOpenFloorplan={() => setShowFloorplan(true)}
               onOpenSiteMap={() => setShowSiteMap(true)}
+              onOpenLandScout={() => setShowLandScout(true)}
               onOpenComplex={() => setShowComplex(true)}
               onOpenInvestor={() => handleOpenInspectorTab('investor')}
             />
@@ -714,6 +725,7 @@ export function App() {
               onOpenCashflow={() => setShowCashflow(true)}
               onOpenTender={() => setShowTender(true)}
               onOpenComplex={() => setShowComplex(true)}
+              onOpenLandScout={() => setShowLandScout(true)}
               onOpenOptimizer={() => setShowOptimizer(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
@@ -774,6 +786,7 @@ export function App() {
                 onUpdateConfig={handleUpdateConfig}
                 onOpenFloorplan={() => setShowFloorplan(true)}
                 onOpenSiteMap={() => setShowSiteMap(true)}
+                onOpenLandScout={() => setShowLandScout(true)}
                 onOpenComplex={() => setShowComplex(true)}
                 onOpenInvestor={() => {
                   setInspectorTab('investor');
@@ -809,6 +822,7 @@ export function App() {
                 onOpenCashflow={() => setShowCashflow(true)}
                 onOpenTender={() => setShowTender(true)}
                 onOpenComplex={() => setShowComplex(true)}
+                onOpenLandScout={() => setShowLandScout(true)}
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
@@ -888,6 +902,19 @@ export function App() {
               patch.seismicZone = 'dalmatia';
               setZadarZone(site.detectedZadarZone);
             }
+            if (opts.autoFitBuilding) {
+              patch.widthM = opts.autoFitBuilding.widthM;
+              patch.lengthM = opts.autoFitBuilding.lengthM;
+              patch.floors = opts.autoFitBuilding.floors;
+              if (config.multiUnit?.enabled && opts.autoFitBuilding.unitsPerFloor) {
+                patch.multiUnit = {
+                  ...config.multiUnit,
+                  unitsPerFloor: opts.autoFitBuilding.unitsPerFloor,
+                  hasElevator:
+                    opts.autoFitBuilding.floors >= 4 ? true : config.multiUnit.hasElevator,
+                };
+              }
+            }
             handleUpdateConfig(patch);
           }}
           onClearSite={() => handleUpdateConfig({ siteLocation: undefined })}
@@ -905,6 +932,35 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* LAND SCOUT — COMPARE 3 REAL ZADAR PARCELS BEFORE BUYING */}
+      {showLandScout && (
+        <LandScoutModal
+          config={config}
+          zadarZone={zadarZone}
+          candidates={landScoutCandidates}
+          onChangeCandidates={setLandScoutCandidates}
+          onActivateParcel={(site, landCostEur, expectedSalePriceEurM2, floors, soilClass, zone) => {
+            const baseMu = getDefaultMultiUnitConfig(config, zone);
+            setZadarZone(zone);
+            handleUpdateConfig({
+              siteLocation: site,
+              terrainSlopeDeg: Math.round(site.realSlopeDeg),
+              soilClass,
+              climateZone: 'coastal',
+              seismicZone: 'dalmatia',
+              floors,
+              multiUnit: {
+                ...baseMu,
+                landCostEur,
+                targetSalePriceEurM2: expectedSalePriceEurM2,
+                hasElevator: floors >= 4 ? true : baseMu.hasElevator,
+              },
+            });
+          }}
+          onClose={() => setShowLandScout(false)}
         />
       )}
 

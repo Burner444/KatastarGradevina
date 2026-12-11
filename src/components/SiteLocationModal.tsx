@@ -11,22 +11,29 @@ import {
   MapPin,
   Mountain,
   Navigation,
+  PenTool,
+  RotateCcw,
   Search,
+  Sparkles,
   Waves,
   X,
 } from 'lucide-react';
 import { ZADAR_ZONES } from '../engine/bom';
 import {
   buildFallbackElevationGrid,
+  computeGupAutoFit,
   computeGupParcelMetrics,
+  computePolygonPerimeterM,
   computeSeaMetrics,
   detectZadarZone,
   fetchRealTerrainAtCoordinate,
   getCompassDirectionHr,
   getCompassFullHr,
+  insetPolygonM,
   searchZadarLocation,
   ZADAR_SITE_PRESETS,
   type AddressSearchResult,
+  type GupAutoFitProposal,
   type ZadarSitePreset,
 } from '../engine/geolocation';
 import {
@@ -41,7 +48,11 @@ interface SiteLocationModalProps {
   currentZadarZone: ZadarZoneId;
   onApplySite: (
     site: SiteLocationConfig,
-    options: { syncSlope: boolean; syncZoneAndClimate: boolean },
+    options: {
+      syncSlope: boolean;
+      syncZoneAndClimate: boolean;
+      autoFitBuilding?: { widthM: number; lengthM: number; floors: number; unitsPerFloor?: number };
+    },
   ) => void;
   onClearSite: () => void;
   onClose: () => void;
@@ -114,14 +125,36 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   const [searchResults, setSearchResults] = useState<AddressSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
+  // Irregular cadastral polygon drawing mode state
+  const [drawMode, setDrawMode] = useState(false);
+  const [drawingLatLngs, setDrawingLatLngs] = useState<[number, number][]>([]);
+  const drawModeRef = useRef(false);
+  drawModeRef.current = drawMode;
+
+  const [pendingAutoFit, setPendingAutoFit] = useState<GupAutoFitProposal | null>(null);
+
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.TileLayer | null>(null);
   const cadastreLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
 
-  const gup = useMemo(() => computeGupParcelMetrics(config, draft), [config, draft]);
-  const seaViewsByFloor = useMemo(() => analyzeSeaViewByFloor(config, draft), [config, draft]);
+  const previewConfig = useMemo<BuildingConfig>(
+    () =>
+      pendingAutoFit
+        ? {
+            ...config,
+            widthM: pendingAutoFit.widthM,
+            lengthM: pendingAutoFit.lengthM,
+            floors: pendingAutoFit.floors,
+          }
+        : config,
+    [config, pendingAutoFit],
+  );
+
+  const gup = useMemo(() => computeGupParcelMetrics(previewConfig, draft), [previewConfig, draft]);
+  const autoFitPreview = useMemo(() => computeGupAutoFit(config, draft), [config, draft]);
+  const seaViewsByFloor = useMemo(() => analyzeSeaViewByFloor(previewConfig, draft), [previewConfig, draft]);
 
   // Fetch real DEM elevation & real OpenStreetMap surrounding buildings in parallel
   const loadCoordinateTerrain = useCallback(
@@ -217,11 +250,17 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       const { lat, lng } = e.latlng;
+      if (drawModeRef.current) {
+        setDrawingLatLngs((prev) => [...prev, [lat, lng]]);
+        return;
+      }
       const detected = detectZadarZone(lat, lng);
+      setPendingAutoFit(null);
       void loadCoordinateTerrain(lat, lng, {
         name: `Odabrana parcela (${detected.municipality.replace('k.o. ', '')})`,
         cadastralMunicipality: detected.municipality,
         detectedZadarZone: detected.zone,
+        parcelPolygonWorldM: undefined,
       });
     });
 
@@ -326,40 +365,93 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       }
     }
 
-    // 1. Cadastral parcel outer boundary
-    const parcelCorners: [number, number][] = [
-      localMetersToLatLng(lat, lng, -halfPW, -halfPD, buildingRotationDeg),
-      localMetersToLatLng(lat, lng, halfPW, -halfPD, buildingRotationDeg),
-      localMetersToLatLng(lat, lng, halfPW, halfPD, buildingRotationDeg),
-      localMetersToLatLng(lat, lng, -halfPW, halfPD, buildingRotationDeg),
+    // 1. Cadastral parcel outer boundary (Irregular Polygon OR Rectangle)
+    const mPerDegLatDraw = 111320;
+    const mPerDegLngDraw = 111320 * Math.cos((lat * Math.PI) / 180);
+    const worldToLatLng = (we: number, ws: number): [number, number] => [
+      lat - ws / mPerDegLatDraw,
+      lng + we / mPerDegLngDraw,
     ];
+
+    const hasCustomPoly = Boolean(draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3);
+    const parcelCorners: [number, number][] = hasCustomPoly
+      ? draft.parcelPolygonWorldM!.map(([we, ws]) => worldToLatLng(we, ws))
+      : [
+          localMetersToLatLng(lat, lng, -halfPW, -halfPD, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, halfPW, -halfPD, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, halfPW, halfPD, buildingRotationDeg),
+          localMetersToLatLng(lat, lng, -halfPW, halfPD, buildingRotationDeg),
+        ];
     L.polygon(parcelCorners, {
       color: '#D9825B',
-      weight: 2.2,
-      dashArray: '6 4',
+      weight: 2.4,
+      dashArray: hasCustomPoly ? undefined : '6 4',
       fillColor: '#D9825B',
-      fillOpacity: 0.09,
+      fillOpacity: 0.11,
     }).addTo(group);
 
-    // 2. GUP setback inner box (građevinska linija)
-    const sbW = Math.max(2, halfPW - setbackM);
-    const sbD = Math.max(2, halfPD - setbackM);
-    const setbackCorners: [number, number][] = [
-      localMetersToLatLng(lat, lng, -sbW, -sbD, buildingRotationDeg),
-      localMetersToLatLng(lat, lng, sbW, -sbD, buildingRotationDeg),
-      localMetersToLatLng(lat, lng, sbW, sbD, buildingRotationDeg),
-      localMetersToLatLng(lat, lng, -sbW, sbD, buildingRotationDeg),
-    ];
-    L.polygon(setbackCorners, {
-      color: gup.setbackPass ? '#1B6B40' : '#B42318',
-      weight: 1.4,
-      dashArray: '3 4',
-      fill: false,
-    }).addTo(group);
+    // Highlight street frontage edge (5m setback) when irregular polygon is active
+    if (hasCustomPoly && parcelCorners.length >= 3) {
+      const rIdx = (draft.roadEdgeIndex ?? 0) % parcelCorners.length;
+      const pA = parcelCorners[rIdx];
+      const pB = parcelCorners[(rIdx + 1) % parcelCorners.length];
+      L.polyline([pA, pB], { color: '#0284c7', weight: 4, opacity: 0.9 }).addTo(group);
+    }
 
-    // 3. Building footprint (exact W x L in meters!)
-    const halfBW = config.widthM / 2;
-    const halfBL = config.lengthM / 2;
+    // 2. GUP setback inner polygon (3m neighbor / 5m road frontage)
+    const setbackCorners: [number, number][] = hasCustomPoly
+      ? insetPolygonM(
+          draft.parcelPolygonWorldM!,
+          setbackM,
+          draft.roadEdgeIndex ?? 0,
+          draft.roadSetbackM ?? 5.0,
+        ).map(([we, ws]) => worldToLatLng(we, ws))
+      : (() => {
+          const sbW = Math.max(2, halfPW - setbackM);
+          const sbD = Math.max(2, halfPD - setbackM);
+          return [
+            localMetersToLatLng(lat, lng, -sbW, -sbD, buildingRotationDeg),
+            localMetersToLatLng(lat, lng, sbW, -sbD, buildingRotationDeg),
+            localMetersToLatLng(lat, lng, sbW, sbD, buildingRotationDeg),
+            localMetersToLatLng(lat, lng, -sbW, sbD, buildingRotationDeg),
+          ];
+        })();
+    if (setbackCorners.length >= 3) {
+      L.polygon(setbackCorners, {
+        color: gup.setbackPass ? '#1B6B40' : '#B42318',
+        weight: 1.6,
+        dashArray: '3 4',
+        fill: false,
+      }).addTo(group);
+    }
+
+    // Live in-progress polygon drawing preview
+    if (drawMode && drawingLatLngs.length > 0) {
+      if (drawingLatLngs.length >= 2) {
+        L.polyline(drawingLatLngs, { color: '#B8502A', weight: 2.5, dashArray: '5 4' }).addTo(group);
+      }
+      if (drawingLatLngs.length >= 3) {
+        L.polygon(drawingLatLngs, {
+          color: '#B8502A',
+          weight: 2,
+          fillColor: '#B8502A',
+          fillOpacity: 0.16,
+        }).addTo(group);
+      }
+      drawingLatLngs.forEach(([plat, plng]) => {
+        L.circleMarker([plat, plng], {
+          radius: 5,
+          color: '#141413',
+          weight: 1.5,
+          fillColor: '#FCFBF8',
+          fillOpacity: 1,
+        }).addTo(group);
+      });
+    }
+
+    // 3. Building footprint (exact W x L in meters — reflects pending Auto-Fit immediately!)
+    const halfBW = previewConfig.widthM / 2;
+    const halfBL = previewConfig.lengthM / 2;
     const buildingCorners: [number, number][] = [
       localMetersToLatLng(lat, lng, -halfBW, -halfBL, buildingRotationDeg),
       localMetersToLatLng(lat, lng, halfBW, -halfBL, buildingRotationDeg),
@@ -475,7 +567,40 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       fillColor: '#B8502A',
       fillOpacity: 1,
     }).addTo(group);
-  }, [draft, config, gup.setbackPass, seaViewsByFloor]);
+  }, [draft, config, previewConfig, gup.setbackPass, seaViewsByFloor, drawMode, drawingLatLngs]);
+
+  const handleFinishPolygon = () => {
+    if (drawingLatLngs.length < 3) return;
+    const cLat = drawingLatLngs.reduce((s, p) => s + p[0], 0) / drawingLatLngs.length;
+    const cLng = drawingLatLngs.reduce((s, p) => s + p[1], 0) / drawingLatLngs.length;
+    const mPerDegLat = 111320;
+    const mPerDegLng = 111320 * Math.cos((cLat * Math.PI) / 180);
+
+    const worldPts: [number, number][] = drawingLatLngs.map(([plat, plng]) => [
+      Number(((plng - cLng) * mPerDegLng).toFixed(2)),
+      Number((-(plat - cLat) * mPerDegLat).toFixed(2)),
+    ]);
+
+    const xs = worldPts.map((p) => p[0]);
+    const zs = worldPts.map((p) => p[1]);
+    const bbW = Math.max(12, Math.round(Math.max(...xs) - Math.min(...xs)));
+    const bbD = Math.max(12, Math.round(Math.max(...zs) - Math.min(...zs)));
+
+    setDrawMode(false);
+    setDrawingLatLngs([]);
+    setPendingAutoFit(null);
+
+    const detected = detectZadarZone(cLat, cLng);
+    void loadCoordinateTerrain(cLat, cLng, {
+      cadastralMunicipality: detected.municipality,
+      detectedZadarZone: detected.zone,
+      parcelWidthM: bbW,
+      parcelDepthM: bbD,
+      parcelPolygonWorldM: worldPts,
+      roadSetbackM: draft.roadSetbackM ?? 5.0,
+      roadEdgeIndex: 0,
+    });
+  };
 
   const handleSelectPreset = (preset: ZadarSitePreset) => {
     const map = mapRef.current;
@@ -611,6 +736,28 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   ))}
                 </div>
 
+                {/* Irregular Polygon Draw Mode Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawMode((v) => {
+                      if (v) setDrawingLatLngs([]);
+                      return !v;
+                    });
+                  }}
+                  className={`h-8 px-2.5 rounded-[4px] border text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                    drawMode
+                      ? 'bg-[#141413] text-[#FCFBF8] border-[#141413]'
+                      : 'bg-[#F6F5F1] text-[#141413] border-[#141413]/15 hover:border-[#B8502A]'
+                  }`}
+                  title="Nacrtaj stvarni nepravilni oblik katastarske čestice klikanjem kuteva preko DGU linija"
+                >
+                  <PenTool className="w-3.5 h-3.5 text-[#B8502A]" />
+                  <span className="hidden md:inline">
+                    {drawMode ? 'Crtanje...' : 'Nacrtaj česticu'}
+                  </span>
+                </button>
+
                 {/* DGU Katastar RH WMS Toggle */}
                 <button
                   type="button"
@@ -671,6 +818,46 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   <span>Smjer mora ({draft.seaBearingDeg}° · {draft.distanceToSeaKm} km)</span>
                 </div>
               </div>
+
+              {/* Interactive Polygon Drawing Floating Action Bar */}
+              {drawMode && (
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#141413] text-[#FCFBF8] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2.5 text-[11px] max-w-[92%]">
+                  <span className="flex items-center gap-1.5">
+                    <PenTool className="w-3.5 h-3.5 text-[#D9825B]" />
+                    <span>
+                      Klikni kuteve čestice ({drawingLatLngs.length} toč.)
+                    </span>
+                  </span>
+                  {drawingLatLngs.length >= 3 && (
+                    <button
+                      type="button"
+                      onClick={handleFinishPolygon}
+                      className="px-2.5 py-1 rounded-[3px] bg-[#1B6B40] hover:bg-[#155a35] text-white font-semibold cursor-pointer transition"
+                    >
+                      Završi poligon ✓
+                    </button>
+                  )}
+                  {drawingLatLngs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDrawingLatLngs((p) => p.slice(0, -1))}
+                      className="px-2 py-1 rounded-[3px] bg-white/15 hover:bg-white/25 cursor-pointer"
+                    >
+                      Natrag
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawMode(false);
+                      setDrawingLatLngs([]);
+                    }}
+                    className="px-2 py-1 rounded-[3px] text-white/75 hover:text-white cursor-pointer"
+                  >
+                    Odustani
+                  </button>
+                </div>
+              )}
 
               {/* Loading DEM + OSM spinner badge */}
               {loadingTerrain && (
@@ -951,68 +1138,170 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
               </div>
             </section>
 
-            {/* 4. Parcel Dimensions & GUP Zadar Check */}
+            {/* 4. Parcel Dimensions, Irregular Polygon & GUP Zadar Auto-Fit */}
             <section className="space-y-2.5 pt-3 border-t border-[#141413]/10">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold">
-                  Dimenzije čestice & GUP Zadar
+                  {draft.parcelPolygonWorldM
+                    ? `Poligon čestice (${draft.parcelPolygonWorldM.length} kuteva)`
+                    : 'Dimenzije čestice & GUP Zadar'}
                 </span>
                 <span className="text-xs font-mono font-semibold">{gup.parcelAreaM2} m²</span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
-                    <span>Širina</span>
-                    <span className="font-mono font-semibold">{draft.parcelWidthM}m</span>
+              {draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3 ? (
+                <div className="p-2.5 rounded-[4px] bg-[#B8502A]/[0.06] border border-[#B8502A]/25 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span>
+                      Opseg:{' '}
+                      <strong className="font-mono">
+                        {computePolygonPerimeterM(draft.parcelPolygonWorldM)} m
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((p) => ({ ...p, parcelPolygonWorldM: undefined }))
+                      }
+                      className="text-[10.5px] text-[#53524D] hover:text-[#B42318] flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Vrati pravokutnik
+                    </button>
                   </div>
-                  <input
-                    type="range"
-                    min={14}
-                    max={50}
-                    step={1}
-                    value={draft.parcelWidthM}
-                    onChange={(e) =>
-                      setDraft((p) => ({ ...p, parcelWidthM: Number(e.target.value) }))
-                    }
-                    className="w-full accent-[#141413] cursor-pointer"
-                  />
-                </div>
-                <div>
-                  <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
-                    <span>Duljina</span>
-                    <span className="font-mono font-semibold">{draft.parcelDepthM}m</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-[9.5px] text-[#53524D] block">Međa susj.</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={6}
+                        step={0.5}
+                        value={draft.setbackM}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, setbackM: Number(e.target.value) || 3 }))
+                        }
+                        className="w-full h-7 px-2 rounded bg-[#FCFBF8] border border-[#141413]/15 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[9.5px] text-[#0369a1] block">Ulica (plavo)</span>
+                      <input
+                        type="number"
+                        min={3}
+                        max={10}
+                        step={0.5}
+                        value={draft.roadSetbackM ?? 5}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, roadSetbackM: Number(e.target.value) || 5 }))
+                        }
+                        className="w-full h-7 px-2 rounded bg-[#FCFBF8] border border-[#141413]/15 font-mono text-xs"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[9.5px] text-[#53524D] block">Ulična strana</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((p) => ({
+                            ...p,
+                            roadEdgeIndex:
+                              ((p.roadEdgeIndex ?? 0) + 1) %
+                              Math.max(1, p.parcelPolygonWorldM?.length ?? 1),
+                          }))
+                        }
+                        className="w-full h-7 px-2 rounded bg-[#FCFBF8] hover:bg-[#EFECE6] border border-[#141413]/15 font-mono text-[10.5px] cursor-pointer"
+                      >
+                        Rub #{(draft.roadEdgeIndex ?? 0) + 1} ↻
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    type="range"
-                    min={16}
-                    max={60}
-                    step={1}
-                    value={draft.parcelDepthM}
-                    onChange={(e) =>
-                      setDraft((p) => ({ ...p, parcelDepthM: Number(e.target.value) }))
-                    }
-                    className="w-full accent-[#141413] cursor-pointer"
-                  />
                 </div>
-                <div>
-                  <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
-                    <span>Međa</span>
-                    <span className="font-mono font-semibold">{draft.setbackM}m</span>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
+                      <span>Širina</span>
+                      <span className="font-mono font-semibold">{draft.parcelWidthM}m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={14}
+                      max={50}
+                      step={1}
+                      value={draft.parcelWidthM}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, parcelWidthM: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#141413] cursor-pointer"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min={3}
-                    max={6}
-                    step={0.5}
-                    value={draft.setbackM}
-                    onChange={(e) =>
-                      setDraft((p) => ({ ...p, setbackM: Number(e.target.value) }))
-                    }
-                    className="w-full accent-[#141413] cursor-pointer"
-                  />
+                  <div>
+                    <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
+                      <span>Duljina</span>
+                      <span className="font-mono font-semibold">{draft.parcelDepthM}m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={16}
+                      max={60}
+                      step={1}
+                      value={draft.parcelDepthM}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, parcelDepthM: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#141413] cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[10px] text-[#53524D] mb-0.5">
+                      <span>Međa</span>
+                      <span className="font-mono font-semibold">{draft.setbackM}m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={6}
+                      step={0.5}
+                      value={draft.setbackM}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, setbackM: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#141413] cursor-pointer"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {/* 1-Click GUP Zadar Auto-Fit Optimizer */}
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingAutoFit(autoFitPreview);
+                  setDraft((p) => ({
+                    ...p,
+                    buildingRotationDeg: autoFitPreview.buildingRotationDeg,
+                  }));
+                }}
+                className={`w-full py-2 px-3 rounded-[4px] border text-[11px] font-medium flex items-center justify-between transition cursor-pointer ${
+                  pendingAutoFit
+                    ? 'bg-[#1B6B40] text-white border-[#1B6B40]'
+                    : 'bg-[#F6F5F1] hover:bg-[#EFECE6] border-[#B8502A]/40 text-[#141413]'
+                }`}
+                title="Automatski izračunava najveću dopuštenu zgradu koja stane unutar uvučenih međa (3m/5m) uz k_ig ≤ 0.35 i k_is ≤ 1.20"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Sparkles
+                    className={`w-3.5 h-3.5 ${pendingAutoFit ? 'text-white' : 'text-[#B8502A]'}`}
+                  />
+                  {pendingAutoFit
+                    ? `GUP Auto-Fit aktivan (${pendingAutoFit.widthM}×${pendingAutoFit.lengthM} m · ${pendingAutoFit.floors} et.)`
+                    : 'GUP Auto-Fit: Maks. zgrada u poligon'}
+                </span>
+                <span className="font-mono text-[10px] opacity-85">
+                  {autoFitPreview.grossAreaM2} m² BGP
+                </span>
+              </button>
 
               <div className="grid grid-cols-4 gap-1.5 text-center">
                 <div
@@ -1125,13 +1414,26 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                onApplySite(draft, { syncSlope, syncZoneAndClimate });
+                onApplySite(draft, {
+                  syncSlope,
+                  syncZoneAndClimate,
+                  autoFitBuilding: pendingAutoFit
+                    ? {
+                        widthM: pendingAutoFit.widthM,
+                        lengthM: pendingAutoFit.lengthM,
+                        floors: pendingAutoFit.floors,
+                        unitsPerFloor: pendingAutoFit.suggestedUnitsPerFloor,
+                      }
+                    : undefined,
+                });
                 onClose();
               }}
               className="px-4 py-2 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
             >
               <Check className="w-3.5 h-3.5 text-[#D9825B]" />
-              Primijeni lokaciju na 3D teren i sunce
+              {pendingAutoFit
+                ? 'Primijeni česticu + GUP Auto-Fit na 3D'
+                : 'Primijeni lokaciju na 3D teren i sunce'}
             </button>
           </div>
         </div>

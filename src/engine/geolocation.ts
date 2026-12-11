@@ -519,6 +519,268 @@ export function sampleSiteElevationAtLocal(
   return h0 * (1 - ty) + h1 * ty;
 }
 
+/** Exact Shoelace area (m²) of a 2D polygon */
+export function computePolygonAreaM2(pts: [number, number][]): number {
+  if (pts.length < 3) return 0;
+  let sum = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    sum += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(sum) * 0.5;
+}
+
+export function computePolygonPerimeterM(pts: [number, number][]): number {
+  if (pts.length < 2) return 0;
+  let total = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    total += Math.hypot(x2 - x1, y2 - y1);
+  }
+  return Number(total.toFixed(1));
+}
+
+export function pointInPolygon2D(px: number, py: number, poly: [number, number][]): boolean {
+  if (poly.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    const intersect =
+      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointToSegmentDist2D(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  if (len2 < 1e-9) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+/**
+ * Computes exact inward offset polygon (građevinska linija) for any irregular cadastral parcel:
+ * - Default neighbor boundary setback: `defaultSetbackM` (typical 3.0 m)
+ * - Street frontage edge `roadEdgeIndex`: `roadSetbackM` (typical 5.0 m)
+ */
+export function insetPolygonM(
+  poly: [number, number][],
+  defaultSetbackM = 3.0,
+  roadEdgeIndex = 0,
+  roadSetbackM = 5.0,
+): [number, number][] {
+  const n = poly.length;
+  if (n < 3) return [];
+
+  // Centroid for fallback shrinkage on extreme acute corners
+  const cx = poly.reduce((s, p) => s + p[0], 0) / n;
+  const cy = poly.reduce((s, p) => s + p[1], 0) / n;
+
+  // Build shifted line for each edge i -> (i+1)
+  const lines: Array<{ px: number; py: number; dx: number; dy: number }> = [];
+  for (let i = 0; i < n; i++) {
+    const [x1, y1] = poly[i];
+    const [x2, y2] = poly[(i + 1) % n];
+    const ex = x2 - x1;
+    const ey = y2 - y1;
+    const len = Math.hypot(ex, ey);
+    if (len < 0.05) {
+      lines.push({ px: x1, py: y1, dx: 1, dy: 0 });
+      continue;
+    }
+    const tx = ex / len;
+    const ty = ey / len;
+    // Candidate perpendicular normal; orient strictly inward using midpoint probe
+    let nx = -ty;
+    let ny = tx;
+    const mx = (x1 + x2) / 2;
+    const my = (y1 + y2) / 2;
+    if (!pointInPolygon2D(mx + nx * 0.25, my + ny * 0.25, poly)) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const dist = i === roadEdgeIndex ? Math.max(defaultSetbackM, roadSetbackM) : defaultSetbackM;
+    lines.push({
+      px: x1 + nx * dist,
+      py: y1 + ny * dist,
+      dx: tx,
+      dy: ty,
+    });
+  }
+
+  // Intersect adjacent offset lines (i-1) and i
+  const result: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const l1 = lines[(i - 1 + n) % n];
+    const l2 = lines[i];
+    const denom = l1.dx * l2.dy - l1.dy * l2.dx;
+    if (Math.abs(denom) < 1e-4) {
+      result.push([l2.px, l2.py]);
+    } else {
+      const t = ((l2.px - l1.px) * l2.dy - (l2.py - l1.py) * l2.dx) / denom;
+      let ix = l1.px + t * l1.dx;
+      let iy = l1.py + t * l1.dy;
+      // Guard against spiky acute-angle miters flying outside parcel
+      const origDist = Math.hypot(poly[i][0] - cx, poly[i][1] - cy);
+      const newDist = Math.hypot(ix - cx, iy - cy);
+      if (newDist > origDist * 1.15) {
+        const shrink = Math.max(0.25, (origDist - defaultSetbackM) / Math.max(1, origDist));
+        ix = cx + (poly[i][0] - cx) * shrink;
+        iy = cy + (poly[i][1] - cy) * shrink;
+      }
+      result.push([Number(ix.toFixed(2)), Number(iy.toFixed(2))]);
+    }
+  }
+
+  return computePolygonAreaM2(result) >= 16 ? result : [];
+}
+
+/** Rotates True World [worldE, worldS] into building-local [localX, localZ] */
+function worldToLocal2D(worldE: number, worldS: number, rotDeg: number): [number, number] {
+  const rad = (rotDeg * Math.PI) / 180;
+  return [
+    worldE * Math.cos(rad) + worldS * Math.sin(rad),
+    -worldE * Math.sin(rad) + worldS * Math.cos(rad),
+  ];
+}
+
+export interface GupAutoFitProposal {
+  widthM: number;
+  lengthM: number;
+  floors: number;
+  buildingRotationDeg: number;
+  footprintM2: number;
+  grossAreaM2: number;
+  parcelAreaM2: number;
+  kig: number;
+  kis: number;
+  suggestedUnitsPerFloor: number;
+  fitsInsideSetback: boolean;
+}
+
+/**
+ * GUP Zadar Auto-Fit Optimizer:
+ * Finds the largest buildable rectangle (W × L) + optimal rotation + max GUP-compliant floors
+ * that fits 100% inside the drawn irregular parcel's inset setback polygon (3m / 5m)
+ * while respecting GUP Zadar k_ig <= 0.35 and k_is <= 1.20!
+ */
+export function computeGupAutoFit(
+  config: BuildingConfig,
+  site: SiteLocationConfig,
+): GupAutoFitProposal {
+  const kigLimit = config.buildingType === 'steel_hall' ? 0.5 : 0.35;
+  const kisLimit = config.buildingType === 'steel_hall' ? 1.5 : 1.2;
+
+  const hasPoly = Boolean(site.parcelPolygonWorldM && site.parcelPolygonWorldM.length >= 3);
+  const polyWorld: [number, number][] = hasPoly
+    ? site.parcelPolygonWorldM!
+    : [
+        [-site.parcelWidthM / 2, -site.parcelDepthM / 2],
+        [site.parcelWidthM / 2, -site.parcelDepthM / 2],
+        [site.parcelWidthM / 2, site.parcelDepthM / 2],
+        [-site.parcelWidthM / 2, site.parcelDepthM / 2],
+      ];
+
+  const parcelAreaM2 = Math.max(100, Math.round(computePolygonAreaM2(polyWorld)));
+  const maxKigFootprintM2 = parcelAreaM2 * kigLimit;
+
+  const insetWorld = insetPolygonM(
+    polyWorld,
+    site.setbackM,
+    site.roadEdgeIndex ?? 0,
+    site.roadSetbackM ?? 5.0,
+  );
+  const testPolyWorld = insetWorld.length >= 3 ? insetWorld : polyWorld;
+
+  // Candidate rotations: current rotation, sea-facing rotation, and angles aligned with parcel edges (every 15° fallback)
+  const candRots = new Set<number>([
+    site.buildingRotationDeg,
+    Math.round(((site.seaBearingDeg - 180 + 360) % 360) / 5) * 5,
+    0,
+  ]);
+  for (let i = 0; i < polyWorld.length; i++) {
+    const [x1, y1] = polyWorld[i];
+    const [x2, y2] = polyWorld[(i + 1) % polyWorld.length];
+    const ang = Math.round((((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI) + 360) % 180);
+    candRots.add(ang);
+  }
+
+  let bestW = Math.min(config.widthM, 10);
+  let bestL = Math.min(config.lengthM, 8);
+  let bestRot = site.buildingRotationDeg;
+  let bestArea = 0;
+  let foundValid = false;
+
+  for (const rot of candRots) {
+    const localPoly = testPolyWorld.map(([we, ws]) => worldToLocal2D(we, ws, rot));
+    for (let w = 6; w <= 26; w += 0.5) {
+      for (let l = 6; l <= 18; l += 0.5) {
+        const area = w * l;
+        if (area <= bestArea || area > maxKigFootprintM2) continue;
+        // Check all 4 corners + 4 edge midpoints inside inset polygon
+        const hw = w / 2;
+        const hl = l / 2;
+        const pts: [number, number][] = [
+          [-hw, -hl],
+          [hw, -hl],
+          [hw, hl],
+          [-hw, hl],
+          [0, -hl],
+          [0, hl],
+          [-hw, 0],
+          [hw, 0],
+        ];
+        if (pts.every(([px, pz]) => pointInPolygon2D(px, pz, localPoly))) {
+          bestW = w;
+          bestL = l;
+          bestRot = rot;
+          bestArea = area;
+          foundValid = true;
+        }
+      }
+    }
+  }
+
+  const footprintM2 = Math.round(bestW * bestL);
+  const maxFloorsByKis = Math.max(
+    1,
+    Math.min(6, Math.floor((parcelAreaM2 * kisLimit) / Math.max(36, footprintM2))),
+  );
+  const chosenFloors = config.multiUnit?.enabled
+    ? maxFloorsByKis
+    : Math.min(maxFloorsByKis, Math.max(config.floors, 2));
+
+  const grossAreaM2 = Math.round(footprintM2 * chosenFloors);
+  const suggestedUnitsPerFloor = Math.max(1, Math.min(5, Math.floor((footprintM2 * 0.8) / 58)));
+
+  return {
+    widthM: bestW,
+    lengthM: bestL,
+    floors: chosenFloors,
+    buildingRotationDeg: ((bestRot % 360) + 360) % 360,
+    footprintM2,
+    grossAreaM2,
+    parcelAreaM2,
+    kig: Number((footprintM2 / parcelAreaM2).toFixed(2)),
+    kis: Number((grossAreaM2 / parcelAreaM2).toFixed(2)),
+    suggestedUnitsPerFloor,
+    fitsInsideSetback: foundValid,
+  };
+}
+
 export interface GupParcelMetrics {
   parcelAreaM2: number;
   footprintM2: number;
@@ -537,12 +799,17 @@ export interface GupParcelMetrics {
 
 /**
  * Computes GUP Zadar / Croatian spatial plan coefficients for the chosen parcel & building footprint.
+ * Supports BOTH rectangular parcels and exact drawn irregular cadastral polygons!
  */
 export function computeGupParcelMetrics(
   config: BuildingConfig,
   site: SiteLocationConfig,
 ): GupParcelMetrics {
-  const parcelAreaM2 = Math.max(100, Math.round(site.parcelWidthM * site.parcelDepthM));
+  const hasPoly = Boolean(site.parcelPolygonWorldM && site.parcelPolygonWorldM.length >= 3);
+  const parcelAreaM2 = hasPoly
+    ? Math.max(80, Math.round(computePolygonAreaM2(site.parcelPolygonWorldM!)))
+    : Math.max(100, Math.round(site.parcelWidthM * site.parcelDepthM));
+
   const garageM2 = config.hasGarage ? (config.garageWidthM ?? 4.2) * Math.min(config.lengthM, 6.2) : 0;
   const lWingM2 = config.hasLWing ? (config.lWingWidthM ?? 5.0) * (config.lWingLengthM ?? 4.8) : 0;
   const footprintM2 = Math.round(config.widthM * config.lengthM + garageM2 + lWingM2);
@@ -557,15 +824,59 @@ export function computeGupParcelMetrics(
   const kig = Number((footprintM2 / parcelAreaM2).toFixed(2));
   const kis = Number((grossAreaM2 / parcelAreaM2).toFixed(2));
 
-  const totalSpanX = config.widthM + (config.hasGarage ? (config.garageWidthM ?? 4.2) : 0);
-  const totalSpanZ =
-    config.lengthM +
-    (config.hasLWing ? (config.lWingLengthM ?? 4.8) : 0) +
-    (config.hasPool ? (config.poolWidthM ?? 3.6) + 2.5 : 0);
+  let minSetbackActualM = 0;
+  let setbackPass = true;
 
-  const marginX = (site.parcelWidthM - totalSpanX) / 2;
-  const marginZ = (site.parcelDepthM - totalSpanZ) / 2;
-  const minSetbackActualM = Number(Math.max(0, Math.min(marginX, marginZ)).toFixed(1));
+  if (hasPoly) {
+    const localPoly = site.parcelPolygonWorldM!.map(([we, ws]) =>
+      worldToLocal2D(we, ws, site.buildingRotationDeg),
+    );
+    const insetWorld = insetPolygonM(
+      site.parcelPolygonWorldM!,
+      site.setbackM,
+      site.roadEdgeIndex ?? 0,
+      site.roadSetbackM ?? 5.0,
+    );
+    const localInset = insetWorld.map(([we, ws]) =>
+      worldToLocal2D(we, ws, site.buildingRotationDeg),
+    );
+    const hw = config.widthM / 2;
+    const hl = config.lengthM / 2;
+    const bldgCorners: [number, number][] = [
+      [-hw, -hl],
+      [hw, -hl],
+      [hw, hl],
+      [-hw, hl],
+    ];
+    let minD = Infinity;
+    let allInsideParcel = true;
+    for (const [bx, bz] of bldgCorners) {
+      if (!pointInPolygon2D(bx, bz, localPoly)) allInsideParcel = false;
+      for (let i = 0; i < localPoly.length; i++) {
+        const [x1, z1] = localPoly[i];
+        const [x2, z2] = localPoly[(i + 1) % localPoly.length];
+        const d = pointToSegmentDist2D(bx, bz, x1, z1, x2, z2);
+        if (d < minD) minD = d;
+      }
+    }
+    minSetbackActualM = allInsideParcel ? Number(minD.toFixed(1)) : 0;
+    setbackPass =
+      allInsideParcel &&
+      (localInset.length >= 3
+        ? bldgCorners.every(([bx, bz]) => pointInPolygon2D(bx, bz, localInset))
+        : minSetbackActualM >= site.setbackM - 0.05);
+  } else {
+    const totalSpanX = config.widthM + (config.hasGarage ? (config.garageWidthM ?? 4.2) : 0);
+    const totalSpanZ =
+      config.lengthM +
+      (config.hasLWing ? (config.lWingLengthM ?? 4.8) : 0) +
+      (config.hasPool ? (config.poolWidthM ?? 3.6) + 2.5 : 0);
+
+    const marginX = (site.parcelWidthM - totalSpanX) / 2;
+    const marginZ = (site.parcelDepthM - totalSpanZ) / 2;
+    minSetbackActualM = Number(Math.max(0, Math.min(marginX, marginZ)).toFixed(1));
+    setbackPass = minSetbackActualM >= site.setbackM - 0.05;
+  }
 
   const pavedM2 = footprintM2 + 38 + (config.hasPool ? (config.poolLengthM ?? 8) * (config.poolWidthM ?? 3.6) + 18 : 0);
   const greenSharePct = Math.max(0, Math.min(95, Math.round(((parcelAreaM2 - pavedM2) / parcelAreaM2) * 100)));
@@ -581,7 +892,7 @@ export function computeGupParcelMetrics(
     kisLimit,
     kisPass: kis <= kisLimit,
     minSetbackActualM,
-    setbackPass: minSetbackActualM >= site.setbackM - 0.05,
+    setbackPass,
     greenSharePct,
     greenPass: greenSharePct >= 20,
   };

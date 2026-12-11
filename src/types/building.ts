@@ -66,11 +66,17 @@ export interface SiteLocationConfig {
   slopeAspectDeg: number;
   /** Building rotation clockwise from True North (0° = +Z facade faces 180° South, 45° = +Z faces 225° SW) */
   buildingRotationDeg: number;
-  /** Cadastral parcel dimensions (m) */
+  /** Cadastral parcel dimensions (m) — used when rectangular or as bounding box of polygon */
   parcelWidthM: number;
   parcelDepthM: number;
-  /** Required setback from boundary (m, GUP Zadar standard 3.0 m) */
+  /** Optional irregular cadastral parcel polygon in True World meters [worldEastM, worldSouthM] relative to site center */
+  parcelPolygonWorldM?: [number, number][];
+  /** Required setback from neighbor boundaries (m, GUP Zadar standard 3.0 m) */
   setbackM: number;
+  /** Required setback from street/road frontage edge (m, GUP Zadar standard 5.0 m) */
+  roadSetbackM?: number;
+  /** Index of the polygon edge facing the access street (default 0) */
+  roadEdgeIndex?: number;
   /** Compass bearing to nearest Adriatic Sea coast (0=N..360) */
   seaBearingDeg: number;
   /** Distance to nearest Adriatic Sea coast (km) */

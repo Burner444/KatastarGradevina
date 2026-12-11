@@ -9,7 +9,11 @@ import {
   WINDOW_COLORS,
   WINDOW_PROFILES,
 } from '../data/materials';
-import { computeGupParcelMetrics, sampleSiteElevationAtLocal } from '../engine/geolocation';
+import {
+  computeGupParcelMetrics,
+  insetPolygonM,
+  sampleSiteElevationAtLocal,
+} from '../engine/geolocation';
 import { analyzeSeaViewByFloor, worldToLocalPoint } from '../engine/neighbors';
 import { getOrLoadOrthophotoTexture } from './orthophoto';
 import type {
@@ -548,23 +552,53 @@ export function buildBuildingScene(
       root.add(skirtS);
     }
 
-    // REAL GEOLOCATION OVERLAY: Cadastral Parcel Boundary, GUP Setback Line, 3D North Compass & Adriatic Sea Horizon!
+    // REAL GEOLOCATION OVERLAY: Cadastral Parcel Boundary (Rectangle OR Exact Irregular Polygon!), GUP Setback Line, 3D North Compass & Adriatic Sea Horizon!
     if (config.siteLocation) {
       const site = config.siteLocation;
       const gup = computeGupParcelMetrics(config, site);
       const pHalfW = Math.min(halfT - 0.6, site.parcelWidthM / 2);
       const pHalfD = Math.min(halfT - 0.6, site.parcelDepthM / 2);
+      const hasCustomPoly = Boolean(site.parcelPolygonWorldM && site.parcelPolygonWorldM.length >= 3);
 
-      const makeContourLoop = (hw: number, hd: number, yOff: number, colorHex: string) => {
+      const outerPolyLocal: [number, number][] = hasCustomPoly
+        ? site.parcelPolygonWorldM!.map(([we, ws]) =>
+            worldToLocalPoint(we, ws, site.buildingRotationDeg),
+          )
+        : [
+            [-pHalfW, -pHalfD],
+            [pHalfW, -pHalfD],
+            [pHalfW, pHalfD],
+            [-pHalfW, pHalfD],
+          ];
+
+      const insetPolyLocal: [number, number][] = hasCustomPoly
+        ? insetPolygonM(
+            site.parcelPolygonWorldM!,
+            site.setbackM,
+            site.roadEdgeIndex ?? 0,
+            site.roadSetbackM ?? 5.0,
+          ).map(([we, ws]) => worldToLocalPoint(we, ws, site.buildingRotationDeg))
+        : (() => {
+            const sbHW = Math.max(2, pHalfW - site.setbackM);
+            const sbHD = Math.max(2, pHalfD - site.setbackM);
+            return [
+              [-sbHW, -sbHD],
+              [sbHW, -sbHD],
+              [sbHW, sbHD],
+              [-sbHW, sbHD],
+            ];
+          })();
+
+      const makePolyContourLoop = (
+        polyPts: [number, number][],
+        yOff: number,
+        colorHex: string,
+      ) => {
         const loopPts: THREE.Vector3[] = [];
-        const edges: [[number, number], [number, number]][] = [
-          [[-hw, -hd], [hw, -hd]],
-          [[hw, -hd], [hw, hd]],
-          [[hw, hd], [-hw, hd]],
-          [[-hw, hd], [-hw, -hd]],
-        ];
         const segPerEdge = 10;
-        for (const [[x0, z0], [x1, z1]] of edges) {
+        for (let i = 0; i < polyPts.length; i++) {
+          const [x0, z0] = polyPts[i];
+          const [x1, z1] = polyPts[(i + 1) % polyPts.length];
           for (let s = 0; s < segPerEdge; s++) {
             const t = s / segPerEdge;
             const px = x0 + (x1 - x0) * t;
@@ -575,36 +609,35 @@ export function buildBuildingScene(
             loopPts.push(new THREE.Vector3(px, py, pz));
           }
         }
-        loopPts.push(loopPts[0].clone());
+        if (loopPts.length > 0) loopPts.push(loopPts[0].clone());
         const geo = trackGeom(new THREE.BufferGeometry().setFromPoints(loopPts));
         const mat = trackMat(new THREE.LineBasicMaterial({ color: colorHex }));
         return new THREE.Line(geo, mat);
       };
 
-      // 1. Copper cadastral boundary line + 4 survey corner posts (međaši)
-      root.add(makeContourLoop(pHalfW, pHalfD, 0.16, '#B8502A'));
+      // 1. Copper cadastral boundary contour + survey corner posts (međaši) at every vertex!
+      root.add(makePolyContourLoop(outerPolyLocal, 0.16, '#B8502A'));
       const postGeo = trackGeom(new THREE.CylinderGeometry(0.08, 0.1, 0.85, 8));
       const postMat = trackMat(
         new THREE.MeshStandardMaterial({ color: '#B8502A', roughness: 0.55, metalness: 0.25 }),
       );
-      [
-        [-pHalfW, -pHalfD],
-        [pHalfW, -pHalfD],
-        [pHalfW, pHalfD],
-        [-pHalfW, pHalfD],
-      ].forEach(([cx, cz]) => {
+      outerPolyLocal.forEach(([cx, cz]) => {
         const cy = terrainElevationAt(cx, cz, config.terrainSlopeDeg, config.slopeDirection, site);
         const post = new THREE.Mesh(postGeo, postMat);
         post.position.set(cx, cy + 0.35, cz);
         root.add(post);
       });
 
-      // 2. GUP Zadar setback box (građevinska linija)
-      const sbHW = Math.max(2, pHalfW - site.setbackM);
-      const sbHD = Math.max(2, pHalfD - site.setbackM);
-      root.add(
-        makeContourLoop(sbHW, sbHD, 0.14, gup.setbackPass ? '#1B6B40' : '#B42318'),
-      );
+      // 2. GUP Zadar inward-offset setback polygon (3m neighbor / 5m road frontage)
+      if (insetPolyLocal.length >= 3) {
+        root.add(
+          makePolyContourLoop(
+            insetPolyLocal,
+            0.14,
+            gup.setbackPass ? '#1B6B40' : '#B42318',
+          ),
+        );
+      }
 
       // 3. 3D Ground True North Compass Arrow outside parcel corner
       const compX = Math.max(-halfT + 2.4, -pHalfW - 2.4);

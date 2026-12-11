@@ -10,6 +10,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Scale,
   Sparkles,
   TrendingUp,
   Upload,
@@ -74,6 +75,7 @@ interface EngineeringDashboardProps {
   onOpenCashflow?: () => void;
   onOpenTender?: () => void;
   onOpenComplex?: () => void;
+  onOpenLandScout?: () => void;
   onOpenOptimizer?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
@@ -112,6 +114,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenCashflow,
   onOpenTender,
   onOpenComplex,
+  onOpenLandScout,
   onOpenOptimizer,
   onChangeTab,
   onJumpToPhase,
@@ -950,6 +953,20 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                         Vrh: -{Math.round(cashflowPreview.peakCapitalRequiredEur / 1000)} k€ (Mj.{cashflowPreview.peakCapitalMonthIndex})
                       </span>
                     </div>
+                  </button>
+                )}
+
+                {onOpenLandScout && (
+                  <button
+                    type="button"
+                    onClick={onOpenLandScout}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-[#141413] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Scale className="w-3.5 h-3.5 text-[#B8502A]" />
+                      Land Scout: Usporedi 3 parcele (Diklo/Bili Brig/Sukošan)
+                    </span>
+                    <span className="font-mono text-[10px] text-[#7A7972]">L</span>
                   </button>
                 )}
 

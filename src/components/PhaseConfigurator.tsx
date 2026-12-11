@@ -8,6 +8,7 @@ import {
   Layers,
   Lock,
   MapPin,
+  Scale,
 } from 'lucide-react';
 import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
 import { getDefaultMultiUnitConfig } from '../engine/investor';
@@ -91,6 +92,7 @@ interface PhaseConfiguratorProps {
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenFloorplan: () => void;
   onOpenSiteMap: () => void;
+  onOpenLandScout?: () => void;
   onOpenComplex?: () => void;
   onOpenInvestor?: () => void;
 }
@@ -104,6 +106,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onUpdateConfig,
   onOpenFloorplan,
   onOpenSiteMap,
+  onOpenLandScout,
   onOpenComplex,
   onOpenInvestor,
 }) => {
@@ -245,6 +248,19 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 </span>
                 <span className="font-mono text-[10px] opacity-60">F</span>
               </button>
+
+              {onOpenLandScout && (
+                <button
+                  onClick={onOpenLandScout}
+                  className="w-full py-2 px-4 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-[#141413] text-xs font-medium flex items-center justify-between transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Scale className="w-3.5 h-3.5 text-[#B8502A]" />
+                    Land Scout — Usporedi 3 parcele prije kupnje
+                  </span>
+                  <span className="font-mono text-[10px] text-[#7A7972]">L</span>
+                </button>
+              )}
 
               {onOpenComplex && (
                 <button
