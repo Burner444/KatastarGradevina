@@ -294,6 +294,23 @@ export interface ComplexBuildingInstance {
   unitsPerFloor?: number;
 }
 
+export interface SolarEvConfig {
+  enabled: boolean;
+  /** Installed PV power in kWp (e.g. 6.0 .. 18.0 kWp) */
+  pvKwp: number;
+  /** Battery storage capacity in kWh (0 = no battery, 5 / 10 / 15 / 20 kWh) */
+  batteryKwh: number;
+  /** Include 11 kW or 22 kW EV Wallbox charger */
+  hasEvCharger: boolean;
+  evChargerKw: 11 | 22;
+  /** Annual electric vehicle mileage (km/year) for fuel savings calculation */
+  evAnnualKm: number;
+  /** Annual building electricity consumption (kWh/year) */
+  annualConsumptionKwh: number;
+  /** Apply Croatian FZOEU subsidy (50% up to 6,000 EUR) */
+  includeFzoeuSubsidy: boolean;
+}
+
 export interface BuildingConfig {
   projectName: string;
   buildingType: BuildingTypeId;
@@ -389,6 +406,7 @@ export interface BuildingConfig {
   interiorPlaster: InteriorPlasterId;
   floorScreed: FloorScreedId;
   hvacSystem: HvacSystemId;
+  solarEv?: SolarEvConfig;
 }
 
 export type CheckSeverity = 'pass' | 'warning' | 'error';
@@ -546,4 +564,6 @@ export interface InspectionSettings {
   showDimensions: boolean;
   showTerrain: boolean;
   showEnvironment: boolean;
+  /** Toggle 3D interior furniture & staircase visibility (great for First-Person walkthrough!) */
+  showFurniture?: boolean;
 }

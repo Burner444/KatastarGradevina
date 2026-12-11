@@ -176,6 +176,7 @@ export function buildBuildingScene(
   const glazing = GLAZINGS[config.glazing];
   const winColor = WINDOW_COLORS[config.windowColor];
   const hvac = HVAC_SYSTEMS[config.hvacSystem];
+  const showSolarPv = hvac.hasSolarPv || Boolean(config.solarEv?.enabled);
   const rebarMeshSpec = REBAR_MESHES[config.foundationRebarMesh];
 
   const W = config.widthM;
@@ -1839,7 +1840,7 @@ export function buildBuildingScene(
       roofGroup.add(topLayer);
 
       // Tilted Solar PV array on flat roof!
-      if (hvac.hasSolarPv) {
+      if (showSolarPv) {
         const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
         const rows = 2;
         const cols = Math.max(3, Math.floor((W - 2.2) / 1.6));
@@ -1964,7 +1965,7 @@ export function buildBuildingScene(
         }
 
         // Solar PV panels on upper-south slope (zero overlap with VELUX!)
-        if (sideSign === 1 && hvac.hasSolarPv) {
+        if (sideSign === 1 && showSolarPv) {
           const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
           const cols = Math.max(3, Math.floor((W - 1.8) / 1.45));
           const pvShiftUp = config.veluxCount > 0 ? -slopeHalfLen * 0.25 : -0.2;
@@ -2056,7 +2057,7 @@ export function buildBuildingScene(
       coverM.receiveShadow = true;
       roofGroup.add(coverM);
 
-      if (hvac.hasSolarPv) {
+      if (showSolarPv) {
         const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
         const cols = Math.max(3, Math.floor((W - 2) / 1.5));
         for (let c = 0; c < cols; c++) {
@@ -2133,7 +2134,7 @@ export function buildBuildingScene(
       soffit.position.y = -0.02;
       roofGroup.add(soffit);
 
-      if (hvac.hasSolarPv) {
+      if (showSolarPv) {
         const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
         const cols = Math.max(2, Math.floor((ridgeHalfLen * 2 + 2) / 1.45));
         for (let c = 0; c < cols; c++) {
@@ -2725,6 +2726,390 @@ export function buildBuildingScene(
       ledGroup.add(northEntryLight);
 
       buildingRig.add(ledGroup);
+    }
+
+    // 3D EV WALLBOX CHARGER (11/22 kW) ON GARAGE OR NORTH ENTRANCE WALL
+    if (config.solarEv?.enabled && config.solarEv?.hasEvCharger && !isXray && !isThermal) {
+      const evGroup = new THREE.Group();
+      const evX = config.hasGarage
+        ? config.garageSide === 'west'
+          ? -(W / 2 + 1.4)
+          : W / 2 + 1.4
+        : Math.min(W / 2 - 1.1, 2.2);
+      const evZ = -(L / 2 + facadeInsT + 0.08);
+      evGroup.position.set(evX, 1.32, evZ);
+
+      const evBox = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.28, 0.42, 0.12)),
+        makeMat({ color: '#1e2228', roughness: 0.35, metalness: 0.5 }),
+      );
+      evBox.castShadow = true;
+      evGroup.add(evBox);
+
+      // Glowing emerald status LED ring
+      const evLed = new THREE.Mesh(
+        trackGeom(new THREE.TorusGeometry(0.065, 0.012, 8, 20)),
+        makeMat({
+          color: '#10b981',
+          emissive: '#10b981',
+          emissiveIntensity: isNightLed ? 2.6 : 1.1,
+        }),
+      );
+      evLed.position.set(0, 0.05, -0.065);
+      evGroup.add(evLed);
+
+      // Coiled Type-2 charging cable
+      const evCable = new THREE.Mesh(
+        trackGeom(new THREE.TorusGeometry(0.14, 0.016, 8, 20)),
+        makeMat({ color: '#141413', roughness: 0.85 }),
+      );
+      evCable.position.set(0, -0.26, -0.02);
+      evGroup.add(evCable);
+
+      buildingRig.add(evGroup);
+    }
+
+    // 3D ARCHITECTURAL INTERIOR FURNITURE & FLOATING OAK/STEEL STAIRCASE
+    if (
+      inspection.showFurniture !== false &&
+      !isXray &&
+      !isThermal &&
+      config.buildingType !== 'steel_hall'
+    ) {
+      const furnGroup = new THREE.Group();
+      const matOak = makeMat({ color: '#b48a5a', roughness: 0.72 });
+      const matWalnut = makeMat({ color: '#6b4d35', roughness: 0.68 });
+      const matFabric = makeMat({ color: '#ddd8ce', roughness: 0.92 });
+      const matFabricAccent = makeMat({ color: '#b8502a', roughness: 0.88 });
+      const matStoneTop = makeMat({ color: '#ece9e1', roughness: 0.32, metalness: 0.05 });
+      const matDarkMetal = makeMat({ color: '#24272d', roughness: 0.38, metalness: 0.7 });
+      const matLinen = makeMat({ color: '#f7f5f0', roughness: 0.9 });
+      const matRug = makeMat({ color: '#cfc9bc', roughness: 0.98 });
+      const matCabinet = makeMat({ color: '#e8e5dd', roughness: 0.55 });
+      const matTvScreen = makeMat({ color: '#12151a', roughness: 0.14, metalness: 0.35 });
+
+      const innerW = Math.max(4.4, W - wallT * 2 - 0.5);
+      const innerL = Math.max(4.4, L - wallT * 2 - 0.5);
+
+      // --- GROUND FLOOR (f = 0): LIVING ROOM + KITCHEN ISLAND + DINING TABLE ---
+      const y0 = 0.02;
+
+      // 1. Living Room (South-West zone): Woven Rug, Designer L-Sofa, Oak Coffee Table, TV Console
+      const livX = -innerW * 0.24;
+      const livZ = innerL * 0.18;
+
+      const rug = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(3.2, 0.02, 2.4)), matRug);
+      rug.position.set(livX, y0 + 0.01, livZ);
+      rug.receiveShadow = true;
+      furnGroup.add(rug);
+
+      // L-shaped sofa base + backrest + chaise
+      const sofaSeat = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.5, 0.42, 0.92)), matFabric);
+      sofaSeat.position.set(livX, y0 + 0.21, livZ - 0.55);
+      sofaSeat.castShadow = true;
+      sofaSeat.receiveShadow = true;
+      furnGroup.add(sofaSeat);
+
+      const sofaBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.5, 0.45, 0.2)), matFabric);
+      sofaBack.position.set(livX, y0 + 0.58, livZ - 0.92);
+      sofaBack.castShadow = true;
+      furnGroup.add(sofaBack);
+
+      const sofaChaise = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.9, 0.42, 1.1)), matFabric);
+      sofaChaise.position.set(livX - 0.8, y0 + 0.21, livZ + 0.32);
+      sofaChaise.castShadow = true;
+      furnGroup.add(sofaChaise);
+
+      // Terracotta accent cushions
+      for (const cx of [-0.65, 0.55]) {
+        const cushion = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.42, 0.32, 0.14)),
+          matFabricAccent,
+        );
+        cushion.position.set(livX + cx, y0 + 0.56, livZ - 0.72);
+        cushion.rotation.x = -0.22;
+        furnGroup.add(cushion);
+      }
+
+      // Low architectural oak coffee table
+      const coffeeTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.15, 0.06, 0.68)), matOak);
+      coffeeTop.position.set(livX + 0.25, y0 + 0.36, livZ + 0.32);
+      coffeeTop.castShadow = true;
+      furnGroup.add(coffeeTop);
+      const coffeeBase = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.92, 0.32, 0.46)),
+        matDarkMetal,
+      );
+      coffeeBase.position.set(livX + 0.25, y0 + 0.17, livZ + 0.32);
+      furnGroup.add(coffeeBase);
+
+      // Minimalist TV credenza + flatscreen OLED on West wall
+      const tvX = -innerW / 2 + 0.28;
+      const credenza = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.42, 0.48, 2.0)),
+        matWalnut,
+      );
+      credenza.position.set(tvX, y0 + 0.24, livZ);
+      credenza.castShadow = true;
+      furnGroup.add(credenza);
+
+      const tvPanel = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.05, 0.85, 1.48)),
+        matTvScreen,
+      );
+      tvPanel.position.set(tvX - 0.12, y0 + 1.12, livZ);
+      furnGroup.add(tvPanel);
+
+      // 2. Kitchen + Sculptural Stone Island + 3 Bar Stools (North-West zone)
+      const kitX = -innerW * 0.24;
+      const kitBackZ = -innerL / 2 + 0.4;
+      const kitW = Math.min(3.6, innerW * 0.42);
+
+      const backCounter = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(kitW, 0.9, 0.65)),
+        matCabinet,
+      );
+      backCounter.position.set(kitX, y0 + 0.45, kitBackZ);
+      backCounter.castShadow = true;
+      furnGroup.add(backCounter);
+
+      const backStone = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(kitW + 0.04, 0.05, 0.68)),
+        matStoneTop,
+      );
+      backStone.position.set(kitX, y0 + 0.92, kitBackZ);
+      furnGroup.add(backStone);
+
+      const upperCab = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(kitW, 0.72, 0.38)),
+        matOak,
+      );
+      upperCab.position.set(kitX, y0 + 1.92, kitBackZ - 0.12);
+      furnGroup.add(upperCab);
+
+      // Kitchen Island
+      const islandZ = kitBackZ + 1.55;
+      const islandW = Math.min(2.6, kitW * 0.82);
+      const islandBody = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(islandW, 0.88, 0.92)),
+        matWalnut,
+      );
+      islandBody.position.set(kitX, y0 + 0.44, islandZ);
+      islandBody.castShadow = true;
+      furnGroup.add(islandBody);
+
+      const islandTop = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(islandW + 0.12, 0.06, 1.04)),
+        matStoneTop,
+      );
+      islandTop.position.set(kitX, y0 + 0.91, islandZ);
+      furnGroup.add(islandTop);
+
+      // 3 Bar Stools facing island
+      for (let s = -1; s <= 1; s++) {
+        const sx = kitX + s * (islandW * 0.32);
+        const stoolLeg = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.03, 0.14, 0.64, 8)),
+          matDarkMetal,
+        );
+        stoolLeg.position.set(sx, y0 + 0.32, islandZ + 0.68);
+        furnGroup.add(stoolLeg);
+        const stoolSeat = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.18, 0.17, 0.06, 12)),
+          matOak,
+        );
+        stoolSeat.position.set(sx, y0 + 0.66, islandZ + 0.68);
+        furnGroup.add(stoolSeat);
+      }
+
+      // 3. Dining Area (South-East zone): Oak Dining Table + 6 Minimalist Chairs
+      const dinX = innerW * 0.23;
+      const dinZ = innerL * 0.16;
+      const tblW = Math.min(2.1, innerW * 0.3);
+      const tblD = 0.96;
+
+      const tblTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(tblW, 0.06, tblD)), matOak);
+      tblTop.position.set(dinX, y0 + 0.75, dinZ);
+      tblTop.castShadow = true;
+      furnGroup.add(tblTop);
+
+      for (const lx of [-tblW / 2 + 0.12, tblW / 2 - 0.12]) {
+        for (const lz of [-tblD / 2 + 0.1, tblD / 2 - 0.1]) {
+          const leg = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.06, 0.74, 0.06)),
+            matDarkMetal,
+          );
+          leg.position.set(dinX + lx, y0 + 0.37, dinZ + lz);
+          furnGroup.add(leg);
+        }
+      }
+
+      for (const side of [-1, 1]) {
+        for (let ci = -1; ci <= 1; ci++) {
+          const chX = dinX + ci * (tblW * 0.3);
+          const chZ = dinZ + side * (tblD / 2 + 0.28);
+          const seat = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.42, 0.06, 0.42)),
+            matFabric,
+          );
+          seat.position.set(chX, y0 + 0.46, chZ);
+          furnGroup.add(seat);
+          const back = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.42, 0.4, 0.06)),
+            matOak,
+          );
+          back.position.set(chX, y0 + 0.66, chZ + side * 0.18);
+          furnGroup.add(back);
+        }
+      }
+
+      // --- UPPER FLOORS (f = 1 .. floors-1): MASTER BEDROOMS, NIGHTSTANDS & WARDROBES ---
+      const addBedSuite = (bx: number, bz: number, yBase: number, facingSouth: boolean) => {
+        const dir = facingSouth ? 1 : -1;
+        const bedFrame = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(1.9, 0.32, 2.1)),
+          matWalnut,
+        );
+        bedFrame.position.set(bx, yBase + 0.16, bz);
+        bedFrame.castShadow = true;
+        furnGroup.add(bedFrame);
+
+        const mattress = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(1.8, 0.22, 2.0)),
+          matLinen,
+        );
+        mattress.position.set(bx, yBase + 0.42, bz);
+        furnGroup.add(mattress);
+
+        const headboard = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(2.1, 1.05, 0.12)),
+          matFabric,
+        );
+        headboard.position.set(bx, yBase + 0.54, bz - dir * 1.02);
+        furnGroup.add(headboard);
+
+        for (const px of [-0.45, 0.45]) {
+          const pillow = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.62, 0.12, 0.38)),
+            matFabricAccent,
+          );
+          pillow.position.set(bx + px, yBase + 0.58, bz - dir * 0.72);
+          furnGroup.add(pillow);
+        }
+
+        // Twin oak nightstands
+        for (const nx of [-1.25, 1.25]) {
+          const ns = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.46, 0.46, 0.42)),
+            matOak,
+          );
+          ns.position.set(bx + nx, yBase + 0.23, bz - dir * 0.8);
+          furnGroup.add(ns);
+        }
+      };
+
+      for (let f = 1; f < config.floors; f++) {
+        const yf = f * storyStep + 0.02;
+        addBedSuite(-innerW * 0.24, innerL * 0.14, yf, true);
+        addBedSuite(innerW * 0.24, innerL * 0.14, yf, true);
+
+        // Floor-to-ceiling architectural wardrobe along West wall
+        const ward = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.62, Math.min(2.45, floorH - 0.15), 2.4)),
+          matCabinet,
+        );
+        ward.position.set(-innerW / 2 + 0.38, yf + Math.min(2.45, floorH - 0.15) / 2, -innerL * 0.18);
+        ward.castShadow = true;
+        furnGroup.add(ward);
+      }
+
+      // --- FLOATING OAK & STEEL INTERIOR STAIRCASE (when floors >= 2 and not multi-unit core) ---
+      if (config.floors >= 2 && !config.multiUnit?.enabled) {
+        const stairX = innerW * 0.28;
+        const stairZStart = -innerL * 0.34;
+        const stairRunZ = Math.min(3.8, innerL * 0.44);
+        const stairW = 1.05;
+        const stepsCount = 14;
+
+        const matStairGlass = trackMat(
+          new THREE.MeshPhysicalMaterial({
+            color: '#b8d7e8',
+            transparent: true,
+            opacity: 0.3,
+            roughness: 0.08,
+            side: THREE.DoubleSide,
+            clippingPlanes: activeClips,
+          }),
+        );
+
+        for (let f = 0; f < config.floors - 1; f++) {
+          const yBot = f * storyStep + 0.02;
+          const riseTotal = storyStep;
+          const stepRise = riseTotal / stepsCount;
+          const stepRun = stairRunZ / stepsCount;
+
+          // Twin diagonal anthracite steel stringer beams
+          const diagLen = Math.hypot(stairRunZ, riseTotal);
+          const diagAng = Math.atan2(riseTotal, stairRunZ);
+          for (const sx of [-stairW * 0.36, stairW * 0.36]) {
+            const stringer = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(0.08, 0.18, diagLen)),
+              matDarkMetal,
+            );
+            stringer.position.set(
+              stairX + sx,
+              yBot + riseTotal / 2 - 0.08,
+              stairZStart + stairRunZ / 2,
+            );
+            stringer.rotation.x = -diagAng;
+            stringer.castShadow = true;
+            furnGroup.add(stringer);
+          }
+
+          // 14 solid floating oak treads
+          for (let st = 1; st <= stepsCount; st++) {
+            const tread = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(stairW, 0.055, stepRun + 0.05)),
+              matOak,
+            );
+            tread.position.set(
+              stairX,
+              yBot + st * stepRise - 0.03,
+              stairZStart + (st - 0.5) * stepRun,
+            );
+            tread.castShadow = true;
+            tread.receiveShadow = true;
+            furnGroup.add(tread);
+          }
+
+          // Sleek frameless glass side balustrade + dark steel handrail
+          const railPlane = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.03, 0.95, diagLen)),
+            matStairGlass,
+          );
+          railPlane.position.set(
+            stairX - stairW / 2 - 0.02,
+            yBot + riseTotal / 2 + 0.48,
+            stairZStart + stairRunZ / 2,
+          );
+          railPlane.rotation.x = -diagAng;
+          furnGroup.add(railPlane);
+
+          const handrail = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.05, 0.05, diagLen + 0.1)),
+            matDarkMetal,
+          );
+          handrail.position.set(
+            stairX - stairW / 2 - 0.02,
+            yBot + riseTotal / 2 + 0.96,
+            stairZStart + stairRunZ / 2,
+          );
+          handrail.rotation.x = -diagAng;
+          furnGroup.add(handrail);
+        }
+      }
+
+      buildingRig.add(furnGroup);
     }
   }
 

@@ -9,6 +9,7 @@ import {
   Lock,
   MapPin,
   Scale,
+  Sun,
 } from 'lucide-react';
 import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
 import { getDefaultMultiUnitConfig } from '../engine/investor';
@@ -95,6 +96,7 @@ interface PhaseConfiguratorProps {
   onOpenLandScout?: () => void;
   onOpenComplex?: () => void;
   onOpenInvestor?: () => void;
+  onOpenSolarRoi?: () => void;
 }
 
 export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
@@ -109,6 +111,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onOpenLandScout,
   onOpenComplex,
   onOpenInvestor,
+  onOpenSolarRoi,
 }) => {
   const currentPhaseInfo = PHASES[activePhase];
   const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
@@ -1486,6 +1489,46 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 ))}
               </div>
             </SpecGroup>
+
+            {onOpenSolarRoi && (
+              <div className="p-3.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/12 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Sun className="w-4 h-4 text-[#B8502A] shrink-0" />
+                    <div>
+                      <div className="text-xs font-semibold text-[#141413]">
+                        FNE + Baterija + EV punjač (Zadar)
+                      </div>
+                      <div className="text-[10.5px] text-[#53524D]">
+                        {config.solarEv?.enabled
+                          ? `${config.solarEv.pvKwp.toFixed(1)} kWp${
+                              config.solarEv.batteryKwh > 0
+                                ? ` · ${config.solarEv.batteryKwh} kWh baterija`
+                                : ''
+                            }${
+                              config.solarEv.hasEvCharger
+                                ? ` · EV ${config.solarEv.evChargerKw} kW`
+                                : ''
+                            }`
+                          : 'Dimenzioniranje kW na krovu (~1.450 kWh/kWp) i godina povrata'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenSolarRoi}
+                  className="w-full py-2 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <Sun className="w-3.5 h-3.5 text-[#D9825B]" />
+                  <span>
+                    {config.solarEv?.enabled
+                      ? 'Uredi Solar ROI & EV sustav (V)'
+                      : 'Otvori Solar ROI Zadar kalkulator (V)'}
+                  </span>
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>

@@ -12,6 +12,7 @@ import {
   FileText,
   Scale,
   Sparkles,
+  Sun,
   TrendingUp,
   Upload,
   X,
@@ -38,6 +39,7 @@ import {
   getDefaultMultiUnitConfig,
   ZADAR_SALE_PRICE_BENCHMARKS,
 } from '../engine/investor';
+import { computeSolarRoi } from '../engine/solarRoi';
 import {
   exportApartmentBrochurePdf,
   exportBlankTenderCsv,
@@ -77,6 +79,7 @@ interface EngineeringDashboardProps {
   onOpenComplex?: () => void;
   onOpenLandScout?: () => void;
   onOpenOptimizer?: () => void;
+  onOpenSolarRoi?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -116,6 +119,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenComplex,
   onOpenLandScout,
   onOpenOptimizer,
+  onOpenSolarRoi,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -162,6 +166,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
     () => getDefaultMultiUnitConfig(config, zadarZone),
     [config, zadarZone],
   );
+  const solarPreview = useMemo(() => computeSolarRoi(config), [config]);
   const patchMultiUnit = (patch: Partial<typeof muConfig>) => {
     if (!onUpdateConfig) return;
     onUpdateConfig({ multiUnit: { ...muConfig, ...patch } });
@@ -466,6 +471,68 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                 />
               </div>
             </div>
+
+            {/* SOLAR PV + BATTERY + EV WALLBOX STUDIO (ZADAR INSOLATION ROI) */}
+            {onOpenSolarRoi && (
+              <div className="pt-4 border-t border-[#141413]/10">
+                <div className="p-3.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/12 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sun className="w-4 h-4 text-[#B8502A] shrink-0" />
+                      <div>
+                        <div className="text-xs font-semibold text-[#141413]">
+                          Fotonaponska elektrana + Baterija + EV
+                        </div>
+                        <div className="text-[10.5px] text-[#53524D]">
+                          Zadar insolacija ~{solarPreview.specificYieldKwhPerKwp} kWh/kWp · 0% PDV + FZOEU
+                        </div>
+                      </div>
+                    </div>
+                    {config.solarEv?.enabled && (
+                      <span className="px-1.5 py-0.5 rounded-[3px] bg-[#1B6B40]/12 text-[#1B6B40] font-mono text-[10px] font-semibold shrink-0">
+                        {solarPreview.spec.pvKwp.toFixed(1)} kWp
+                      </span>
+                    )}
+                  </div>
+
+                  {config.solarEv?.enabled && (
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#141413]/8 font-mono text-[10.5px]">
+                      <div>
+                        <div className="text-[9.5px] text-[#87857E] uppercase">Proizvodnja</div>
+                        <div className="font-semibold text-[#141413]">
+                          {solarPreview.annualProductionKwh.toLocaleString('hr-HR')} kWh
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9.5px] text-[#87857E] uppercase">Ušteda/god</div>
+                        <div className="font-semibold text-[#1B6B40]">
+                          {solarPreview.totalAnnualSavingsEur.toLocaleString('hr-HR')} €
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[9.5px] text-[#87857E] uppercase">Povrat</div>
+                        <div className="font-semibold text-[#B8502A]">
+                          {solarPreview.paybackYears} god.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={onOpenSolarRoi}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-medium flex items-center justify-between cursor-pointer transition"
+                  >
+                    <span>
+                      {config.solarEv?.enabled
+                        ? 'Uredi FNE, bateriju i EV punjač (V)'
+                        : 'Dimenzioniraj Solar ROI Zadar (V)'}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#D9825B]" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Physics Issues if any */}
             {physicsIssues.length > 0 && (

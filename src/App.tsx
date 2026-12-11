@@ -23,6 +23,7 @@ import { OptimizerModal } from './components/OptimizerModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
 import { SiteLocationModal } from './components/SiteLocationModal';
+import { SolarRoiModal } from './components/SolarRoiModal';
 import { TenderModal } from './components/TenderModal';
 import { Viewport3D, type InspectorTabId, type ViewportExportActions } from './components/Viewport3D';
 import { PHASES } from './data/materials';
@@ -71,6 +72,7 @@ export function App() {
   const [showComplex, setShowComplex] = useState(false);
   const [showLandScout, setShowLandScout] = useState(false);
   const [showOptimizer, setShowOptimizer] = useState(false);
+  const [showSolarRoi, setShowSolarRoi] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
@@ -119,6 +121,7 @@ export function App() {
     showDimensions: true,
     showTerrain: true,
     showEnvironment: true,
+    showFurniture: true,
   });
 
   const structural = useMemo(() => evaluateStructure(config), [config]);
@@ -310,6 +313,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showSolarRoi) setShowSolarRoi(false);
         else if (showLandScout) setShowLandScout(false);
         else if (showOptimizer) setShowOptimizer(false);
         else if (showComplex) setShowComplex(false);
@@ -352,6 +356,8 @@ export function App() {
         setShowOptimizer((v) => !v);
       } else if (e.key.toLowerCase() === 'l') {
         setShowLandScout((v) => !v);
+      } else if (e.key.toLowerCase() === 'v') {
+        setShowSolarRoi((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -378,6 +384,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showSolarRoi,
     showLandScout,
     showOptimizer,
     showComplex,
@@ -666,6 +673,7 @@ export function App() {
               onOpenLandScout={() => setShowLandScout(true)}
               onOpenComplex={() => setShowComplex(true)}
               onOpenInvestor={() => handleOpenInspectorTab('investor')}
+              onOpenSolarRoi={() => setShowSolarRoi(true)}
             />
           </aside>
         )}
@@ -727,6 +735,7 @@ export function App() {
               onOpenComplex={() => setShowComplex(true)}
               onOpenLandScout={() => setShowLandScout(true)}
               onOpenOptimizer={() => setShowOptimizer(true)}
+              onOpenSolarRoi={() => setShowSolarRoi(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -792,6 +801,7 @@ export function App() {
                   setInspectorTab('investor');
                   setMobilePane('engineering');
                 }}
+                onOpenSolarRoi={() => setShowSolarRoi(true)}
               />
             </div>
           )}
@@ -824,6 +834,7 @@ export function App() {
                 onOpenComplex={() => setShowComplex(true)}
                 onOpenLandScout={() => setShowLandScout(true)}
                 onOpenOptimizer={() => setShowOptimizer(true)}
+                onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -932,6 +943,15 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* SOLAR PV + BATTERY + EV CHARGER (SOLAR ROI ZADAR) MODAL */}
+      {showSolarRoi && (
+        <SolarRoiModal
+          config={config}
+          onApplySolarEv={(solarEv) => handleUpdateConfig({ solarEv })}
+          onClose={() => setShowSolarRoi(false)}
         />
       )}
 

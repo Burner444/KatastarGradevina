@@ -695,6 +695,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.simulationIntensity,
     inspection.showTerrain,
     inspection.showEnvironment,
+    inspection.showFurniture,
     inspection.walkthroughActive,
     inspection.nightMode,
     solar.interiorLampIntensity,
@@ -1200,14 +1201,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   WASD / strelice: hodanje · Povuci mišem: pogled
                 </span>
               </div>
-              <button
-                onClick={() => onUpdateInspection({ walkthroughActive: false })}
-                className={`flex items-center gap-1 px-2 py-1 rounded-[3px] text-[11px] font-medium cursor-pointer transition ${
-                  isDarkStage ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-[#141413]/8 hover:bg-[#141413]/15 text-[#141413]'
-                }`}
-              >
-                <X className="w-3 h-3" /> Izađi
-              </button>
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1.5 text-[10.5px] font-medium cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={inspection.showFurniture !== false}
+                    onChange={(e) => onUpdateInspection({ showFurniture: e.target.checked })}
+                    className="accent-[#B8502A]"
+                  />
+                  <span>Namještaj</span>
+                </label>
+                <button
+                  onClick={() => onUpdateInspection({ walkthroughActive: false })}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-[3px] text-[11px] font-medium cursor-pointer transition ${
+                    isDarkStage ? 'bg-white/15 hover:bg-white/25 text-white' : 'bg-[#141413]/8 hover:bg-[#141413]/15 text-[#141413]'
+                  }`}
+                >
+                  <X className="w-3 h-3" /> Izađi
+                </button>
+              </div>
             </div>
 
             {/* Floor Selector + Instant Room Teleports */}
@@ -1814,6 +1826,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   data-checked={inspection.showEnvironment}
                   onClick={() =>
                     onUpdateInspection({ showEnvironment: !inspection.showEnvironment })
+                  }
+                  className={`arch-toggle cursor-pointer ${isDarkStage ? 'arch-toggle-dark' : ''}`}
+                >
+                  <span className="arch-toggle-thumb" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className={mutedText}>3D interijerni namještaj i stubište</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={inspection.showFurniture !== false}
+                  data-checked={inspection.showFurniture !== false}
+                  onClick={() =>
+                    onUpdateInspection({ showFurniture: inspection.showFurniture === false })
                   }
                   className={`arch-toggle cursor-pointer ${isDarkStage ? 'arch-toggle-dark' : ''}`}
                 >
