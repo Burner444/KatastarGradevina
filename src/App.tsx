@@ -22,6 +22,7 @@ import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { ComplexStudioModal } from './components/ComplexStudioModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
+import { FieldArModal } from './components/FieldArModal';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { LandScoutModal } from './components/LandScoutModal';
 import { OptimizerModal } from './components/OptimizerModal';
@@ -37,8 +38,11 @@ import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
 import { evaluateBuildingPhysics } from './engine/buildingPhysics';
 import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engine/cashflow';
+import { computeSeaMetrics, detectZadarZone, fetchRealTerrainAtCoordinate } from './engine/geolocation';
 import { computeInvestorFeasibility, getDefaultMultiUnitConfig } from './engine/investor';
 import { createDefaultLandScoutCandidates, type LandScoutCandidate } from './engine/landScout';
+import { fetchOsmNeighborBuildings } from './engine/neighbors';
+import { detectZadarPpuZoneAt } from './engine/ppuZadar';
 import { evaluateStructure } from './engine/structural';
 import { createInitialContractorBids, type ContractorBid } from './engine/tenderAndBrochure';
 import type {
@@ -85,6 +89,7 @@ export function App() {
   const [showOptimizer, setShowOptimizer] = useState(false);
   const [showSolarRoi, setShowSolarRoi] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showFieldAr, setShowFieldAr] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [sharedBanner, setSharedBanner] = useState<{
     projectName: string;
@@ -412,6 +417,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showFieldAr) setShowFieldAr(false);
         else if (showShareModal) setShowShareModal(false);
         else if (showSolarRoi) setShowSolarRoi(false);
         else if (showLandScout) setShowLandScout(false);
@@ -460,6 +466,8 @@ export function App() {
         setShowSolarRoi((v) => !v);
       } else if (e.key.toLowerCase() === 'p') {
         setShowShareModal((v) => !v);
+      } else if (e.key.toLowerCase() === 'a') {
+        setShowFieldAr((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -486,6 +494,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showFieldAr,
     showShareModal,
     showSolarRoi,
     showLandScout,
@@ -880,6 +889,7 @@ export function App() {
             onChangeTimelapseSpeed={setTimelapseSpeed}
             onScrubTimelapsePhase={handleScrubTimelapsePhase}
             onOpenSiteMap={() => setShowSiteMap(true)}
+            onOpenFieldAr={() => setShowFieldAr(true)}
             onRegisterExportActions={handleRegisterViewportActions}
           />
         </section>
@@ -958,6 +968,7 @@ export function App() {
               onChangeTimelapseSpeed={setTimelapseSpeed}
               onScrubTimelapsePhase={handleScrubTimelapsePhase}
               onOpenSiteMap={() => setShowSiteMap(true)}
+              onOpenFieldAr={() => setShowFieldAr(true)}
               onRegisterExportActions={handleRegisterViewportActions}
             />
           </div>
@@ -1121,6 +1132,64 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* FIELD AR CAMERA MODAL (Mobile On-Site 1:1 + Upper-Floor View) */}
+      {showFieldAr && (
+        <FieldArModal
+          config={config}
+          structural={structural}
+          physics={physics}
+          inspection={inspection}
+          onSyncGpsToSite={async (lat, lng) => {
+            const det = detectZadarZone(lat, lng);
+            const [terrain, osm] = await Promise.all([
+              fetchRealTerrainAtCoordinate(lat, lng, 16, 4, 225),
+              fetchOsmNeighborBuildings(lat, lng, 110, 9),
+            ]);
+            const sea = computeSeaMetrics(lat, lng, terrain.elevationM);
+            const ppuZoning = await detectZadarPpuZoneAt(
+              lat,
+              lng,
+              sea.distanceToSeaKm,
+              osm.buildings.length,
+            );
+            setZadarZone(det.zone);
+            handleUpdateConfig({
+              terrainSlopeDeg: Math.round(terrain.realSlopeDeg),
+              climateZone: 'coastal',
+              seismicZone: 'dalmatia',
+              siteLocation: {
+                name: `GPS Parcela (${det.municipality.replace('k.o. ', '')})`,
+                cadastralMunicipality: det.municipality,
+                parcelNumber: 'GPS',
+                lat,
+                lng,
+                elevationM: terrain.elevationM,
+                realSlopeDeg: terrain.realSlopeDeg,
+                slopeAspectDeg: terrain.slopeAspectDeg,
+                buildingRotationDeg: config.siteLocation?.buildingRotationDeg ?? 0,
+                parcelWidthM: config.siteLocation?.parcelWidthM ?? 24,
+                parcelDepthM: config.siteLocation?.parcelDepthM ?? 28,
+                setbackM: ppuZoning.minSetbackM,
+                roadSetbackM: ppuZoning.minRoadSetbackM,
+                seaBearingDeg: sea.seaBearingDeg,
+                distanceToSeaKm: sea.distanceToSeaKm,
+                hasSeaView: sea.hasSeaView,
+                detectedZadarZone: det.zone,
+                elevationGrid: terrain.elevationGrid,
+                neighborBuildings: osm.buildings,
+                neighborSource: osm.source,
+                showNeighborsIn3D: true,
+                terrainTextureMode: 'orthophoto',
+                orthophotoOpacity: 0.95,
+                ppuZoning,
+              },
+            });
+            setShowFieldAr(false);
+          }}
+          onClose={() => setShowFieldAr(false)}
         />
       )}
 

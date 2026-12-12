@@ -17,6 +17,7 @@ import {
   Play,
   RotateCcw,
   Ruler,
+  Smartphone,
   Sun,
   Sunset,
   Waves,
@@ -68,6 +69,7 @@ interface Viewport3DProps {
   onChangeTimelapseSpeed: (speed: number) => void;
   onScrubTimelapsePhase: (phase: number) => void;
   onOpenSiteMap?: () => void;
+  onOpenFieldAr?: () => void;
   onRegisterExportActions?: (actions: ViewportExportActions) => void;
 }
 
@@ -89,6 +91,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onChangeTimelapseSpeed,
   onScrubTimelapsePhase,
   onOpenSiteMap,
+  onOpenFieldAr,
   onRegisterExportActions,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -2367,6 +2370,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <Footprints className="w-3.5 h-3.5" />
             <span>Šetnja</span>
           </button>
+
+          {/* FIELD AR CAMERA MODE BUTTON (Mobile On-Site 1:1 + Upper Floor View) */}
+          {onOpenFieldAr && (
+            <button
+              onClick={() => {
+                setOpenPopover('none');
+                onOpenFieldAr();
+              }}
+              title="Terenski AR mod (Kamera uživo na parceli u Zadru + pogled s 1. i 2. kata, tipka A)"
+              className={`px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                isDarkStage
+                  ? 'bg-[#B8502A]/25 text-white hover:bg-[#B8502A]/45 border border-[#D9825B]/40'
+                  : 'bg-[#B8502A]/10 text-[#B8502A] hover:bg-[#B8502A] hover:text-white border border-[#B8502A]/25'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>AR</span>
+            </button>
+          )}
 
           <button
             onClick={() => {
