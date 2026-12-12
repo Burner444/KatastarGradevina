@@ -75,6 +75,18 @@ export interface PpuZoningInfo {
   sampledRgb?: [number, number, number];
 }
 
+export interface DguExistingBuilding {
+  id: string;
+  /** Official DGU BUILDING_NATURE (e.g. "STAMBENA ZGRADA", "POMOĆNA ZGRADA", "RUŠEVINA") */
+  buildingNature: string;
+  /** Exact footprint area measured from official DGU BU.Building inside the parcel (m²) */
+  footprintAreaM2: number;
+  /** Polygon vertices in True World meters [worldEastM, worldSouthM] relative to site center */
+  footprintWorldM: [number, number][];
+  centroidLat: number;
+  centroidLng: number;
+}
+
 export interface SiteLocationConfig {
   /** Display name (e.g. "Zadar — Diklo") */
   name: string;
@@ -125,6 +137,10 @@ export interface SiteLocationConfig {
   orthophotoOpacity?: number;
   /** Official PPU / GUP Zadar & Zadar County spatial planning zone & legal limits */
   ppuZoning?: PpuZoningInfo;
+  /** Official DGU DKP existing buildings detected inside this cadastral parcel */
+  existingDguBuildings?: DguExistingBuilding[];
+  /** True once official DGU BU.Building check has been executed for this parcel */
+  existingBuildingsChecked?: boolean;
 }
 
 export type FacadeSide = 'south' | 'north' | 'east' | 'west';
@@ -153,6 +169,10 @@ export interface InternalWall {
   y2: number;
   loadBearing: boolean;
   label?: string;
+  /** Which floors have this internal wall: 'all' | 'ground' | 'upper' */
+  floor?: 'all' | 'ground' | 'upper';
+  /** Include interior doorway cutout in 3D Dollhouse & Walkthrough */
+  hasDoor?: boolean;
 }
 
 export interface StructuralColumn {
@@ -163,12 +183,29 @@ export interface StructuralColumn {
   sizeMm: number; // e.g., 300x300
 }
 
+export type RoomKind =
+  | 'living'
+  | 'kitchen'
+  | 'dining'
+  | 'bedroom'
+  | 'bathroom'
+  | 'office'
+  | 'hallway'
+  | 'storage';
+
 export interface FloorplanRoom {
   id: string;
   name: string;
-  /** Normalized coordinates (0..1) inside building footprint */
+  /** Semantic room type driving live 3D Dollhouse furniture placement */
+  kind?: RoomKind;
+  /** Floor assignment ('all' | 'ground' | 'upper') */
+  floor?: 'all' | 'ground' | 'upper';
+  /** Normalized center coordinates (0..1) inside building footprint */
   x: number;
   y: number;
+  /** Optional normalized room footprint size (0.12..0.85) for visual zone & auto m² */
+  wRatio?: number;
+  hRatio?: number;
   areaM2: number;
 }
 

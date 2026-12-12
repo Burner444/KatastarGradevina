@@ -145,10 +145,18 @@ export function getInternalWallsLengthM(config: BuildingConfig): {
 } {
   let loadBearingM = 0;
   let partitionM = 0;
+  const totalFloors = Math.max(1, config.floors);
   for (const w of config.floorplan.internalWalls) {
     const len = Math.hypot((w.x2 - w.x1) * config.widthM, (w.y2 - w.y1) * config.lengthM);
-    if (w.loadBearing) loadBearingM += len;
-    else partitionM += len;
+    const wf = w.floor ?? 'all';
+    const floorShare =
+      wf === 'ground'
+        ? 1 / totalFloors
+        : wf === 'upper'
+          ? Math.max(0, totalFloors - 1) / totalFloors
+          : 1;
+    if (w.loadBearing) loadBearingM += len * floorShare;
+    else partitionM += len * floorShare;
   }
   return { loadBearingM, partitionM };
 }

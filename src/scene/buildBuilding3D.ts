@@ -9,6 +9,7 @@ import {
   WINDOW_COLORS,
   WINDOW_PROFILES,
 } from '../data/materials';
+import { inferRoomKind } from '../engine/floorplanRooms';
 import {
   computeGupParcelMetrics,
   insetPolygonM,
@@ -1426,24 +1427,94 @@ export function buildBuildingScene(
         }
       }
 
-      // Internal walls from 2D floorplan
+      // Internal walls from 2D floorplan (floor-aware + architectural 3D doorways!)
+      const matDoorFrame = makeMat({ color: '#8f6942', roughness: 0.65 });
       for (const iw of config.floorplan.internalWalls) {
+        const wf = iw.floor ?? 'all';
+        const activeOnFloor =
+          wf === 'all' || (wf === 'ground' && f === 0) || (wf === 'upper' && f > 0);
+        if (!activeOnFloor) continue;
+
         const x1 = (iw.x1 - 0.5) * (W - wallT * 2);
         const z1 = (iw.y1 - 0.5) * (L - wallT * 2);
         const x2 = (iw.x2 - 0.5) * (W - wallT * 2);
         const z2 = (iw.y2 - 0.5) * (L - wallT * 2);
         const segLen = Math.hypot(x2 - x1, z2 - z1);
         if (segLen < 0.3) continue;
+
         const thick = iw.loadBearing ? Math.max(0.2, wallT * 0.85) : 0.125;
-        const iwMesh = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(segLen, floorH, thick)),
-          iw.loadBearing ? matMasonry : matPartition,
-        );
-        iwMesh.position.set((x1 + x2) / 2, floorH / 2, (z1 + z2) / 2);
-        iwMesh.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
-        iwMesh.castShadow = true;
-        iwMesh.receiveShadow = true;
-        fGroup.add(iwMesh);
+        const wallMat = iw.loadBearing ? matMasonry : matPartition;
+        const angle = -Math.atan2(z2 - z1, x2 - x1);
+        const midX = (x1 + x2) / 2;
+        const midZ = (z1 + z2) / 2;
+
+        // Cut a clean architectural doorway (0.90m x 2.05m) on interior partition walls when enabled
+        const makeDoor = iw.hasDoor !== false && segLen >= 2.05 && floorH >= 2.3;
+        if (makeDoor) {
+          const wallHolder = new THREE.Group();
+          wallHolder.position.set(midX, 0, midZ);
+          wallHolder.rotation.y = angle;
+          const doorW = 0.92;
+          const doorH = Math.min(2.08, floorH - 0.32);
+          const sideLen = (segLen - doorW) / 2;
+
+          if (sideLen > 0.08) {
+            const leftSeg = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(sideLen, floorH, thick)),
+              wallMat,
+            );
+            leftSeg.position.set(-doorW / 2 - sideLen / 2, floorH / 2, 0);
+            leftSeg.castShadow = true;
+            leftSeg.receiveShadow = true;
+            wallHolder.add(leftSeg);
+
+            const rightSeg = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(sideLen, floorH, thick)),
+              wallMat,
+            );
+            rightSeg.position.set(doorW / 2 + sideLen / 2, floorH / 2, 0);
+            rightSeg.castShadow = true;
+            rightSeg.receiveShadow = true;
+            wallHolder.add(rightSeg);
+          }
+
+          const lintelH = Math.max(0.18, floorH - doorH);
+          const lintel = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(doorW + 0.02, lintelH, thick)),
+            wallMat,
+          );
+          lintel.position.set(0, doorH + lintelH / 2, 0);
+          lintel.castShadow = true;
+          wallHolder.add(lintel);
+
+          // Crisp oak interior door jambs & head casing
+          for (const sx of [-doorW / 2 + 0.025, doorW / 2 - 0.025]) {
+            const jamb = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(0.05, doorH, thick + 0.03)),
+              matDoorFrame,
+            );
+            jamb.position.set(sx, doorH / 2, 0);
+            wallHolder.add(jamb);
+          }
+          const headTrim = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(doorW, 0.05, thick + 0.03)),
+            matDoorFrame,
+          );
+          headTrim.position.set(0, doorH - 0.025, 0);
+          wallHolder.add(headTrim);
+
+          fGroup.add(wallHolder);
+        } else {
+          const iwMesh = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(segLen, floorH, thick)),
+            wallMat,
+          );
+          iwMesh.position.set(midX, floorH / 2, midZ);
+          iwMesh.rotation.y = angle;
+          iwMesh.castShadow = true;
+          iwMesh.receiveShadow = true;
+          fGroup.add(iwMesh);
+        }
       }
 
       // Internal RC columns from 2D floorplan
@@ -1712,13 +1783,199 @@ export function buildBuildingScene(
           interiorLights.push(pLight);
         }
 
-        // Minimalist architectural furniture for human-scale interior walkthrough
+        // Minimalist architectural furniture synced live to Drag & Drop 2D rooms!
         const matOak = makeMat({ color: '#a88156', roughness: 0.72 });
         const matLinen = makeMat({ color: '#dfdbd2', roughness: 0.92 });
         const matRug = makeMat({ color: '#d5d0c4', roughness: 0.98 });
         const matKitchen = makeMat({ color: '#33363b', roughness: 0.52, metalness: 0.15 });
+        const matCeramic = makeMat({ color: '#f8fafc', roughness: 0.22, metalness: 0.08 });
+        const matBathTile = makeMat({ color: '#dbe7ec', roughness: 0.55 });
 
-        if (f === 0) {
+        const floorRooms = (config.floorplan.rooms ?? []).filter((rm) => {
+          const rf = rm.floor ?? 'all';
+          if (rf === 'ground') return f === 0;
+          if (rf === 'upper') return f > 0;
+          // Legacy rooms without explicit floor show on ground floor (or all if single-story)
+          return f === 0 || Boolean(rm.kind);
+        });
+
+        const showFurn = inspection.showFurniture !== false;
+        if (showFurn && floorRooms.length > 0) {
+          const innerHalfW = Math.max(1.2, W / 2 - wallT - 0.95);
+          const innerHalfL = Math.max(1.2, L / 2 - wallT - 0.95);
+
+          for (const rm of floorRooms) {
+            const rx = Math.max(
+              -innerHalfW,
+              Math.min(innerHalfW, (rm.x - 0.5) * (W - wallT * 2)),
+            );
+            const rz = Math.max(
+              -innerHalfL,
+              Math.min(innerHalfL, (rm.y - 0.5) * (L - wallT * 2)),
+            );
+            const kind = inferRoomKind(rm);
+
+            if (kind === 'living') {
+              const rug = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.6, 0.015, 1.9)), matRug);
+              rug.position.set(rx, 0.072, rz);
+              rug.receiveShadow = true;
+              fGroup.add(rug);
+
+              const sofaBase = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(2.2, 0.42, 0.88)),
+                matLinen,
+              );
+              sofaBase.position.set(rx, 0.28, rz - 0.55);
+              sofaBase.castShadow = true;
+              sofaBase.receiveShadow = true;
+              fGroup.add(sofaBase);
+
+              const sofaBack = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(2.2, 0.4, 0.2)),
+                matLinen,
+              );
+              sofaBack.position.set(rx, 0.6, rz - 0.9);
+              sofaBack.castShadow = true;
+              fGroup.add(sofaBack);
+
+              const coffeeTbl = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.1, 0.34, 0.58)),
+                matOak,
+              );
+              coffeeTbl.position.set(rx, 0.24, rz + 0.28);
+              coffeeTbl.castShadow = true;
+              fGroup.add(coffeeTbl);
+            } else if (kind === 'kitchen') {
+              const island = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(2.1, 0.88, 0.82)),
+                matKitchen,
+              );
+              island.position.set(rx, 0.51, rz);
+              island.castShadow = true;
+              island.receiveShadow = true;
+              fGroup.add(island);
+              const worktop = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(2.16, 0.05, 0.88)),
+                matOak,
+              );
+              worktop.position.set(rx, 0.97, rz);
+              fGroup.add(worktop);
+            } else if (kind === 'dining') {
+              const tableTop = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.7, 0.06, 0.9)),
+                matOak,
+              );
+              tableTop.position.set(rx, 0.78, rz);
+              tableTop.castShadow = true;
+              tableTop.receiveShadow = true;
+              fGroup.add(tableTop);
+              for (const [lx, lz] of [
+                [-0.72, -0.34],
+                [0.72, -0.34],
+                [-0.72, 0.34],
+                [0.72, 0.34],
+              ]) {
+                const leg = new THREE.Mesh(
+                  trackGeom(new THREE.BoxGeometry(0.06, 0.72, 0.06)),
+                  matKitchen,
+                );
+                leg.position.set(rx + lx, 0.42, rz + lz);
+                fGroup.add(leg);
+              }
+            } else if (kind === 'bedroom') {
+              const bedFrame = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.8, 0.42, 2.02)),
+                matLinen,
+              );
+              bedFrame.position.set(rx, 0.28, rz);
+              bedFrame.castShadow = true;
+              bedFrame.receiveShadow = true;
+              fGroup.add(bedFrame);
+
+              const headboard = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.9, 0.9, 0.13)),
+                matOak,
+              );
+              headboard.position.set(rx, 0.52, rz - 0.98);
+              headboard.castShadow = true;
+              fGroup.add(headboard);
+
+              for (const sx of [-1.18, 1.18]) {
+                const night = new THREE.Mesh(
+                  trackGeom(new THREE.BoxGeometry(0.42, 0.46, 0.38)),
+                  matOak,
+                );
+                night.position.set(rx + sx, 0.3, rz - 0.78);
+                night.castShadow = true;
+                fGroup.add(night);
+              }
+            } else if (kind === 'bathroom') {
+              // Tiled wet-zone floor + modern white freestanding tub + oak vanity + WC
+              const tileMat = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(2.1, 0.014, 1.9)),
+                matBathTile,
+              );
+              tileMat.position.set(rx, 0.072, rz);
+              tileMat.receiveShadow = true;
+              fGroup.add(tileMat);
+
+              const tubOuter = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.62, 0.56, 0.74)),
+                matCeramic,
+              );
+              tubOuter.position.set(rx, 0.35, rz - 0.45);
+              tubOuter.castShadow = true;
+              fGroup.add(tubOuter);
+
+              const vanity = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.95, 0.78, 0.46)),
+                matOak,
+              );
+              vanity.position.set(rx - 0.38, 0.46, rz + 0.55);
+              vanity.castShadow = true;
+              fGroup.add(vanity);
+
+              const basin = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.55, 0.14, 0.38)),
+                matCeramic,
+              );
+              basin.position.set(rx - 0.38, 0.9, rz + 0.55);
+              fGroup.add(basin);
+
+              const wc = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.38, 0.42, 0.56)),
+                matCeramic,
+              );
+              wc.position.set(rx + 0.62, 0.28, rz + 0.5);
+              wc.castShadow = true;
+              fGroup.add(wc);
+            } else if (kind === 'office') {
+              const desk = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.45, 0.06, 0.68)),
+                matOak,
+              );
+              desk.position.set(rx, 0.78, rz);
+              desk.castShadow = true;
+              fGroup.add(desk);
+              const chair = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.5, 0.46, 0.48)),
+                matKitchen,
+              );
+              chair.position.set(rx, 0.3, rz + 0.52);
+              chair.castShadow = true;
+              fGroup.add(chair);
+            } else {
+              // Hallway / Storage wardrobe unit
+              const cab = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.2, 1.95, 0.55)),
+                matOak,
+              );
+              cab.position.set(rx, 1.04, rz);
+              cab.castShadow = true;
+              fGroup.add(cab);
+            }
+          }
+        } else if (showFurn && f === 0) {
           // Living area (South-West facing glass sliding wall)
           const livX = -W * 0.24;
           const livZ = L * 0.22;
@@ -1774,7 +2031,7 @@ export function buildBuildingScene(
             leg.position.set(dinX + lx, 0.42, dinZ + lz);
             fGroup.add(leg);
           }
-        } else {
+        } else if (showFurn) {
           // Upper floor: Master bedroom silhouette facing South window
           const bedX = -W * 0.24;
           const bedZ = L * 0.16;

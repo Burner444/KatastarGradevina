@@ -17,6 +17,9 @@
 export const DGU_CADASTRE_WMS_URL =
   'https://api.uredjenazemlja.hr/services/inspire/cp_wms/wms';
 
+export const DGU_BUILDINGS_WMS_URL =
+  'https://api.uredjenazemlja.hr/services/inspire/bu_wms/wms';
+
 export interface CadastralMunicipalityOption {
   /** Official Croatian DGU Matični broj katastarske općine (MATICNI_BROJ_KO) */
   regNum: string;
@@ -287,6 +290,15 @@ export const ZADAR_KATASTARSKE_OPCINE: CadastralMunicipalityOption[] = [
   },
 ];
 
+export interface DguImportedExistingBuilding {
+  id: string;
+  buildingNature: string;
+  footprintAreaM2: number;
+  polygonLatLng: [number, number][];
+  centroidLat: number;
+  centroidLng: number;
+}
+
 export interface DguImportedParcel {
   /** Official DGU feature ID */
   parcelId?: string;
@@ -306,7 +318,92 @@ export interface DguImportedParcel {
   areaM2: number;
   /** Recommended index of longest/primary parcel edge for automatic building alignment */
   primaryEdgeIndex: number;
+  /** Official DGU BU.Building existing buildings detected inside this parcel */
+  existingBuildings: DguImportedExistingBuilding[];
   source: 'dgu-inspire-wms';
+}
+
+export interface DemolitionAnalysis {
+  buildingCount: number;
+  totalFootprintM2: number;
+  existingKig: number;
+  estimatedFloorsAvg: number;
+  estimatedDemolitionVolumeM3: number;
+  /** Zadar demolition + crushing + Diklo landfill disposal + Projekt uklanjanja (EUR incl. VAT) */
+  demolitionAndDisposalEur: number;
+  /** Legal registered volume deduction against new Komunalni & Vodni doprinos (EUR saved) */
+  municipalContributionCreditEur: number;
+  /** Net budget impact = demolition cost - municipal contribution credit */
+  netBudgetImpactEur: number;
+  hasRuinOrAuxOnly: boolean;
+  summaryText: string;
+}
+
+/**
+ * Estimates realistic Zadar County demolition + rubble haulage cost vs. Croatian legal
+ * Komunalni & Vodni doprinos volume credit when replacing or reconstructing existing DGU buildings.
+ */
+export function computeDemolitionAndReconstructionAnalysis(
+  existingBuildings: Array<{ buildingNature: string; footprintAreaM2: number }>,
+  parcelAreaM2: number,
+  komunalniEurM3 = 14.6,
+): DemolitionAnalysis {
+  const buildingCount = existingBuildings.length;
+  const totalFootprintM2 = Math.round(
+    existingBuildings.reduce((s, b) => s + b.footprintAreaM2, 0),
+  );
+  const existingKig = Number((totalFootprintM2 / Math.max(1, parcelAreaM2)).toFixed(2));
+
+  if (buildingCount === 0 || totalFootprintM2 <= 0) {
+    return {
+      buildingCount: 0,
+      totalFootprintM2: 0,
+      existingKig: 0,
+      estimatedFloorsAvg: 0,
+      estimatedDemolitionVolumeM3: 0,
+      demolitionAndDisposalEur: 0,
+      municipalContributionCreditEur: 0,
+      netBudgetImpactEur: 0,
+      hasRuinOrAuxOnly: false,
+      summaryText:
+        'Čista građevinska čestica — u DGU DKP_ZGRADE nema ucrtanih postojećih objekata (nema troška rušenja ni odvoza šute).',
+    };
+  }
+
+  const allAuxOrRuin = existingBuildings.every((b) =>
+    /pomoć|pomoc|nadstreš|nadstres|rušev|rusev|garaž|garaz|spremišt/i.test(b.buildingNature),
+  );
+  const avgHeightM = allAuxOrRuin ? 3.1 : 5.4; // 1 floor for auxiliary/ruin, ~1.7 floors avg for older Dalmatian house
+  const estimatedFloorsAvg = allAuxOrRuin ? 1 : 1.7;
+  const estimatedDemolitionVolumeM3 = Math.round(totalFootprintM2 * avgHeightM);
+
+  // Zadar County 2025/2026: mechanical demolition + sorting + Diklo/authorized disposal (~26 EUR/m³ incl. VAT) + Projekt uklanjanja (~1,450 EUR)
+  const demolitionWorkEur = Math.round(estimatedDemolitionVolumeM3 * 26);
+  const removalDesignEur = totalFootprintM2 >= 25 ? 1450 : 0;
+  const demolitionAndDisposalEur = demolitionWorkEur + removalDesignEur;
+
+  // Croatian law: existing registered legal volume reduces Komunalni + Vodni doprinos on replacement build!
+  const municipalContributionCreditEur = Math.round(
+    estimatedDemolitionVolumeM3 * (komunalniEurM3 + 1.5),
+  );
+  const netBudgetImpactEur = demolitionAndDisposalEur - municipalContributionCreditEur;
+
+  const summaryText = `U DGU DKP registrirano ${buildingCount} ${
+    buildingCount === 1 ? 'objekt' : buildingCount < 5 ? 'objekta' : 'objekata'
+  } (${totalFootprintM2} m² tlocrtno, k_ig=${existingKig}). Kod zamjenske gradnje postojeći legalni volumen (~${estimatedDemolitionVolumeM3} m³) umanjuje komunalni i vodni doprinos!`;
+
+  return {
+    buildingCount,
+    totalFootprintM2,
+    existingKig,
+    estimatedFloorsAvg,
+    estimatedDemolitionVolumeM3,
+    demolitionAndDisposalEur,
+    municipalContributionCreditEur,
+    netBudgetImpactEur,
+    hasRuinOrAuxOnly: allAuxOrRuin,
+    summaryText,
+  };
 }
 
 export interface DguImportResult {
@@ -326,6 +423,12 @@ const BEACON_SLD =
   '<PolygonSymbolizer><Fill><CssParameter name="fill">#FF0000</CssParameter></Fill>' +
   '<Stroke><CssParameter name="stroke">#FF0000</CssParameter><CssParameter name="stroke-width">12</CssParameter></Stroke>' +
   '</PolygonSymbolizer></Rule></FeatureTypeStyle></UserStyle></NamedLayer></StyledLayerDescriptor>';
+
+const BUILDING_SOLID_FILL_SLD =
+  '<StyledLayerDescriptor version="1.0.0" xmlns="http://www.opengis.net/sld">' +
+  '<NamedLayer><Name>BU.Building</Name><UserStyle><FeatureTypeStyle><Rule>' +
+  '<PolygonSymbolizer><Fill><CssParameter name="fill">#FF0000</CssParameter></Fill></PolygonSymbolizer>' +
+  '</Rule></FeatureTypeStyle></UserStyle></NamedLayer></StyledLayerDescriptor>';
 
 function formatKoDisplayName(rawName: string): string {
   const cleaned = rawName.replace(/^\d+-/, '').replace(/^k\.o\.\s*/i, '').trim();
@@ -642,6 +745,222 @@ function isolateLargestComponent(mask: Uint8Array, width: number, height: number
 }
 
 /**
+ * Fetches official Croatian DGU DKP Buildings (BU.Building) solid-fill mask over `bbox`.
+ */
+async function fetchDguBuildingsMaskImageData(
+  bbox: [number, number, number, number],
+  width: number,
+  height: number,
+): Promise<ImageData | null> {
+  try {
+    const [minLng, minLat, maxLng, maxLat] = bbox;
+    const params = new URLSearchParams({
+      service: 'WMS',
+      version: '1.1.1',
+      request: 'GetMap',
+      layers: 'BU.Building',
+      format: 'image/png',
+      transparent: 'true',
+      srs: 'EPSG:4326',
+      bbox: `${minLng.toFixed(7)},${minLat.toFixed(7)},${maxLng.toFixed(7)},${maxLat.toFixed(7)}`,
+      width: String(width),
+      height: String(height),
+      SLD_BODY: BUILDING_SOLID_FILL_SLD,
+    });
+
+    const res = await fetchWithTimeout(`${DGU_BUILDINGS_WMS_URL}?${params.toString()}`, 9000);
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') ?? '';
+    if (!ct.includes('image/png')) return null;
+
+    const blob = await res.blob();
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+
+    if (typeof createImageBitmap === 'function') {
+      const bmp = await createImageBitmap(blob);
+      ctx.drawImage(bmp, 0, 0, width, height);
+      bmp.close();
+    } else {
+      const objUrl = URL.createObjectURL(blob);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => {
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve();
+          };
+          img.onerror = () => reject(new Error('BU Image load failed'));
+          img.src = objUrl;
+        });
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    }
+    return ctx.getImageData(0, 0, width, height);
+  } catch {
+    return null;
+  }
+}
+
+/** Queries official DGU BU.Building GetFeatureInfo at (lat, lng) for BUILDING_NATURE & INSPIRE_ID */
+async function queryDguBuildingInfoAtPoint(
+  lat: number,
+  lng: number,
+): Promise<{ id: string; buildingNature: string } | null> {
+  try {
+    const dLat = 0.00025;
+    const dLng = 0.00025 / Math.max(0.25, Math.cos((lat * Math.PI) / 180));
+    const bbox = `${(lng - dLng).toFixed(7)},${(lat - dLat).toFixed(7)},${(lng + dLng).toFixed(7)},${(lat + dLat).toFixed(7)}`;
+    const params = new URLSearchParams({
+      service: 'WMS',
+      version: '1.1.1',
+      request: 'GetFeatureInfo',
+      layers: 'BU.Building',
+      query_layers: 'BU.Building',
+      styles: '',
+      info_format: 'text/plain',
+      srs: 'EPSG:4326',
+      bbox,
+      width: '256',
+      height: '256',
+      x: '128',
+      y: '128',
+    });
+    const res = await fetchWithTimeout(`${DGU_BUILDINGS_WMS_URL}?${params.toString()}`, 6500);
+    if (!res.ok) return null;
+    const text = await res.text();
+    const idMatch = text.match(/^\s*INSPIRE_ID\s*=\s*(\S+)/m);
+    const natureMatch = text.match(/^\s*BUILDING_NATURE\s*=\s*(.+)$/m);
+    if (!idMatch && !natureMatch) return null;
+    return {
+      id: idMatch ? idMatch[1].trim() : `BU-${Date.now()}`,
+      buildingNature: natureMatch ? natureMatch[1].trim() : 'POSTOJEĆA ZGRADA',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extracts all distinct existing DGU BU.Building footprints lying inside `parcelMask`
+ * on the exact same `squareBbox` pixel grid (`size × size`).
+ */
+async function extractExistingDguBuildingsInParcel(
+  parcelMask: Uint8Array,
+  buImg: ImageData | null,
+  squareBbox: [number, number, number, number],
+  size: number,
+  metersPerPx: number,
+): Promise<DguImportedExistingBuilding[]> {
+  if (!buImg) return [];
+
+  const inter = new Uint8Array(size * size);
+  let totalHit = 0;
+  for (let i = 0; i < size * size; i++) {
+    if (parcelMask[i] && buImg.data[i * 4 + 3] > 120) {
+      inter[i] = 1;
+      totalHit++;
+    }
+  }
+  const pxAreaM2 = metersPerPx * metersPerPx;
+  if (totalHit * pxAreaM2 < 4) return [];
+
+  // Label all 4-connected building components inside the parcel
+  const labels = new Int32Array(size * size);
+  const queue = new Int32Array(size * size);
+  let nextLbl = 1;
+  const comps: Array<{ lbl: number; count: number; sumX: number; sumY: number }> = [];
+
+  for (let i = 0; i < inter.length; i++) {
+    if (!inter[i] || labels[i]) continue;
+    const lbl = nextLbl++;
+    let head = 0;
+    let tail = 0;
+    let sumX = 0;
+    let sumY = 0;
+    queue[tail++] = i;
+    labels[i] = lbl;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      const cx = cur % size;
+      const cy = (cur - cx) / size;
+      sumX += cx;
+      sumY += cy;
+
+      if (cx > 0 && inter[cur - 1] && !labels[cur - 1]) {
+        labels[cur - 1] = lbl;
+        queue[tail++] = cur - 1;
+      }
+      if (cx + 1 < size && inter[cur + 1] && !labels[cur + 1]) {
+        labels[cur + 1] = lbl;
+        queue[tail++] = cur + 1;
+      }
+      if (cy > 0 && inter[cur - size] && !labels[cur - size]) {
+        labels[cur - size] = lbl;
+        queue[tail++] = cur - size;
+      }
+      if (cy + 1 < size && inter[cur + size] && !labels[cur + size]) {
+        labels[cur + size] = lbl;
+        queue[tail++] = cur + size;
+      }
+    }
+
+    const areaM2 = tail * pxAreaM2;
+    if (areaM2 >= 4.5) {
+      comps.push({ lbl, count: tail, sumX, sumY });
+    }
+  }
+
+  // Keep up to 8 largest distinct buildings inside the parcel
+  comps.sort((a, b) => b.count - a.count);
+  const topComps = comps.slice(0, 8);
+  const [bMinLng, bMinLat, bMaxLng, bMaxLat] = squareBbox;
+
+  const results = await Promise.all(
+    topComps.map(async (c, idx) => {
+      const compMask = new Uint8Array(size * size);
+      for (let i = 0; i < labels.length; i++) {
+        if (labels[i] === c.lbl) compMask[i] = 1;
+      }
+      const contour = traceMooreContour(compMask, size, size);
+      const eps = Math.max(1.8, Math.min(3.5, 0.32 / Math.max(0.02, metersPerPx)));
+      const simp = simplifyClosedContour(contour, eps);
+      const polygonLatLng: [number, number][] = (simp.length >= 3 ? simp : contour.slice(0, 4)).map(
+        ([px, py]) => [
+          Number((bMaxLat - ((py + 0.5) / size) * (bMaxLat - bMinLat)).toFixed(7)),
+          Number((bMinLng + ((px + 0.5) / size) * (bMaxLng - bMinLng)).toFixed(7)),
+        ],
+      );
+      const avgPxX = c.sumX / c.count;
+      const avgPxY = c.sumY / c.count;
+      const centroidLng = Number(
+        (bMinLng + ((avgPxX + 0.5) / size) * (bMaxLng - bMinLng)).toFixed(6),
+      );
+      const centroidLat = Number(
+        (bMaxLat - ((avgPxY + 0.5) / size) * (bMaxLat - bMinLat)).toFixed(6),
+      );
+
+      const info = await queryDguBuildingInfoAtPoint(centroidLat, centroidLng);
+      return {
+        id: info?.id ?? `dgu-bu-${idx + 1}`,
+        buildingNature: info?.buildingNature ?? 'POSTOJEĆA ZGRADA (DKP)',
+        footprintAreaM2: Math.max(5, Math.round(c.count * pxAreaM2)),
+        polygonLatLng,
+        centroidLat,
+        centroidLng,
+      };
+    }),
+  );
+
+  return results;
+}
+
+/**
  * Traces the outer boundary of a binary shape using Moore-Neighbor contour tracing
  * with 1px zero-padding to guarantee closed contours.
  */
@@ -859,7 +1178,10 @@ async function vectorizeIsolatedDguParcel(
   ];
 
   const size = 512;
-  const img = await fetchDguParcelMaskImageData(squareBbox, size, size, cqlFilter, false);
+  const [img, buImg] = await Promise.all([
+    fetchDguParcelMaskImageData(squareBbox, size, size, cqlFilter, false),
+    fetchDguBuildingsMaskImageData(squareBbox, size, size),
+  ]);
   if (!img) return null;
 
   const rawMask = new Uint8Array(size * size);
@@ -941,6 +1263,14 @@ async function vectorizeIsolatedDguParcel(
     }
   }
 
+  const existingBuildings = await extractExistingDguBuildingsInParcel(
+    mask,
+    buImg,
+    squareBbox,
+    size,
+    metersPerPx,
+  );
+
   return {
     parcelId: meta.parcelId,
     parcelNumber: meta.parcelNumber,
@@ -951,6 +1281,7 @@ async function vectorizeIsolatedDguParcel(
     centroidLng,
     areaM2,
     primaryEdgeIndex,
+    existingBuildings,
     source: 'dgu-inspire-wms',
   };
 }

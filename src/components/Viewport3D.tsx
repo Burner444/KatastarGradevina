@@ -102,6 +102,7 @@ function detectCleanGpuLabel(renderer: THREE.WebGLRenderer): string {
 export interface ViewportExportActions {
   captureRenderPng: (upscale?: number) => string | null;
   exportGlb: () => Promise<void>;
+  setDollhouseCut?: (mode: DollhouseCutMode) => void;
 }
 
 interface Viewport3DProps {
@@ -276,8 +277,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         if (!h) return;
         await exportBuildingToGlb(h.buildingRig, config.projectName);
       },
+      setDollhouseCut: (mode: DollhouseCutMode) => {
+        handleSelectDollhouse(mode);
+      },
     });
-  }, [onRegisterExportActions, config.projectName]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onRegisterExportActions, config.projectName, config.floors, config.floorHeightM, config.slabThicknessMm]);
 
   // Clamp walkFloor & dollhouseCut if user reduces building floors
   useEffect(() => {

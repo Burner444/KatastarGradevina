@@ -1317,6 +1317,11 @@ export function App() {
           config={config}
           maxClearSpanM={structural.maxClearSpanM}
           onUpdateFloorplan={(layout) => handleUpdateConfig({ floorplan: layout })}
+          onOpenDollhouseView={() => {
+            setCurrentPhase(8);
+            setMobilePane('viewport');
+            viewportActionsRef.current?.setDollhouseCut?.(0);
+          }}
           onClose={() => setShowFloorplan(false)}
         />
       )}

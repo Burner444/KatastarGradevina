@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 import { ZADAR_ZONES } from '../engine/bom';
 import {
+  computeDemolitionAndReconstructionAnalysis,
+  DGU_BUILDINGS_WMS_URL,
   fetchDguParcelAtPoint,
   searchDguParcelByNumber,
   ZADAR_KATASTARSKE_OPCINE,
@@ -189,6 +191,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   const baseLayerRef = useRef<L.TileLayer | null>(null);
   const ppuLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const cadastreLayerRef = useRef<L.TileLayer.WMS | null>(null);
+  const dguBuildingsLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
 
   const previewConfig = useMemo<BuildingConfig>(
@@ -328,6 +331,22 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
       const detected = detectZadarZone(cLat, cLng);
       const muniClean = imported.cadastralMunicipality.replace(/^k\.o\.\s*/i, '');
+      const existingDguBuildings = (imported.existingBuildings ?? []).map((b) => ({
+        id: b.id,
+        buildingNature: b.buildingNature,
+        footprintAreaM2: b.footprintAreaM2,
+        centroidLat: b.centroidLat,
+        centroidLng: b.centroidLng,
+        footprintWorldM: b.polygonLatLng.map<[number, number]>(([blat, blng]) => [
+          Number(((blng - cLng) * mPerDegLng).toFixed(2)),
+          Number((-(blat - cLat) * mPerDegLat).toFixed(2)),
+        ]),
+      }));
+      const existingSummary =
+        existingDguBuildings.length > 0
+          ? ` · DKP zgrade: ${existingDguBuildings.length} (${existingDguBuildings.reduce((s, b) => s + b.footprintAreaM2, 0)} m²)`
+          : ' · čista čestica (0 zgrada)';
+
       const immediateMeta: Partial<SiteLocationConfig> = {
         name: `k.č. ${imported.parcelNumber} (${muniClean})`,
         cadastralMunicipality: imported.cadastralMunicipality,
@@ -339,6 +358,8 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         buildingRotationDeg: alignedRotDeg,
         roadEdgeIndex: roadEdge,
         roadSetbackM: roadSetback,
+        existingDguBuildings,
+        existingBuildingsChecked: true,
       };
 
       // Immediately reflect exact DGU polygon on the map before DEM/OSM/ISPU finish loading
@@ -351,7 +372,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
       setDguNotice({
         type: 'success',
-        text: `DGU Katastar RH: učitana k.č. ${imported.parcelNumber} (${imported.cadastralMunicipality} · ${imported.areaM2} m² · ${worldPts.length} kuteva) + GUP Auto-Fit.`,
+        text: `DGU Katastar RH: k.č. ${imported.parcelNumber} (${imported.cadastralMunicipality} · ${imported.areaM2} m²${existingSummary}) + GUP Auto-Fit.`,
       });
 
       await loadCoordinateTerrain(cLat, cLng, immediateMeta, draft.elevationM, draft.realSlopeDeg, draft.slopeAspectDeg, true);
@@ -505,6 +526,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       baseLayerRef.current = null;
       ppuLayerRef.current = null;
       cadastreLayerRef.current = null;
+      dguBuildingsLayerRef.current = null;
       overlayGroupRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -594,6 +616,10 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       map.removeLayer(cadastreLayerRef.current);
       cadastreLayerRef.current = null;
     }
+    if (dguBuildingsLayerRef.current) {
+      map.removeLayer(dguBuildingsLayerRef.current);
+      dguBuildingsLayerRef.current = null;
+    }
 
     if (showCadastreWms) {
       const wms = L.tileLayer.wms(
@@ -610,6 +636,18 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       );
       wms.addTo(map);
       cadastreLayerRef.current = wms;
+
+      const buWms = L.tileLayer.wms(DGU_BUILDINGS_WMS_URL, {
+        layers: 'BU.Building',
+        format: 'image/png',
+        transparent: true,
+        opacity: 0.72,
+        maxZoom: 21,
+        zIndex: 285,
+        attribution: 'DGU DKP Zgrade (INSPIRE)',
+      });
+      buWms.addTo(map);
+      dguBuildingsLayerRef.current = buWms;
     }
   }, [showCadastreWms]);
 
@@ -678,6 +716,26 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       const pA = parcelCorners[rIdx];
       const pB = parcelCorners[(rIdx + 1) % parcelCorners.length];
       L.polyline([pA, pB], { color: '#0284c7', weight: 4, opacity: 0.9 }).addTo(group);
+    }
+
+    // 1b. Official DGU Existing Buildings detected inside this parcel (BU.Building / DKP_ZGRADE)
+    if (draft.existingDguBuildings?.length) {
+      for (const eb of draft.existingDguBuildings) {
+        if (eb.footprintWorldM.length < 3) continue;
+        const ebCoords = eb.footprintWorldM.map(([we, ws]) => worldToLatLng(we, ws));
+        L.polygon(ebCoords, {
+          color: '#B42318',
+          weight: 2,
+          dashArray: '4 3',
+          fillColor: '#DC2626',
+          fillOpacity: 0.24,
+        })
+          .bindTooltip(`${eb.buildingNature} · ${eb.footprintAreaM2} m² (DGU DKP)`, {
+            sticky: true,
+            direction: 'top',
+          })
+          .addTo(group);
+      }
     }
 
     // 2. GUP setback inner polygon (3m neighbor / 5m road frontage)
@@ -1621,6 +1679,98 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                       })}
                     </div>
                   </div>
+                </section>
+              );
+            })()}
+
+            {/* 1c. OFFICIAL DGU EXISTING BUILDINGS ON PARCEL (DKP_ZGRADE — Demolition / Reconstruction / Legalization) */}
+            {draft.existingBuildingsChecked && (() => {
+              const existing = draft.existingDguBuildings ?? [];
+              const demo = computeDemolitionAndReconstructionAnalysis(
+                existing,
+                gup.parcelAreaM2,
+                ZADAR_ZONES[draft.detectedZadarZone].municipalFeeEurM3,
+              );
+              return (
+                <section className="space-y-2 pt-3 border-t border-[#141413]/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-[#B42318]" />
+                      Postojeće zgrade na čestici (DGU DKP)
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-[3px] text-[9.5px] font-mono font-semibold ${
+                        demo.buildingCount === 0
+                          ? 'bg-[#1B6B40]/15 text-[#1B6B40]'
+                          : 'bg-[#B42318]/15 text-[#B42318]'
+                      }`}
+                    >
+                      {demo.buildingCount === 0
+                        ? 'ČISTA PARCELA (0)'
+                        : `${demo.buildingCount} OBJ. · ${demo.totalFootprintM2} m²`}
+                    </span>
+                  </div>
+
+                  {demo.buildingCount === 0 ? (
+                    <div className="p-2.5 rounded-[4px] bg-[#1B6B40]/[0.06] border border-[#1B6B40]/25 text-[11px] text-[#14532d]">
+                      {demo.summaryText}
+                    </div>
+                  ) : (
+                    <div className="p-2.5 rounded-[4px] bg-[#B42318]/[0.05] border border-[#B42318]/25 space-y-2 text-[11px]">
+                      <div className="space-y-1">
+                        {existing.map((b, i) => (
+                          <div
+                            key={b.id || i}
+                            className="flex items-center justify-between gap-2 bg-[#FCFBF8] px-2 py-1 rounded-[3px] border border-[#141413]/10"
+                          >
+                            <span className="font-medium text-[#141413] truncate">
+                              {b.buildingNature}
+                            </span>
+                            <span className="font-mono font-semibold text-[#B42318] shrink-0">
+                              {b.footprintAreaM2} m²
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+                        <div className="p-2 rounded-[3px] bg-[#FCFBF8] border border-[#141413]/10">
+                          <div className="text-[9.5px] text-[#7A7972]">Rušenje + odvoz šute</div>
+                          <div className="font-mono font-bold text-[#B42318] mt-0.5">
+                            ~{demo.demolitionAndDisposalEur.toLocaleString('hr-HR')} €
+                          </div>
+                          <div className="text-[9px] text-[#53524D]">
+                            ~{demo.estimatedDemolitionVolumeM3} m³ + projekt uklanjanja
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-[3px] bg-[#FCFBF8] border border-[#141413]/10">
+                          <div className="text-[9.5px] text-[#7A7972]">Kredit za komunalni</div>
+                          <div className="font-mono font-bold text-[#1B6B40] mt-0.5">
+                            −{demo.municipalContributionCreditEur.toLocaleString('hr-HR')} €
+                          </div>
+                          <div className="text-[9px] text-[#53524D]">
+                            Odbitak legalnog volumena!
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1 border-t border-[#B42318]/15 text-[10.5px] font-mono">
+                        <span className="text-[#53524D]">
+                          Postojeći k_ig = <strong>{demo.existingKig}</strong>
+                        </span>
+                        <span
+                          className={
+                            demo.netBudgetImpactEur <= 0
+                              ? 'text-[#1B6B40] font-semibold'
+                              : 'text-[#B42318] font-semibold'
+                          }
+                        >
+                          Neto: {demo.netBudgetImpactEur > 0 ? '+' : ''}
+                          {demo.netBudgetImpactEur.toLocaleString('hr-HR')} €
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </section>
               );
             })()}
