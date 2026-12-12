@@ -15,10 +15,17 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Wand2,
   Waves,
   X,
 } from 'lucide-react';
 import { ZADAR_ZONES } from '../engine/bom';
+import {
+  fetchDguParcelAtPoint,
+  searchDguParcelByNumber,
+  ZADAR_KATASTARSKE_OPCINE,
+  type DguImportedParcel,
+} from '../engine/dguCadastre';
 import {
   buildFallbackElevationGrid,
   computeGupAutoFit,
@@ -156,6 +163,17 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   const [searchResults, setSearchResults] = useState<AddressSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
+  // 1-Click Official DGU Katastar RH Auto-Import state
+  const [autoImportDguOnClick, setAutoImportDguOnClick] = useState<boolean>(true);
+  const autoImportDguRef = useRef<boolean>(true);
+  autoImportDguRef.current = autoImportDguOnClick;
+  const [importingDgu, setImportingDgu] = useState<boolean>(false);
+  const [dguKoCode, setDguKoCode] = useState<string>('auto');
+  const [dguParcelQuery, setDguParcelQuery] = useState<string>('');
+  const [dguNotice, setDguNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null,
+  );
+
   // Irregular cadastral polygon drawing mode state
   const [drawMode, setDrawMode] = useState(false);
   const [drawingLatLngs, setDrawingLatLngs] = useState<[number, number][]>([]);
@@ -163,6 +181,8 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   drawModeRef.current = drawMode;
 
   const [pendingAutoFit, setPendingAutoFit] = useState<GupAutoFitProposal | null>(null);
+  const draftRef = useRef<SiteLocationConfig>(draft);
+  draftRef.current = draft;
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -197,6 +217,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       fallbackElev = 18,
       fallbackSlope = 5.5,
       fallbackAspect = 225,
+      autoRunGupFit = false,
     ) => {
       setLoadingTerrain(true);
       const detected = detectZadarZone(lat, lng);
@@ -214,8 +235,9 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         osmNeighbors.buildings.length,
       );
 
-      setDraft((prev) => ({
-        ...prev,
+      const prevSnap = draftRef.current;
+      const mergedBase: SiteLocationConfig = {
+        ...prevSnap,
         ...meta,
         lat: Number(lat.toFixed(6)),
         lng: Number(lng.toFixed(6)),
@@ -230,17 +252,181 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         elevationGrid: terrain.elevationGrid,
         neighborBuildings: osmNeighbors.buildings,
         neighborSource: osmNeighbors.source,
-        showNeighborsIn3D: prev.showNeighborsIn3D ?? true,
-        terrainTextureMode: prev.terrainTextureMode ?? 'orthophoto',
-        orthophotoOpacity: prev.orthophotoOpacity ?? 0.95,
+        showNeighborsIn3D: prevSnap.showNeighborsIn3D ?? true,
+        terrainTextureMode: prevSnap.terrainTextureMode ?? 'orthophoto',
+        orthophotoOpacity: prevSnap.orthophotoOpacity ?? 0.95,
         ppuZoning,
         setbackM: meta?.setbackM ?? ppuZoning.minSetbackM,
         roadSetbackM: meta?.roadSetbackM ?? ppuZoning.minRoadSetbackM,
-      }));
+      };
+
+      const computedFit =
+        autoRunGupFit && ppuZoning.isBuildable ? computeGupAutoFit(config, mergedBase) : null;
+      if (computedFit) {
+        mergedBase.buildingRotationDeg = computedFit.buildingRotationDeg;
+      }
+
+      setDraft(mergedBase);
+      if (autoRunGupFit) {
+        setPendingAutoFit(computedFit);
+      }
       setLoadingTerrain(false);
     },
-    [config.widthM, config.lengthM],
+    [config],
   );
+
+  // Applies an official imported DGU parcel polygon, centers inside setbacks, aligns rotation & runs GUP Auto-Fit
+  const applyImportedDguParcel = useCallback(
+    async (imported: DguImportedParcel, flyMap: boolean) => {
+      const pts = imported.polygonLatLng;
+      if (pts.length < 3) return;
+
+      const rawCenterLat = imported.centroidLat;
+      const rawCenterLng = imported.centroidLng;
+      const mPerDegLat = 111320;
+      const mPerDegLng = 111320 * Math.cos((rawCenterLat * Math.PI) / 180);
+
+      const rawPts: [number, number][] = pts.map(([plat, plng]) => [
+        (plng - rawCenterLng) * mPerDegLng,
+        -(plat - rawCenterLat) * mPerDegLat,
+      ]);
+
+      const roadEdge = imported.primaryEdgeIndex % rawPts.length;
+      const roadSetback = draft.roadSetbackM ?? 5.0;
+      const insetPts = insetPolygonM(rawPts, draft.setbackM, roadEdge, roadSetback);
+      const anchorPts = insetPts.length >= 3 ? insetPts : rawPts;
+      const shiftE = anchorPts.reduce((s, p) => s + p[0], 0) / anchorPts.length;
+      const shiftS = anchorPts.reduce((s, p) => s + p[1], 0) / anchorPts.length;
+
+      const cLat = rawCenterLat - shiftS / mPerDegLat;
+      const cLng = rawCenterLng + shiftE / mPerDegLng;
+
+      const worldPts: [number, number][] = rawPts.map(([we, ws]) => [
+        Number((we - shiftE).toFixed(2)),
+        Number((ws - shiftS).toFixed(2)),
+      ]);
+
+      const alignedRotDeg = computeEdgeAlignedRotationDeg(worldPts, roadEdge);
+      const xs = worldPts.map((p) => p[0]);
+      const zs = worldPts.map((p) => p[1]);
+      const bbW = Math.max(8, Math.round(Math.max(...xs) - Math.min(...xs)));
+      const bbD = Math.max(8, Math.round(Math.max(...zs) - Math.min(...zs)));
+
+      // Update search inputs & fly map cleanly to the real DGU parcel bounds
+      setDguParcelQuery(imported.parcelNumber);
+      if (ZADAR_KATASTARSKE_OPCINE.some((m) => m.regNum === imported.maticniBrojKo)) {
+        setDguKoCode(imported.maticniBrojKo);
+      }
+
+      if (flyMap && mapRef.current) {
+        mapRef.current.fitBounds(L.latLngBounds(pts), {
+          maxZoom: 19,
+          padding: [64, 64],
+          animate: true,
+        });
+      }
+
+      const detected = detectZadarZone(cLat, cLng);
+      const muniClean = imported.cadastralMunicipality.replace(/^k\.o\.\s*/i, '');
+      const immediateMeta: Partial<SiteLocationConfig> = {
+        name: `k.č. ${imported.parcelNumber} (${muniClean})`,
+        cadastralMunicipality: imported.cadastralMunicipality,
+        parcelNumber: imported.parcelNumber,
+        detectedZadarZone: detected.zone,
+        parcelWidthM: bbW,
+        parcelDepthM: bbD,
+        parcelPolygonWorldM: worldPts,
+        buildingRotationDeg: alignedRotDeg,
+        roadEdgeIndex: roadEdge,
+        roadSetbackM: roadSetback,
+      };
+
+      // Immediately reflect exact DGU polygon on the map before DEM/OSM/ISPU finish loading
+      setDraft((prev) => ({
+        ...prev,
+        ...immediateMeta,
+        lat: Number(cLat.toFixed(6)),
+        lng: Number(cLng.toFixed(6)),
+      }));
+
+      setDguNotice({
+        type: 'success',
+        text: `DGU Katastar RH: učitana k.č. ${imported.parcelNumber} (${imported.cadastralMunicipality} · ${imported.areaM2} m² · ${worldPts.length} kuteva) + GUP Auto-Fit.`,
+      });
+
+      await loadCoordinateTerrain(cLat, cLng, immediateMeta, draft.elevationM, draft.realSlopeDeg, draft.slopeAspectDeg, true);
+    },
+    [draft.elevationM, draft.realSlopeDeg, draft.roadSetbackM, draft.setbackM, draft.slopeAspectDeg, loadCoordinateTerrain],
+  );
+
+  // 1-Click DGU Auto-Import at any map coordinate
+  const handleAutoImportAtPoint = useCallback(
+    async (lat: number, lng: number, flyMap = false) => {
+      setImportingDgu(true);
+      setDguNotice(null);
+      const result = await fetchDguParcelAtPoint(lat, lng);
+      setImportingDgu(false);
+
+      if (result.parcel) {
+        await applyImportedDguParcel(result.parcel, flyMap);
+        return;
+      }
+
+      // Graceful fallback: no synthetic parcel fabricated — keep standard coordinate selection
+      setDguNotice({
+        type: 'error',
+        text: result.error ?? 'Čestica nije pronađena na ovoj točki.',
+      });
+      const detected = detectZadarZone(lat, lng);
+      setPendingAutoFit(null);
+      void loadCoordinateTerrain(lat, lng, {
+        name: `Odabrana parcela (${detected.municipality.replace('k.o. ', '')})`,
+        cadastralMunicipality: detected.municipality,
+        detectedZadarZone: detected.zone,
+        parcelPolygonWorldM: undefined,
+      });
+    },
+    [applyImportedDguParcel, loadCoordinateTerrain],
+  );
+
+  const handleAutoImportAtPointRef = useRef(handleAutoImportAtPoint);
+  handleAutoImportAtPointRef.current = handleAutoImportAtPoint;
+
+  // Search official DGU parcel by k.č. + k.o.
+  const handleSearchDguParcel = async (
+    e?: React.FormEvent,
+    overrideParcelNum?: string,
+    overrideKo?: string,
+  ) => {
+    if (e) e.preventDefault();
+    const queryNum = (overrideParcelNum ?? dguParcelQuery).trim();
+    if (!queryNum) {
+      setDguNotice({
+        type: 'error',
+        text: 'Upišite broj čestice k.č. (npr. 1775 ili 337/2).',
+      });
+      return;
+    }
+
+    setImportingDgu(true);
+    setDguNotice(null);
+    const center = mapRef.current?.getCenter();
+    const res = await searchDguParcelByNumber(
+      queryNum,
+      overrideKo ?? dguKoCode,
+      center ? { lat: center.lat, lng: center.lng } : { lat: draft.lat, lng: draft.lng },
+    );
+    setImportingDgu(false);
+
+    if (res.parcel) {
+      await applyImportedDguParcel(res.parcel, true);
+    } else {
+      setDguNotice({
+        type: 'error',
+        text: res.error ?? 'Katastarska čestica nije pronađena u DGU sustavu.',
+      });
+    }
+  };
 
   // Trigger initial live DEM + OSM neighbor fetch once on mount if not yet fetched live
   const initialFetchDone = useRef(false);
@@ -293,6 +479,10 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       const { lat, lng } = e.latlng;
       if (drawModeRef.current) {
         setDrawingLatLngs((prev) => [...prev, [lat, lng]]);
+        return;
+      }
+      if (autoImportDguRef.current) {
+        void handleAutoImportAtPointRef.current(lat, lng, false);
         return;
       }
       const detected = detectZadarZone(lat, lng);
@@ -788,7 +978,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 Stvarna lokacija i katastarska čestica — Zadar i Zadarska županija
               </h2>
               <p className="text-[11px] text-[#53524D] truncate">
-                Kliknite na kartu za učitavanje stvarnog DEM reljefa, nagiba terena, smjera mora i orijentacije sunca
+                Kliknite na bilo koju česticu na karti ili upišite broj k.č. za automatski 1-klik DGU uvoz granica i GUP Auto-Fit
               </p>
             </div>
           </div>
@@ -921,6 +1111,86 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 </button>
               </div>
 
+              {/* 1-Klik DGU Katastar Auto-Import Bar (Search by k.č. + k.o. & Click-to-Import toggle) */}
+              <form
+                onSubmit={(e) => void handleSearchDguParcel(e)}
+                className="flex flex-wrap items-center gap-1.5 pt-0.5"
+              >
+                <div className="flex items-center gap-1 text-[10px] font-mono uppercase tracking-[0.06em] text-[#B8502A] font-semibold shrink-0">
+                  <Wand2 className="w-3 h-3" />
+                  <span>DGU 1-Klik:</span>
+                </div>
+                <select
+                  value={dguKoCode}
+                  onChange={(e) => setDguKoCode(e.target.value)}
+                  className="h-7 px-2 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-[11px] text-[#141413] focus:outline-none focus:border-[#B8502A] max-w-[195px]"
+                  title="Odaberi katastarsku općinu (k.o.) za pretragu po broju čestice"
+                >
+                  <option value="auto">Auto (k.o. na karti)</option>
+                  {ZADAR_KATASTARSKE_OPCINE.map((ko) => (
+                    <option key={ko.regNum} value={ko.regNum}>
+                      {ko.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={dguParcelQuery}
+                  onChange={(e) => setDguParcelQuery(e.target.value)}
+                  placeholder="Broj k.č. (npr. 1775 ili 337/2)"
+                  className="h-7 w-[165px] sm:w-[185px] px-2 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-[11px] font-mono text-[#141413] placeholder:text-[#7A7972] focus:outline-none focus:border-[#B8502A]"
+                />
+                <button
+                  type="submit"
+                  disabled={importingDgu}
+                  className="h-7 px-2.5 rounded-[4px] bg-[#B8502A] hover:bg-[#9c4221] text-white text-[11px] font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 shrink-0"
+                  title="Pronađi česticu u službenom DGU Katastru RH, iscrta granice i pokrene GUP Auto-Fit"
+                >
+                  {importingDgu ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3 h-3" />
+                  )}
+                  <span>{importingDgu ? 'Učitavam...' : 'Uvezi k.č.'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAutoImportDguOnClick((v) => !v)}
+                  className={`h-7 px-2 rounded-[4px] border text-[10.5px] font-medium flex items-center gap-1 transition cursor-pointer ml-auto shrink-0 ${
+                    autoImportDguOnClick
+                      ? 'bg-[#1B6B40]/12 text-[#1B6B40] border-[#1B6B40]/35'
+                      : 'bg-[#F6F5F1] text-[#7A7972] border-[#141413]/15 hover:text-[#141413]'
+                  }`}
+                  title="Kada je uključeno, klik na bilo koju česticu na karti automatski učitava službene DGU granice"
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      autoImportDguOnClick ? 'bg-[#1B6B40]' : 'bg-[#7A7972]'
+                    }`}
+                  />
+                  <span>Klik = DGU auto-uvoz</span>
+                </button>
+              </form>
+
+              {dguNotice && (
+                <div
+                  className={`px-2.5 py-1.5 rounded-[4px] text-[10.5px] flex items-center justify-between gap-2 border ${
+                    dguNotice.type === 'success'
+                      ? 'bg-[#1B6B40]/10 border-[#1B6B40]/25 text-[#14532d]'
+                      : 'bg-[#B42318]/8 border-[#B42318]/25 text-[#991b1b]'
+                  }`}
+                >
+                  <span className="truncate">{dguNotice.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setDguNotice(null)}
+                    className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
               {/* Quick Zadar County presets */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 <span className="text-[10px] font-mono uppercase tracking-[0.06em] text-[#7A7972] shrink-0">
@@ -993,44 +1263,63 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
               {/* Guided Prompt Banner when using generic rectangle instead of real parcel corners */}
               {!drawMode && !(draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3) && (
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2.5 text-[11px] max-w-[94%]">
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
                   <span className="text-[#53524D]">
-                    Okvir je privremen — označi stvarne kuteve svoje čestice po crnim linijama Katastra RH:
+                    Klikni na bilo koju česticu na karti za 1-klik DGU auto-uvoz:
                   </span>
+                  <button
+                    type="button"
+                    disabled={importingDgu}
+                    onClick={() => void handleAutoImportAtPoint(draft.lat, draft.lng, true)}
+                    className="px-2.5 py-1 rounded-[3px] bg-[#1B6B40] hover:bg-[#155a35] text-white font-semibold flex items-center gap-1.5 cursor-pointer transition shrink-0 disabled:opacity-60"
+                  >
+                    {importingDgu ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Wand2 className="w-3 h-3" />
+                    )}
+                    Učitaj DGU česticu ovdje
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       setDrawingLatLngs([]);
                       setDrawMode(true);
                     }}
-                    className="px-2.5 py-1 rounded-[3px] bg-[#B8502A] hover:bg-[#9c4221] text-white font-semibold flex items-center gap-1.5 cursor-pointer transition shrink-0"
+                    className="px-2.5 py-1 rounded-[3px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/20 text-[#141413] font-medium flex items-center gap-1.5 cursor-pointer transition shrink-0"
                   >
-                    <PenTool className="w-3 h-3" />
-                    Nacrtaj međe čestice
+                    <PenTool className="w-3 h-3 text-[#B8502A]" />
+                    Nacrtaj ručno
                   </button>
                 </div>
               )}
 
-              {/* Quick Align-to-Edge action bar once real polygon is drawn */}
+              {/* Quick Align-to-Edge action bar once real polygon is loaded or drawn */}
               {!drawMode && draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3 && (
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3 py-1.5 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
                   <span className="text-[#1B6B40] font-semibold">
-                    Prava čestica ({draft.parcelPolygonWorldM.length} kuteva · {gup.parcelAreaM2} m²)
+                    k.č. {draft.parcelNumber} ({draft.parcelPolygonWorldM.length} kuteva · {gup.parcelAreaM2} m²)
                   </span>
                   <button
                     type="button"
                     onClick={() =>
-                      setDraft((p) => ({
-                        ...p,
-                        buildingRotationDeg: computeEdgeAlignedRotationDeg(
-                          p.parcelPolygonWorldM ?? [],
-                          p.roadEdgeIndex ?? 0,
-                        ),
-                      }))
+                      setDraft((p) => {
+                        const len = Math.max(1, p.parcelPolygonWorldM?.length ?? 1);
+                        const nextEdge = ((p.roadEdgeIndex ?? 0) + 1) % len;
+                        return {
+                          ...p,
+                          roadEdgeIndex: nextEdge,
+                          buildingRotationDeg: computeEdgeAlignedRotationDeg(
+                            p.parcelPolygonWorldM ?? [],
+                            nextEdge,
+                          ),
+                        };
+                      })
                     }
                     className="px-2 py-0.5 rounded-[3px] bg-[#141413] text-[#F6F5F1] hover:bg-[#2b2a28] font-medium cursor-pointer transition"
+                    title="Okreni kuću paralelno sa sljedećom međom čestice"
                   >
-                    Poravnaj kuću uz među
+                    Poravnaj uz rub #{(draft.roadEdgeIndex ?? 0) + 1} ↻
                   </button>
                   <button
                     type="button"
@@ -1040,7 +1329,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                     }}
                     className="px-2 py-0.5 rounded-[3px] border border-[#141413]/20 hover:border-[#B8502A] text-[#53524D] hover:text-[#141413] cursor-pointer transition"
                   >
-                    Nacrtaj ponovo
+                    Nacrtaj ručno
                   </button>
                 </div>
               )}
@@ -1085,11 +1374,13 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 </div>
               )}
 
-              {/* Loading DEM + OSM spinner badge */}
-              {loadingTerrain && (
+              {/* Loading DGU / DEM + OSM spinner badge */}
+              {(importingDgu || loadingTerrain) && (
                 <div className="absolute top-3 right-3 z-[400] bg-[#141413] text-[#F6F5F1] px-2.5 py-1.5 rounded-[4px] text-[11px] flex items-center gap-1.5 shadow">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D9825B]" />
-                  Učitavam DEM reljef i OSM zgrade...
+                  {importingDgu
+                    ? 'Učitavam službene DGU granice čestice...'
+                    : 'Učitavam DEM reljef, OSM i PPU zonu...'}
                 </div>
               )}
             </div>
@@ -1140,12 +1431,34 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10.5px] text-[#53524D] mb-1">Broj čestice (k.č.)</label>
-                  <input
-                    type="text"
-                    value={draft.parcelNumber}
-                    onChange={(e) => setDraft((p) => ({ ...p, parcelNumber: e.target.value }))}
-                    className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs font-mono focus:outline-none focus:border-[#B8502A]"
-                  />
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={draft.parcelNumber}
+                      onChange={(e) => setDraft((p) => ({ ...p, parcelNumber: e.target.value }))}
+                      className="w-full h-8 px-2.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs font-mono focus:outline-none focus:border-[#B8502A]"
+                    />
+                    <button
+                      type="button"
+                      disabled={importingDgu}
+                      onClick={() =>
+                        void handleSearchDguParcel(
+                          undefined,
+                          draft.parcelNumber,
+                          draft.cadastralMunicipality || 'auto',
+                        )
+                      }
+                      className="h-8 px-2 rounded-[4px] bg-[#B8502A] hover:bg-[#9c4221] text-white text-[10px] font-semibold shrink-0 cursor-pointer transition disabled:opacity-60 flex items-center gap-1"
+                      title="Automatski učitaj granice ove čestice iz DGU Katastra RH"
+                    >
+                      {importingDgu ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Wand2 className="w-3 h-3" />
+                      )}
+                      <span>DGU</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
