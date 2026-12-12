@@ -21,6 +21,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { BankDossierModal } from './components/BankDossierModal';
 import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { ComplexStudioModal } from './components/ComplexStudioModal';
@@ -28,6 +29,7 @@ import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FieldArModal } from './components/FieldArModal';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { LandScoutModal } from './components/LandScoutModal';
+import { LayerExplorerModal } from './components/LayerExplorerModal';
 import { OptimizerModal } from './components/OptimizerModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
@@ -45,6 +47,7 @@ import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engin
 import { computeSeaMetrics, detectZadarZone, fetchRealTerrainAtCoordinate } from './engine/geolocation';
 import { computeInvestorFeasibility, getDefaultMultiUnitConfig } from './engine/investor';
 import { createDefaultLandScoutCandidates, type LandScoutCandidate } from './engine/landScout';
+import type { LayerAssemblyType } from './engine/layerExplorer';
 import { fetchOsmNeighborBuildings } from './engine/neighbors';
 import { detectZadarPpuZoneAt } from './engine/ppuZadar';
 import { evaluateStructure } from './engine/structural';
@@ -135,6 +138,11 @@ export function App() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showFieldAr, setShowFieldAr] = useState(false);
   const [showZadarPermits, setShowZadarPermits] = useState(false);
+  const [showBankDossier, setShowBankDossier] = useState(false);
+  const [layerExplorerState, setLayerExplorerState] = useState<{
+    open: boolean;
+    initialAssembly: LayerAssemblyType;
+  }>({ open: false, initialAssembly: 'wall' });
   const [showProjects, setShowProjects] = useState(false);
   const [sharedBanner, setSharedBanner] = useState<{
     projectName: string;
@@ -575,6 +583,8 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showBankDossier) setShowBankDossier(false);
+        else if (layerExplorerState.open) setLayerExplorerState((s) => ({ ...s, open: false }));
         else if (showZadarPermits) setShowZadarPermits(false);
         else if (showFieldAr) setShowFieldAr(false);
         else if (showShareModal) setShowShareModal(false);
@@ -629,6 +639,10 @@ export function App() {
         setShowFieldAr((v) => !v);
       } else if (e.key.toLowerCase() === 'd') {
         setShowZadarPermits((v) => !v);
+      } else if (e.key.toLowerCase() === 'b') {
+        setShowBankDossier((v) => !v);
+      } else if (e.key.toLowerCase() === 'k') {
+        setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -655,6 +669,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showBankDossier,
+    layerExplorerState.open,
     showZadarPermits,
     showFieldAr,
     showShareModal,
@@ -1094,6 +1110,9 @@ export function App() {
             onScrubTimelapsePhase={handleScrubTimelapsePhase}
             onOpenSiteMap={() => setShowSiteMap(true)}
             onOpenFieldAr={() => setShowFieldAr(true)}
+            onOpenLayerExplorer={(assembly = 'wall') =>
+              setLayerExplorerState({ open: true, initialAssembly: assembly })
+            }
             onRegisterExportActions={handleRegisterViewportActions}
           />
         </section>
@@ -1129,6 +1148,10 @@ export function App() {
               onOpenOptimizer={() => setShowOptimizer(true)}
               onOpenSolarRoi={() => setShowSolarRoi(true)}
               onOpenZadarPermits={() => setShowZadarPermits(true)}
+              onOpenLayerExplorer={(assembly = 'wall') =>
+                setLayerExplorerState({ open: true, initialAssembly: assembly })
+              }
+              onOpenBankDossier={() => setShowBankDossier(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -1174,6 +1197,9 @@ export function App() {
               onScrubTimelapsePhase={handleScrubTimelapsePhase}
               onOpenSiteMap={() => setShowSiteMap(true)}
               onOpenFieldAr={() => setShowFieldAr(true)}
+              onOpenLayerExplorer={(assembly = 'wall') =>
+                setLayerExplorerState({ open: true, initialAssembly: assembly })
+              }
               onRegisterExportActions={handleRegisterViewportActions}
             />
           </div>
@@ -1230,6 +1256,10 @@ export function App() {
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenZadarPermits={() => setShowZadarPermits(true)}
+                onOpenLayerExplorer={(assembly = 'wall') =>
+                  setLayerExplorerState({ open: true, initialAssembly: assembly })
+                }
+                onOpenBankDossier={() => setShowBankDossier(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -1338,6 +1368,37 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* INTERACTIVE 3D WALL & ROOF LAYER EXPLORER (Exploded Specimen + Glaser Dew Point) */}
+      {layerExplorerState.open && (
+        <LayerExplorerModal
+          config={config}
+          zadarZone={zadarZone}
+          initialAssembly={layerExplorerState.initialAssembly}
+          onJumpToPhase={(p) => {
+            setCurrentPhase(p);
+            setConfiguratorOpen(true);
+            setMobilePane('materials');
+          }}
+          onClose={() => setLayerExplorerState((s) => ({ ...s, open: false }))}
+        />
+      )}
+
+      {/* AUTOMATIC 2-PAGE BANK CREDIT DOSSIER MODAL & PDF GENERATOR */}
+      {showBankDossier && (
+        <BankDossierModal
+          config={config}
+          structural={structural}
+          physics={physics}
+          bom={bom}
+          investor={investor}
+          zadarZone={zadarZone}
+          onCaptureRenderPng={(upscale) =>
+            viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+          }
+          onClose={() => setShowBankDossier(false)}
         />
       )}
 

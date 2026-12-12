@@ -123,6 +123,7 @@ interface Viewport3DProps {
   onScrubTimelapsePhase: (phase: number) => void;
   onOpenSiteMap?: () => void;
   onOpenFieldAr?: () => void;
+  onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onRegisterExportActions?: (actions: ViewportExportActions) => void;
 }
 
@@ -145,6 +146,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onScrubTimelapsePhase,
   onOpenSiteMap,
   onOpenFieldAr,
+  onOpenLayerExplorer,
   onRegisterExportActions,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -1770,6 +1772,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               </button>
             );
           })}
+          {onOpenLayerExplorer && (
+            <>
+              <div className="h-px bg-current/10 my-0.5" />
+              <button
+                type="button"
+                onClick={() => onOpenLayerExplorer('wall')}
+                className={`px-2 py-1 rounded-[3px] text-[10px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                  isDarkStage
+                    ? 'bg-[#B8502A]/25 text-white hover:bg-[#B8502A]/45'
+                    : 'bg-[#B8502A]/10 text-[#B8502A] hover:bg-[#B8502A] hover:text-white'
+                }`}
+                title="Otvori interaktivni 3D presjek zida i krova s klikom na slojeve (tipka K)"
+              >
+                <Layers className="w-3 h-3" />
+                <span>Slojevi 3D</span>
+              </button>
+            </>
+          )}
         </div>
       )}
 
