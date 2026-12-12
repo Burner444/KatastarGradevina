@@ -8,6 +8,7 @@ import {
   Layers,
   Lock,
   MapPin,
+  Mountain,
   Scale,
   Sun,
 } from 'lucide-react';
@@ -97,6 +98,7 @@ interface PhaseConfiguratorProps {
   onOpenComplex?: () => void;
   onOpenInvestor?: () => void;
   onOpenSolarRoi?: () => void;
+  onOpenCutAndFill?: () => void;
 }
 
 export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
@@ -112,6 +114,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onOpenComplex,
   onOpenInvestor,
   onOpenSolarRoi,
+  onOpenCutAndFill,
 }) => {
   const currentPhaseInfo = PHASES[activePhase];
   const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
@@ -761,6 +764,21 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
         {/* ================= PHASE 1: FOUNDATIONS & REBAR ================= */}
         {activePhase === 1 && (
           <>
+            {onOpenCutAndFill && (
+              <button
+                type="button"
+                onClick={onOpenCutAndFill}
+                className="w-full py-2.5 px-3 rounded-[4px] bg-[#B8502A]/[0.08] hover:bg-[#B8502A]/[0.15] border border-[#B8502A]/35 text-[#141413] text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition"
+                title="Otvori 2D/3D Cut & Fill kalkulator iskopa u zadarskom kršu i AB potpornih zidova (tipka X)"
+              >
+                <span className="flex items-center gap-2">
+                  <Mountain className="w-4 h-4 text-[#B8502A]" />
+                  <span>Cut &amp; Fill iskop u kršu &amp; Potporni zidovi</span>
+                </span>
+                <span className="font-mono text-[10px] text-[#B8502A]">m³ / € →</span>
+              </button>
+            )}
+
             <SpecGroup title="Tip temeljenja" defaultOpen>
               <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
                 {Object.values(FOUNDATION_TYPES).map((ft) => (

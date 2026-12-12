@@ -25,6 +25,7 @@ import { BankDossierModal } from './components/BankDossierModal';
 import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { ComplexStudioModal } from './components/ComplexStudioModal';
+import { CutAndFillModal } from './components/CutAndFillModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FieldArModal } from './components/FieldArModal';
 import { FloorplanEditorModal } from './components/FloorplanEditorModal';
@@ -139,6 +140,7 @@ export function App() {
   const [showFieldAr, setShowFieldAr] = useState(false);
   const [showZadarPermits, setShowZadarPermits] = useState(false);
   const [showBankDossier, setShowBankDossier] = useState(false);
+  const [showCutAndFill, setShowCutAndFill] = useState(false);
   const [layerExplorerState, setLayerExplorerState] = useState<{
     open: boolean;
     initialAssembly: LayerAssemblyType;
@@ -583,6 +585,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showCutAndFill) setShowCutAndFill(false);
         else if (showBankDossier) setShowBankDossier(false);
         else if (layerExplorerState.open) setLayerExplorerState((s) => ({ ...s, open: false }));
         else if (showZadarPermits) setShowZadarPermits(false);
@@ -643,6 +646,8 @@ export function App() {
         setShowBankDossier((v) => !v);
       } else if (e.key.toLowerCase() === 'k') {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
+      } else if (e.key.toLowerCase() === 'x') {
+        setShowCutAndFill((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -669,6 +674,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showCutAndFill,
     showBankDossier,
     layerExplorerState.open,
     showZadarPermits,
@@ -1081,6 +1087,7 @@ export function App() {
               onOpenComplex={() => setShowComplex(true)}
               onOpenInvestor={() => handleOpenInspectorTab('investor')}
               onOpenSolarRoi={() => setShowSolarRoi(true)}
+              onOpenCutAndFill={() => setShowCutAndFill(true)}
             />
           </aside>
         )}
@@ -1152,6 +1159,7 @@ export function App() {
                 setLayerExplorerState({ open: true, initialAssembly: assembly })
               }
               onOpenBankDossier={() => setShowBankDossier(true)}
+              onOpenCutAndFill={() => setShowCutAndFill(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -1222,6 +1230,7 @@ export function App() {
                   setMobilePane('engineering');
                 }}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
+                onOpenCutAndFill={() => setShowCutAndFill(true)}
               />
             </div>
           )}
@@ -1260,6 +1269,7 @@ export function App() {
                   setLayerExplorerState({ open: true, initialAssembly: assembly })
                 }
                 onOpenBankDossier={() => setShowBankDossier(true)}
+                onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -1373,6 +1383,22 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* 3D TERRAIN CUT & FILL KARST EXCAVATION & RETAINING WALLS CALCULATOR */}
+      {showCutAndFill && (
+        <CutAndFillModal
+          config={config}
+          zadarZone={zadarZone}
+          onUpdateConfig={handleUpdateConfig}
+          onViewExcavationPhase3D={() => {
+            if (mode === 'sandbox') setMode('guided_free');
+            setTimelapsePlaying(false);
+            setCurrentPhase(1);
+            setMobilePane('viewport');
+          }}
+          onClose={() => setShowCutAndFill(false)}
         />
       )}
 

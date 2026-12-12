@@ -12,6 +12,7 @@ import {
   FileText,
   Landmark,
   Layers,
+  Mountain,
   Scale,
   Sparkles,
   Sun,
@@ -85,6 +86,7 @@ interface EngineeringDashboardProps {
   onOpenZadarPermits?: () => void;
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onOpenBankDossier?: () => void;
+  onOpenCutAndFill?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -128,6 +130,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenZadarPermits,
   onOpenLayerExplorer,
   onOpenBankDossier,
+  onOpenCutAndFill,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -806,6 +809,18 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   >
                     <FileText className="w-3.5 h-3.5 text-[#1B6B40]" />
                     Dossier za banku (2-stranični PDF za kredit)
+                  </button>
+                )}
+
+                {onOpenCutAndFill && (
+                  <button
+                    type="button"
+                    onClick={onOpenCutAndFill}
+                    className="w-full py-2 px-2.5 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#B8502A] text-[#141413] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Cut & Fill kalkulator kubika iskopa u zadarskom kršu, nasipa i AB potpornih zidova (tipka X)"
+                  >
+                    <Mountain className="w-3.5 h-3.5 text-[#B8502A]" />
+                    Cut &amp; Fill kalkulator (Iskop u kršu &amp; Potporni zidovi)
                   </button>
                 )}
               </div>

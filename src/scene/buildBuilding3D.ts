@@ -9,6 +9,10 @@ import {
   WINDOW_COLORS,
   WINDOW_PROFILES,
 } from '../data/materials';
+import {
+  computeCutAndFillReport,
+  evaluateCarved3DMeshVertexY,
+} from '../engine/cutAndFill';
 import { inferRoomKind } from '../engine/floorplanRooms';
 import {
   computeGupParcelMetrics,
@@ -463,9 +467,11 @@ export function buildBuildingScene(
       )
     : 0;
 
+  const cutFill = computeCutAndFillReport(config);
+
   if (inspection.showTerrain) {
     const terrainSize = Math.max(Math.max(W, L) * 3.1, complexMaxExtent * 2.15);
-    const segs = hasComplexCompanions ? 64 : 48;
+    const segs = hasComplexCompanions ? 68 : 72;
     const terrainGeo = trackGeom(
       new THREE.PlaneGeometry(terrainSize, terrainSize, segs, segs),
     );
@@ -489,41 +495,41 @@ export function buildBuildingScene(
 
     const posAttr = terrainGeo.attributes.position;
     const uvAttr = terrainGeo.attributes.uv;
-    const pitHalfX = W / 2 + 0.9;
-    const pitHalfZ = L / 2 + 0.9;
-    const pitMargin = 1.6;
-    const excFloorY = -(basementH + raftT + xpsT + 0.35);
+    const vColors = new Float32Array(posAttr.count * 3);
+    const colBase = new THREE.Color('#ffffff');
+    const colCutKarst = new THREE.Color(
+      config.soilClass === 'A' ? '#c8c0b2' : config.soilClass === 'B' ? '#b3a38c' : '#8d755c',
+    );
+    const colFillTampon = new THREE.Color('#cfc9be');
+    const tmpCol = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i);
       const vz = posAttr.getZ(i);
-      let y = terrainElevationAt(
-        vx,
-        vz,
-        config.terrainSlopeDeg,
-        config.slopeDirection,
-        config.siteLocation,
-      );
+      const carved = evaluateCarved3DMeshVertexY(vx, vz, config, visiblePhase);
+      posAttr.setY(i, carved.y);
 
-      if (visiblePhase >= 1) {
-        const dx = Math.max(0, Math.abs(vx) - pitHalfX);
-        const dz = Math.max(0, Math.abs(vz) - pitHalfZ);
-        const distOutside = Math.hypot(dx, dz);
-        if (distOutside <= 0.001) {
-          y = Math.min(y, excFloorY);
-        } else if (distOutside < pitMargin) {
-          const t = distOutside / pitMargin;
-          const smooth = t * t * (3 - 2 * t);
-          y = THREE.MathUtils.lerp(Math.min(y, excFloorY), y, smooth);
+      // Subtle vertex tinting where Dalmatian karst rock is carved or tampon fill is compacted
+      tmpCol.copy(colBase);
+      if (!isThermal && !isXray && visiblePhase >= 1) {
+        if (carved.cutDepthM > 0.22) {
+          const blend = Math.min(0.88, (carved.cutDepthM - 0.22) / 1.35);
+          tmpCol.lerp(colCutKarst, blend);
+        } else if (carved.fillDepthM > 0.28) {
+          const blend = Math.min(0.42, (carved.fillDepthM - 0.28) / 1.6);
+          tmpCol.lerp(colFillTampon, blend);
         }
       }
-      posAttr.setY(i, y);
+      vColors[i * 3] = tmpCol.r;
+      vColors[i * 3 + 1] = tmpCol.g;
+      vColors[i * 3 + 2] = tmpCol.b;
 
       // Exact 1:1 georeferenced planar UVs when real Satellite Orthophoto or Map is active
       if (useOrtho && uvAttr) {
         uvAttr.setXY(i, 0.5 + vx / ORTHO_SPAN_M, 0.5 - vz / ORTHO_SPAN_M);
       }
     }
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
     terrainGeo.computeVertexNormals();
     if (useOrtho && uvAttr) {
       uvAttr.needsUpdate = true;
@@ -533,6 +539,7 @@ export function buildBuildingScene(
       new THREE.MeshStandardMaterial({
         map: orthoTexture ?? getTerrainGrassTexture(soil.colorHex),
         color: isThermal ? '#14172b' : isXray ? '#252a33' : useOrtho ? '#ffffff' : '#c6d1bc',
+        vertexColors: !isThermal && !isXray,
         roughness: useOrtho ? 0.94 : 0.96,
         metalness: 0.0,
         transparent: isXray,
@@ -1090,65 +1097,108 @@ export function buildBuildingScene(
       }
     }
 
-    // Retaining Wall / Basement Concrete Walls
-    if (structural.needsRetainingWall) {
-      const rwT = config.retainingWallThicknessMm / 1000;
-      if (config.hasBasement) {
-        const bWallH = basementH;
-        const makeBWall = (bx: number, bz: number, px: number, pz: number) => {
-          const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, bWallH, bz)), matConcrete);
-          m.position.set(px, baseFoundTopY + bWallH / 2, pz);
-          m.castShadow = true;
-          m.receiveShadow = true;
-          fGroup.add(m);
-        };
-        makeBWall(W, rwT, 0, -L / 2 + rwT / 2);
-        makeBWall(W, rwT, 0, L / 2 - rwT / 2);
-        makeBWall(rwT, L - rwT * 2, -W / 2 + rwT / 2, 0);
-        makeBWall(rwT, L - rwT * 2, W / 2 - rwT / 2, 0);
+    // Retaining Wall / Basement Concrete Walls + Real Cut & Fill Slope-Fitted Perimeter AB Walls!
+    const rwT = config.retainingWallThicknessMm / 1000;
+    if (config.hasBasement) {
+      const bWallH = basementH;
+      const makeBWall = (bx: number, bz: number, px: number, pz: number) => {
+        const m = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(bx, bWallH, bz)), matConcrete);
+        m.position.set(px, baseFoundTopY + bWallH / 2, pz);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        fGroup.add(m);
+      };
+      makeBWall(W, rwT, 0, -L / 2 + rwT / 2);
+      makeBWall(W, rwT, 0, L / 2 - rwT / 2);
+      makeBWall(rwT, L - rwT * 2, -W / 2 + rwT / 2, 0);
+      makeBWall(rwT, L - rwT * 2, W / 2 - rwT / 2, 0);
 
-        // Basement top slab at Y=0
-        const bSlab = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(W, slabT, L)), matConcrete);
-        bSlab.position.y = -slabT / 2;
-        bSlab.castShadow = true;
-        bSlab.receiveShadow = true;
-        fGroup.add(bSlab);
-      } else if (config.terrainSlopeDeg >= 8) {
-        // Standalone uphill retaining AB wall with drainage pipe!
-        const uphillDrop =
-          Math.tan((config.terrainSlopeDeg * Math.PI) / 180) *
-          (config.slopeDirection === 'north_south' ? L / 2 + 2.2 : W / 2 + 2.2);
-        const rwH = Math.max(1.2, uphillDrop + 0.8);
-        const isNS = config.slopeDirection === 'north_south';
-        const rwGeo = trackGeom(
-          new THREE.BoxGeometry(isNS ? W + 3.2 : rwT, rwH, isNS ? rwT : L + 3.2),
-        );
-        const rwMesh = new THREE.Mesh(rwGeo, matConcrete);
-        rwMesh.position.set(
-          isNS ? 0 : -(W / 2 + 1.5),
-          foundBottomY + rwH / 2,
-          isNS ? -(L / 2 + 1.5) : 0,
-        );
-        rwMesh.castShadow = true;
-        rwMesh.receiveShadow = true;
-        fGroup.add(rwMesh);
+      // Basement top slab at Y=0
+      const bSlab = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(W, slabT, L)), matConcrete);
+      bSlab.position.y = -slabT / 2;
+      bSlab.castShadow = true;
+      bSlab.receiveShadow = true;
+      fGroup.add(bSlab);
+    }
 
-        // Drainage pipe Ø110 along base of retaining wall
-        const drainGeo = trackGeom(
-          new THREE.CylinderGeometry(0.08, 0.08, isNS ? W + 3.4 : L + 3.4, 10),
+    // Slope-fitted 3D perimeter AB retaining walls computed from real DEM Cut & Fill analysis
+    if (cutFill.retainingWalls.length > 0 && inspection.showTerrain) {
+      const matCoping = makeMat({ color: '#d7d2c8', roughness: 0.72 });
+      const matDrain = makeMat({ color: '#eab308', roughness: 0.42 });
+
+      for (const rw of cutFill.retainingWalls) {
+        const len = rw.lengthM;
+        const tWall = rw.thicknessMm / 1000;
+        const isUphill = rw.role === 'uphill_cut';
+        const angle = -Math.atan2(rw.z2 - rw.z1, rw.x2 - rw.x1);
+        const midX = (rw.x1 + rw.x2) / 2;
+        const midZ = (rw.z1 + rw.z2) / 2;
+
+        // Trapezoidal elevation profile matching real DEM hillside start->end height!
+        const yBotStart = isUphill
+          ? rw.padY - 0.35
+          : Math.min(rw.padY - 0.55, rw.startTerrainY - 0.35);
+        const yBotEnd = isUphill
+          ? rw.padY - 0.35
+          : Math.min(rw.padY - 0.55, rw.endTerrainY - 0.35);
+        const yTopStart = isUphill
+          ? Math.max(rw.padY + 0.42, rw.startTerrainY + 0.16)
+          : rw.padY + 0.08;
+        const yTopEnd = isUphill
+          ? Math.max(rw.padY + 0.42, rw.endTerrainY + 0.16)
+          : rw.padY + 0.08;
+
+        const wallShape = new THREE.Shape();
+        wallShape.moveTo(-len / 2, yBotStart);
+        wallShape.lineTo(len / 2, yBotEnd);
+        wallShape.lineTo(len / 2, yTopEnd);
+        wallShape.lineTo(-len / 2, yTopStart);
+        wallShape.closePath();
+
+        const wallGeo = trackGeom(
+          new THREE.ExtrudeGeometry(wallShape, {
+            depth: tWall,
+            bevelEnabled: false,
+            steps: 1,
+          }),
         );
-        if (isNS) drainGeo.rotateZ(Math.PI / 2);
-        else drainGeo.rotateX(Math.PI / 2);
-        const drainMesh = new THREE.Mesh(
-          drainGeo,
-          makeMat({ color: '#eab308', roughness: 0.4 }),
+        wallGeo.translate(0, 0, -tWall / 2);
+
+        const wallHolder = new THREE.Group();
+        wallHolder.position.set(midX, 0, midZ);
+        wallHolder.rotation.y = angle;
+
+        // Downhill terrace walls get Dalmatian stone finish at Phase 7+; uphill cut walls show crisp architectural concrete!
+        const wallMesh = new THREE.Mesh(
+          wallGeo,
+          !isUphill && visiblePhase >= 7 ? matPlinth : matConcrete,
         );
-        drainMesh.position.set(
-          isNS ? 0 : -(W / 2 + 1.5 - rwT),
-          foundBottomY + 0.15,
-          isNS ? -(L / 2 + 1.5 - rwT) : 0,
+        wallMesh.castShadow = true;
+        wallMesh.receiveShadow = true;
+        wallHolder.add(wallMesh);
+
+        // Crisp concrete/limestone coping cap along the top of the retaining wall
+        const topSlopeAngle = Math.atan2(yTopEnd - yTopStart, len);
+        const topLen = Math.hypot(len, yTopEnd - yTopStart);
+        const coping = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(topLen + 0.08, 0.07, tWall + 0.08)),
+          matCoping,
         );
-        fGroup.add(drainMesh);
+        coping.position.set(0, (yTopStart + yTopEnd) / 2 + 0.035, 0);
+        coping.rotation.z = topSlopeAngle;
+        coping.castShadow = true;
+        wallHolder.add(coping);
+
+        // Exposed Ø110 yellow perforated drainage pipe along uphill retaining wall toe at Phase 1 / X-ray
+        if (isUphill && (visiblePhase <= 2 || isXray)) {
+          const drainGeo = trackGeom(new THREE.CylinderGeometry(0.065, 0.065, len + 0.1, 10));
+          drainGeo.rotateZ(Math.PI / 2);
+          const drainMesh = new THREE.Mesh(drainGeo, matDrain);
+          drainMesh.position.set(0, rw.padY - 0.18, tWall * 0.65);
+          wallHolder.add(drainMesh);
+        }
+
+        fGroup.add(wallHolder);
       }
     }
     tagPickable(fGroup, 'foundation');
