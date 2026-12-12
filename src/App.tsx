@@ -267,7 +267,18 @@ export function App() {
   }, []);
 
   const handleSelectPreset = (typeId: BuildingTypeId) => {
-    setConfig(structuredClone(BUILDING_PRESETS[typeId].config));
+    setConfig((prev) => {
+      const next = structuredClone(BUILDING_PRESETS[typeId].config);
+      // Always preserve the user's selected cadastral parcel, drawn polygon, PPU/GUP zone,
+      // DEM terrain & orientation when switching between House / Villa / Apartment / Hall!
+      if (prev.siteLocation) {
+        next.siteLocation = structuredClone(prev.siteLocation);
+        next.terrainSlopeDeg = Math.round(prev.siteLocation.realSlopeDeg);
+        next.climateZone = prev.climateZone;
+        next.seismicZone = prev.seismicZone;
+      }
+      return next;
+    });
     setActiveSavedId(null);
     setCashflowOverride(null);
     setContractorBidsOverride(null);
