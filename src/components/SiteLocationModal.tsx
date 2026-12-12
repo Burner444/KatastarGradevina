@@ -40,7 +40,14 @@ import {
   analyzeSeaViewByFloor,
   fetchOsmNeighborBuildings,
 } from '../engine/neighbors';
-import type { BuildingConfig, SiteLocationConfig, ZadarZoneId } from '../types/building';
+import {
+  buildPpuZoningInfo,
+  detectZadarPpuZoneAt,
+  ISPU_ZADAR_WMS_URL,
+  PPU_ZONE_RULES,
+  resolveIspuMunicipality,
+} from '../engine/ppuZadar';
+import type { BuildingConfig, PpuZoneCode, SiteLocationConfig, ZadarZoneId } from '../types/building';
 
 interface SiteLocationModalProps {
   config: BuildingConfig;
@@ -139,6 +146,8 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   const [draft, setDraft] = useState<SiteLocationConfig>(() => buildInitialSite(config));
   const [baseStyle, setBaseStyle] = useState<BaseMapStyle>('satellite');
   const [showCadastreWms, setShowCadastreWms] = useState<boolean>(true);
+  const [showPpuWms, setShowPpuWms] = useState<boolean>(true);
+  const [ppuOpacity, setPpuOpacity] = useState<number>(0.52);
   const [loadingTerrain, setLoadingTerrain] = useState<boolean>(false);
   const [syncSlope, setSyncSlope] = useState<boolean>(true);
   const [syncZoneAndClimate, setSyncZoneAndClimate] = useState<boolean>(true);
@@ -158,6 +167,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.TileLayer | null>(null);
+  const ppuLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const cadastreLayerRef = useRef<L.TileLayer.WMS | null>(null);
   const overlayGroupRef = useRef<L.LayerGroup | null>(null);
 
@@ -197,6 +207,12 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         fetchOsmNeighborBuildings(lat, lng, 110, excludeR),
       ]);
       const sea = computeSeaMetrics(lat, lng, terrain.elevationM);
+      const ppuZoning = await detectZadarPpuZoneAt(
+        lat,
+        lng,
+        sea.distanceToSeaKm,
+        osmNeighbors.buildings.length,
+      );
 
       setDraft((prev) => ({
         ...prev,
@@ -217,6 +233,9 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
         showNeighborsIn3D: prev.showNeighborsIn3D ?? true,
         terrainTextureMode: prev.terrainTextureMode ?? 'orthophoto',
         orthophotoOpacity: prev.orthophotoOpacity ?? 0.95,
+        ppuZoning,
+        setbackM: meta?.setbackM ?? ppuZoning.minSetbackM,
+        roadSetbackM: meta?.roadSetbackM ?? ppuZoning.minRoadSetbackM,
       }));
       setLoadingTerrain(false);
     },
@@ -294,6 +313,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
       map.remove();
       mapRef.current = null;
       baseLayerRef.current = null;
+      ppuLayerRef.current = null;
       cadastreLayerRef.current = null;
       overlayGroupRef.current = null;
     };
@@ -347,6 +367,34 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
     baseLayerRef.current = layer;
   }, [baseStyle]);
 
+  // Toggle Official Croatian ISPU Spatial Planning GIS WMS Layer (PPUG Zadar / County PPUO KN_1_1)
+  const activeIspuLayerName =
+    draft.ppuZoning?.wmsLayerName ?? resolveIspuMunicipality(draft.lat, draft.lng).wmsLayerName;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (ppuLayerRef.current) {
+      map.removeLayer(ppuLayerRef.current);
+      ppuLayerRef.current = null;
+    }
+
+    if (showPpuWms) {
+      const wms = L.tileLayer.wms(ISPU_ZADAR_WMS_URL, {
+        layers: activeIspuLayerName,
+        format: 'image/png',
+        transparent: true,
+        opacity: ppuOpacity,
+        maxZoom: 21,
+        zIndex: 220,
+        attribution: 'ISPU / MPGI Prostorni planovi ZŽ',
+      });
+      wms.addTo(map);
+      ppuLayerRef.current = wms;
+    }
+  }, [showPpuWms, activeIspuLayerName, ppuOpacity]);
+
   // Toggle Croatian DGU Cadastral Parcels WMS overlay (Katastar RH)
   useEffect(() => {
     const map = mapRef.current;
@@ -366,6 +414,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
           transparent: true,
           opacity: 0.85,
           maxZoom: 21,
+          zIndex: 280,
           attribution: 'DGU Katastar RH (INSPIRE)',
         },
       );
@@ -841,6 +890,21 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   </span>
                 </button>
 
+                {/* Official ISPU PPU/GUP Spatial Plan GIS Layer Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setShowPpuWms((v) => !v)}
+                  className={`h-8 px-2.5 rounded-[4px] border text-[11px] font-medium flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
+                    showPpuWms
+                      ? 'bg-[#1B6B40] text-[#FCFBF8] border-[#1B6B40]'
+                      : 'bg-[#F6F5F1] text-[#141413] border-[#141413]/15 hover:bg-[#EFECE6]'
+                  }`}
+                  title="Prikaži službeni ISPU prostorni plan namjene površina (PPUG Zadar / općine Zadarske županije)"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">PPU/GUP</span>
+                </button>
+
                 {/* DGU Katastar RH WMS Toggle */}
                 <button
                   type="button"
@@ -900,6 +964,31 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   <span className="w-3 h-0.5 bg-[#0284c7]" />
                   <span>Smjer mora ({draft.seaBearingDeg}° · {draft.distanceToSeaKm} km)</span>
                 </div>
+                {showPpuWms && (
+                  <div className="pt-1.5 mt-1 border-t border-[#141413]/12 pointer-events-auto space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono text-[#53524D]">
+                      <span>ISPU PPU sloj</span>
+                      <span>{Math.round(ppuOpacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={0.85}
+                      step={0.05}
+                      value={ppuOpacity}
+                      onChange={(e) => setPpuOpacity(Number(e.target.value))}
+                      className="w-full accent-[#1B6B40] cursor-pointer"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-[#53524D]">
+                      <span className="flex items-center gap-0.5"><i className="w-2 h-2 rounded-[1px] inline-block bg-[#F3D24F]" />S</span>
+                      <span className="flex items-center gap-0.5"><i className="w-2 h-2 rounded-[1px] inline-block bg-[#E88B48]" />M1</span>
+                      <span className="flex items-center gap-0.5"><i className="w-2 h-2 rounded-[1px] inline-block bg-[#DC4C64]" />T1</span>
+                      <span className="flex items-center gap-0.5"><i className="w-2 h-2 rounded-[1px] inline-block bg-[#8E6AB8]" />K</span>
+                      <span className="flex items-center gap-0.5"><i className="w-2 h-2 rounded-[1px] inline-block bg-[#C5D88A]" />P2</span>
+                      <span className="flex items-center gap-0.5"><i className="w-2 h-2 rounded-[1px] inline-block bg-[#4DA663]" />Z/Š</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Guided Prompt Banner when using generic rectangle instead of real parcel corners */}
@@ -1069,6 +1158,159 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                 </span>
               </div>
             </section>
+
+            {/* 1b. OFFICIAL PPU / GUP ZADAR & COUNTY SPATIAL PLANNING GIS ZONE */}
+            {(() => {
+              const activeZone =
+                draft.ppuZoning ??
+                buildPpuZoningInfo(
+                  'S',
+                  resolveIspuMunicipality(draft.lat, draft.lng),
+                  draft.distanceToSeaKm,
+                  'zadar-gis-model',
+                  'Očitavam službeni ISPU prostorni plan...',
+                );
+              const rule = PPU_ZONE_RULES[activeZone.zoneCode];
+              const handleSelectManualZone = (code: PpuZoneCode) => {
+                const muni = resolveIspuMunicipality(draft.lat, draft.lng);
+                const next = buildPpuZoningInfo(
+                  code,
+                  muni,
+                  draft.distanceToSeaKm,
+                  'manual-override',
+                  `Ručno potvrđena zona ${PPU_ZONE_RULES[code].shortLabel} prema službenom planu ${muni.planTitle}.`,
+                  activeZone.sampledRgb,
+                );
+                setPendingAutoFit(null);
+                setDraft((p) => ({
+                  ...p,
+                  ppuZoning: next,
+                  setbackM: next.minSetbackM,
+                  roadSetbackM: next.minRoadSetbackM,
+                }));
+              };
+
+              return (
+                <section className="space-y-2.5 pt-3 border-t border-[#141413]/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[#1B6B40]" />
+                      PPU / GUP Prostorni plan (GIS)
+                    </span>
+                    <a
+                      href="https://ispu.mgipu.hr/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[10px] font-medium text-[#1B6B40] hover:underline flex items-center gap-1"
+                    >
+                      ISPU RH
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  </div>
+
+                  {/* Active Zone Verdict Banner */}
+                  <div
+                    className={`p-2.5 rounded-[4px] border space-y-1.5 ${
+                      activeZone.isBuildable
+                        ? 'bg-[#1B6B40]/[0.06] border-[#1B6B40]/25'
+                        : 'bg-[#B42318]/[0.08] border-[#B42318]/35'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="px-2 py-0.5 rounded-[3px] font-mono text-xs font-bold shrink-0 border border-black/15"
+                          style={{
+                            backgroundColor: rule.colorHex,
+                            color: rule.textColorHex,
+                          }}
+                        >
+                          {rule.shortLabel}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#141413] truncate">
+                            {rule.fullName}
+                          </div>
+                          <div className="text-[10px] text-[#53524D] truncate">
+                            {activeZone.planTitle}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-[3px] text-[9.5px] font-mono font-semibold shrink-0 ${
+                          activeZone.isBuildable
+                            ? 'bg-[#1B6B40] text-white'
+                            : 'bg-[#B42318] text-white'
+                        }`}
+                      >
+                        {activeZone.isBuildable ? 'GRAĐEVINSKO' : 'ZABRANA'}
+                      </span>
+                    </div>
+
+                    <p className="text-[10.5px] text-[#53524D] leading-snug">
+                      {rule.legalNote}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[9.5px] font-mono">
+                      <span className="px-1.5 py-0.5 rounded bg-[#FCFBF8] border border-[#141413]/12 text-[#53524D]">
+                        Vijenac ≤ {activeZone.maxEaveHeightM} m · Max {activeZone.maxFloors} et.
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-[#FCFBF8] border border-[#141413]/12 text-[#53524D]">
+                        Zelenilo ≥ {activeZone.minGreenPct}%
+                      </span>
+                      {activeZone.isProtectedCoastalBeltZop && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0284c7]/15 text-[#0369a1] font-semibold">
+                          ZOP 100 m (obalni pojas)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 1-Click Zone Selector / Override synced to official ISPU color legend */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[9.5px] text-[#7A7972]">
+                      <span>Potvrdi ili usporedi zonu s ISPU karte:</span>
+                      <span className="font-mono">
+                        {activeZone.detectionSource === 'ispu-wms+osm'
+                          ? 'ISPU + OSM'
+                          : activeZone.detectionSource === 'ispu-wms'
+                            ? 'ISPU WMS'
+                            : activeZone.detectionSource === 'manual-override'
+                              ? 'Ručno'
+                              : 'GIS model'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {(
+                        ['S', 'M1', 'M2', 'T1', 'T2', 'K', 'Z', 'P2', 'S_SUMA'] as PpuZoneCode[]
+                      ).map((code) => {
+                        const r = PPU_ZONE_RULES[code];
+                        const isSel = activeZone.zoneCode === code;
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => handleSelectManualZone(code)}
+                            title={r.fullName}
+                            className={`px-1.5 py-1 rounded-[3px] text-[10px] font-mono font-semibold flex items-center justify-center gap-1 border transition cursor-pointer ${
+                              isSel
+                                ? 'border-[#141413] bg-[#141413] text-[#F6F5F1]'
+                                : 'border-[#141413]/12 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                            }`}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-[1px] shrink-0 border border-black/20"
+                              style={{ backgroundColor: r.colorHex }}
+                            />
+                            <span>{r.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
 
             {/* 2. Real Terrain & Sea View Readout */}
             <section className="space-y-2 pt-3 border-t border-[#141413]/10">
@@ -1413,6 +1655,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
               {/* 1-Click GUP Zadar Auto-Fit Optimizer */}
               <button
                 type="button"
+                disabled={!gup.isBuildable}
                 onClick={() => {
                   setPendingAutoFit(autoFitPreview);
                   setDraft((p) => ({
@@ -1420,27 +1663,33 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                     buildingRotationDeg: autoFitPreview.buildingRotationDeg,
                   }));
                 }}
-                className={`w-full py-2 px-3 rounded-[4px] border text-[11px] font-medium flex items-center justify-between transition cursor-pointer ${
-                  pendingAutoFit
-                    ? 'bg-[#1B6B40] text-white border-[#1B6B40]'
-                    : 'bg-[#F6F5F1] hover:bg-[#EFECE6] border-[#B8502A]/40 text-[#141413]'
+                className={`w-full py-2 px-3 rounded-[4px] border text-[11px] font-medium flex items-center justify-between transition ${
+                  !gup.isBuildable
+                    ? 'bg-[#B42318]/10 text-[#B42318] border-[#B42318]/30 cursor-not-allowed'
+                    : pendingAutoFit
+                      ? 'bg-[#1B6B40] text-white border-[#1B6B40] cursor-pointer'
+                      : 'bg-[#F6F5F1] hover:bg-[#EFECE6] border-[#B8502A]/40 text-[#141413] cursor-pointer'
                 }`}
-                title="Automatski izračunava najveću dopuštenu zgradu koja stane unutar uvučenih međa (3m/5m) uz k_ig ≤ 0.35 i k_is ≤ 1.20"
+                title="Automatski izračunava najveću dopuštenu zgradu prema aktivnoj PPU/GUP zoni"
               >
                 <span className="flex items-center gap-1.5">
                   <Sparkles
-                    className={`w-3.5 h-3.5 ${pendingAutoFit ? 'text-white' : 'text-[#B8502A]'}`}
+                    className={`w-3.5 h-3.5 ${!gup.isBuildable ? 'text-[#B42318]' : pendingAutoFit ? 'text-white' : 'text-[#B8502A]'}`}
                   />
-                  {pendingAutoFit
-                    ? `GUP Auto-Fit aktivan (${pendingAutoFit.widthM}×${pendingAutoFit.lengthM} m · ${pendingAutoFit.floors} et.)`
-                    : 'GUP Auto-Fit: Maks. zgrada u poligon'}
+                  {!gup.isBuildable
+                    ? 'Izvan građevinskog — Auto-Fit blokiran'
+                    : pendingAutoFit
+                      ? `GUP Auto-Fit aktivan (${pendingAutoFit.widthM}×${pendingAutoFit.lengthM} m · ${pendingAutoFit.floors} et.)`
+                      : `GUP Auto-Fit (${draft.ppuZoning?.zoneCode ?? 'S'}): Maks. zgrada`}
                 </span>
-                <span className="font-mono text-[10px] opacity-85">
-                  {autoFitPreview.grossAreaM2} m² BGP
-                </span>
+                {gup.isBuildable && (
+                  <span className="font-mono text-[10px] opacity-85">
+                    {autoFitPreview.grossAreaM2} m² BGP
+                  </span>
+                )}
               </button>
 
-              <div className="grid grid-cols-4 gap-1.5 text-center">
+              <div className="grid grid-cols-5 gap-1 text-center">
                 <div
                   className={`p-1.5 rounded-[4px] border ${
                     gup.kigPass
@@ -1448,9 +1697,9 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                       : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
                   }`}
                 >
-                  <div className="text-[9.5px] font-mono">k_ig</div>
-                  <div className="text-xs font-mono font-semibold">{gup.kig}</div>
-                  <div className="text-[9px] opacity-80">≤ {gup.kigLimit}</div>
+                  <div className="text-[9px] font-mono">k_ig</div>
+                  <div className="text-[11px] font-mono font-semibold">{gup.kig}</div>
+                  <div className="text-[8.5px] opacity-80">≤ {gup.kigLimit}</div>
                 </div>
                 <div
                   className={`p-1.5 rounded-[4px] border ${
@@ -1459,9 +1708,20 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                       : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
                   }`}
                 >
-                  <div className="text-[9.5px] font-mono">k_is</div>
-                  <div className="text-xs font-mono font-semibold">{gup.kis}</div>
-                  <div className="text-[9px] opacity-80">≤ {gup.kisLimit}</div>
+                  <div className="text-[9px] font-mono">k_is</div>
+                  <div className="text-[11px] font-mono font-semibold">{gup.kis}</div>
+                  <div className="text-[8.5px] opacity-80">≤ {gup.kisLimit}</div>
+                </div>
+                <div
+                  className={`p-1.5 rounded-[4px] border ${
+                    gup.eavePass
+                      ? 'bg-[#1B6B40]/[0.06] border-[#1B6B40]/20 text-[#1B6B40]'
+                      : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
+                  }`}
+                >
+                  <div className="text-[9px] font-mono">Vijenac</div>
+                  <div className="text-[11px] font-mono font-semibold">{gup.eaveHeightM}m</div>
+                  <div className="text-[8.5px] opacity-80">≤ {gup.eaveHeightLimitM}m</div>
                 </div>
                 <div
                   className={`p-1.5 rounded-[4px] border ${
@@ -1470,9 +1730,9 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                       : 'bg-[#B42318]/[0.06] border-[#B42318]/25 text-[#B42318]'
                   }`}
                 >
-                  <div className="text-[9.5px] font-mono">Međa</div>
-                  <div className="text-xs font-mono font-semibold">{gup.minSetbackActualM}m</div>
-                  <div className="text-[9px] opacity-80">≥ {draft.setbackM}m</div>
+                  <div className="text-[9px] font-mono">Međa</div>
+                  <div className="text-[11px] font-mono font-semibold">{gup.minSetbackActualM}m</div>
+                  <div className="text-[8.5px] opacity-80">≥ {draft.setbackM}m</div>
                 </div>
                 <div
                   className={`p-1.5 rounded-[4px] border ${
@@ -1481,9 +1741,9 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                       : 'bg-[#9A5807]/[0.06] border-[#9A5807]/25 text-[#9A5807]'
                   }`}
                 >
-                  <div className="text-[9.5px] font-mono">Zelenilo</div>
-                  <div className="text-xs font-mono font-semibold">{gup.greenSharePct}%</div>
-                  <div className="text-[9px] opacity-80">≥ 20%</div>
+                  <div className="text-[9px] font-mono">Zelenilo</div>
+                  <div className="text-[11px] font-mono font-semibold">{gup.greenSharePct}%</div>
+                  <div className="text-[8.5px] opacity-80">≥ {gup.greenLimitPct}%</div>
                 </div>
               </div>
             </section>

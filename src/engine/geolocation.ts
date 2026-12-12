@@ -681,8 +681,23 @@ export function computeGupAutoFit(
   config: BuildingConfig,
   site: SiteLocationConfig,
 ): GupAutoFitProposal {
-  const kigLimit = config.buildingType === 'steel_hall' ? 0.5 : 0.35;
-  const kisLimit = config.buildingType === 'steel_hall' ? 1.5 : 1.2;
+  const zone = site.ppuZoning;
+  const kigLimit = zone
+    ? zone.isBuildable
+      ? zone.maxKig
+      : 0.0
+    : config.buildingType === 'steel_hall'
+      ? 0.5
+      : 0.35;
+  const kisLimit = zone
+    ? zone.isBuildable
+      ? zone.maxKis
+      : 0.0
+    : config.buildingType === 'steel_hall'
+      ? 1.5
+      : 1.2;
+  const maxZoneFloors = zone ? (zone.isBuildable ? zone.maxFloors : 0) : 6;
+  const maxEaveH = zone ? (zone.isBuildable ? zone.maxEaveHeightM : 0) : 18;
 
   const hasPoly = Boolean(site.parcelPolygonWorldM && site.parcelPolygonWorldM.length >= 3);
   const polyWorld: [number, number][] = hasPoly
@@ -755,9 +770,15 @@ export function computeGupAutoFit(
   }
 
   const footprintM2 = Math.round(bestW * bestL);
+  const storyH = config.floorHeightM + config.slabThicknessMm / 1000;
+  const maxFloorsByHeight = maxEaveH > 0 ? Math.max(1, Math.floor((maxEaveH + 0.3) / storyH)) : 1;
   const maxFloorsByKis = Math.max(
     1,
-    Math.min(6, Math.floor((parcelAreaM2 * kisLimit) / Math.max(36, footprintM2))),
+    Math.min(
+      Math.max(1, maxZoneFloors),
+      maxFloorsByHeight,
+      Math.floor((parcelAreaM2 * Math.max(0.3, kisLimit)) / Math.max(36, footprintM2)),
+    ),
   );
   const chosenFloors = config.multiUnit?.enabled
     ? maxFloorsByKis
@@ -791,9 +812,16 @@ export interface GupParcelMetrics {
   kis: number;
   kisLimit: number;
   kisPass: boolean;
+  eaveHeightM: number;
+  eaveHeightLimitM: number;
+  eavePass: boolean;
+  maxFloorsLimit: number;
+  floorsPass: boolean;
+  isBuildable: boolean;
   minSetbackActualM: number;
   setbackPass: boolean;
   greenSharePct: number;
+  greenLimitPct: number;
   greenPass: boolean;
 }
 
@@ -817,9 +845,26 @@ export function computeGupParcelMetrics(
     config.widthM * config.lengthM * config.floors + garageM2 + lWingM2 * Math.min(config.floors, 2),
   );
 
-  // Typical Zadar residential zone limits (GUP Zadar stambena zona S)
-  const kigLimit = config.buildingType === 'steel_hall' ? 0.5 : 0.35;
-  const kisLimit = config.buildingType === 'steel_hall' ? 1.5 : 1.2;
+  // Official PPU/GUP Zadar & County zone limits (falls back to Zadar residential S/M1 if unset)
+  const zone = site.ppuZoning;
+  const isBuildable = zone ? zone.isBuildable : true;
+  const kigLimit = zone
+    ? zone.maxKig
+    : config.buildingType === 'steel_hall'
+      ? 0.5
+      : 0.35;
+  const kisLimit = zone
+    ? zone.maxKis
+    : config.buildingType === 'steel_hall'
+      ? 1.5
+      : 1.2;
+  const eaveHeightLimitM = zone ? zone.maxEaveHeightM : 12.5;
+  const maxFloorsLimit = zone ? zone.maxFloors : 4;
+  const greenLimitPct = zone ? zone.minGreenPct : 30;
+
+  const eaveHeightM = Number(
+    (config.floors * (config.floorHeightM + config.slabThicknessMm / 1000) + (config.roofShape === 'flat' ? 0.55 : 0.15)).toFixed(1),
+  );
 
   const kig = Number((footprintM2 / parcelAreaM2).toFixed(2));
   const kis = Number((grossAreaM2 / parcelAreaM2).toFixed(2));
@@ -887,14 +932,21 @@ export function computeGupParcelMetrics(
     grossAreaM2,
     kig,
     kigLimit,
-    kigPass: kig <= kigLimit,
+    kigPass: isBuildable && kig <= kigLimit + 0.005,
     kis,
     kisLimit,
-    kisPass: kis <= kisLimit,
+    kisPass: isBuildable && kis <= kisLimit + 0.005,
+    eaveHeightM,
+    eaveHeightLimitM,
+    eavePass: isBuildable && eaveHeightM <= eaveHeightLimitM + 0.1,
+    maxFloorsLimit,
+    floorsPass: isBuildable && config.floors <= maxFloorsLimit,
+    isBuildable,
     minSetbackActualM,
     setbackPass,
     greenSharePct,
-    greenPass: greenSharePct >= 20,
+    greenLimitPct,
+    greenPass: greenSharePct >= greenLimitPct,
   };
 }
 

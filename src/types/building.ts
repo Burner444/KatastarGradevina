@@ -49,6 +49,32 @@ export interface NeighborBuildingFootprint {
   label?: string;
 }
 
+export type PpuZoneCode = 'S' | 'M1' | 'M2' | 'T1' | 'T2' | 'K' | 'Z' | 'P2' | 'S_SUMA';
+
+export interface PpuZoningInfo {
+  zoneCode: PpuZoneCode;
+  zoneLabel: string;
+  municipalityName: string;
+  planTitle: string;
+  wmsLayerName: string;
+  /** True for S, M1, M2, T1, T2, K; false for Z, P2 (agricultural), S_SUMA (forest) */
+  isBuildable: boolean;
+  /** True if within 100m of Adriatic Sea coastline (Zaštićeni obalni pojas - ZOP) */
+  isProtectedCoastalBeltZop: boolean;
+  maxKig: number;
+  maxKis: number;
+  maxFloors: number;
+  maxEaveHeightM: number;
+  minGreenPct: number;
+  minParcelAreaM2: number;
+  minSetbackM: number;
+  minRoadSetbackM: number;
+  parkingPerUnit: number;
+  detectionSource: 'ispu-wms+osm' | 'ispu-wms' | 'osm-landuse' | 'zadar-gis-model' | 'manual-override';
+  confidenceNote: string;
+  sampledRgb?: [number, number, number];
+}
+
 export interface SiteLocationConfig {
   /** Display name (e.g. "Zadar — Diklo") */
   name: string;
@@ -97,6 +123,8 @@ export interface SiteLocationConfig {
   terrainTextureMode?: 'orthophoto' | 'map' | 'grass';
   /** Orthophoto blend opacity (0.3..1.0) over architectural base */
   orthophotoOpacity?: number;
+  /** Official PPU / GUP Zadar & Zadar County spatial planning zone & legal limits */
+  ppuZoning?: PpuZoningInfo;
 }
 
 export type FacadeSide = 'south' | 'north' | 'east' | 'west';

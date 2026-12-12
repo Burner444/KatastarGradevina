@@ -1239,6 +1239,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               {config.siteLocation.name.replace('Zadar — ', '')}
             </span>
             <span className="opacity-65">k.č. {config.siteLocation.parcelNumber}</span>
+            {config.siteLocation.ppuZoning && (
+              <span
+                className={`px-1.5 py-0 rounded-[2px] text-[10px] font-mono font-bold ${
+                  config.siteLocation.ppuZoning.isBuildable
+                    ? 'bg-[#1B6B40]/15 text-[#1B6B40]'
+                    : 'bg-[#B42318]/15 text-[#B42318]'
+                }`}
+              >
+                {config.siteLocation.ppuZoning.zoneCode === 'S_SUMA'
+                  ? 'Š'
+                  : config.siteLocation.ppuZoning.zoneCode}
+              </span>
+            )}
             <span className="opacity-65">· {config.siteLocation.elevationM}m</span>
           </button>
         ) : (
