@@ -56,7 +56,8 @@ import { uValueToThermalColor } from './thermalColors';
 export interface BuiltSceneHandles {
   root: THREE.Group;
   buildingRig: THREE.Group;
-  floorGroups: THREE.Group[]; // index 0..floors-1 for seismic drift animation!
+  floorGroups: THREE.Group[]; // index 0..floors-1 for seismic drift & dollhouse cut!
+  floorCeilingItems: THREE.Object3D[][]; // slab + interior ceiling + fixtures per floor for Dollhouse cut
   roofGroup: THREE.Group;
   simulationGroup: THREE.Group;
   pickableMeshes: THREE.Object3D[];
@@ -145,6 +146,7 @@ export function buildBuildingScene(
   root.add(buildingRig);
 
   const floorGroups: THREE.Group[] = [];
+  const floorCeilingItems: THREE.Object3D[][] = [];
   const roofGroup = new THREE.Group();
   const simulationGroup = new THREE.Group();
   const pickableMeshes: THREE.Object3D[] = [];
@@ -1225,6 +1227,8 @@ export function buildBuildingScene(
     fGroup.position.y = baseY;
     buildingRig.add(fGroup);
     floorGroups.push(fGroup);
+    const ceilBucket: THREE.Object3D[] = [];
+    floorCeilingItems.push(ceilBucket);
 
     const sidesMeta: {
       side: FacadeSide;
@@ -1473,6 +1477,7 @@ export function buildBuildingScene(
       slabMesh.castShadow = true;
       slabMesh.receiveShadow = true;
       fGroup.add(slabMesh);
+      ceilBucket.push(slabMesh);
       tagPickable(slabMesh, 'slab');
 
       // CANTILEVERED BALCONY ON UPPER FLOORS (f >= 1) WITH GLASS OR ANTHRACITE ALU RAILING!
@@ -1683,6 +1688,7 @@ export function buildBuildingScene(
         );
         ceilMesh.position.y = floorH - 0.015;
         fGroup.add(ceilMesh);
+        ceilBucket.push(ceilMesh);
 
         // Two warm architectural ceiling lights per floor (dynamically dimmed/brightened with solar hour!)
         const lampShadeMat = makeMat({
@@ -1698,6 +1704,7 @@ export function buildBuildingScene(
           );
           fixture.position.set(lx, floorH - 0.04, 0.2);
           fGroup.add(fixture);
+          ceilBucket.push(fixture);
 
           const pLight = new THREE.PointLight('#ffdda8', 0, 14, 1.7);
           pLight.position.set(lx, floorH - 0.35, 0.2);
@@ -4156,6 +4163,7 @@ export function buildBuildingScene(
     root,
     buildingRig,
     floorGroups,
+    floorCeilingItems,
     roofGroup,
     simulationGroup,
     pickableMeshes,

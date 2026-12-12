@@ -10,6 +10,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Landmark,
   Scale,
   Sparkles,
   Sun,
@@ -80,6 +81,7 @@ interface EngineeringDashboardProps {
   onOpenLandScout?: () => void;
   onOpenOptimizer?: () => void;
   onOpenSolarRoi?: () => void;
+  onOpenZadarPermits?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -120,6 +122,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenLandScout,
   onOpenOptimizer,
   onOpenSolarRoi,
+  onOpenZadarPermits,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -754,6 +757,18 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                     Prazan CSV
                   </button>
                 </div>
+
+                {onOpenZadarPermits && (
+                  <button
+                    type="button"
+                    onClick={onOpenZadarPermits}
+                    className="w-full py-2 px-2.5 rounded-[4px] bg-[#B8502A]/[0.07] hover:bg-[#B8502A]/[0.14] border border-[#B8502A]/30 text-[#141413] text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Detaljan kalkulator komunalnog doprinosa, HEP kW, vode, geodeta i projekta po općinama Zadarske županije"
+                  >
+                    <Landmark className="w-3.5 h-3.5 text-[#B8502A]" />
+                    Kalkulator dozvola &amp; priključaka (Zadar i općine ZŽ)
+                  </button>
+                )}
               </div>
             </div>
 

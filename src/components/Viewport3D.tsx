@@ -8,9 +8,12 @@ import {
   CloudSnow,
   Columns2,
   Compass,
+  Cpu,
   Download,
   Eye,
   Footprints,
+  Home,
+  Layers,
   MapPin,
   Moon,
   Pause,
@@ -45,6 +48,56 @@ import type {
 import { PART_META, PartQuickInspector } from './PartQuickInspector';
 
 export type InspectorTabId = 'statics' | 'physics' | 'bom' | 'investor';
+export type RenderQualityTier = 'eco' | 'standard' | 'ultra';
+export type DollhouseCutMode = 'all' | 'no_roof' | number;
+
+const QUALITY_SPECS: Record<
+  RenderQualityTier,
+  { label: string; shortLabel: string; maxDpr: number; shadowSize: number; clouds: boolean; desc: string }
+> = {
+  eco: {
+    label: 'Eko (Mobitel)',
+    shortLabel: 'Eko',
+    maxDpr: 1.0,
+    shadowSize: 1024,
+    clouds: false,
+    desc: '1× DPR · 1024 sjene · maks. baterija',
+  },
+  standard: {
+    label: 'Standard',
+    shortLabel: 'Std',
+    maxDpr: 1.5,
+    shadowSize: 2048,
+    clouds: true,
+    desc: '1.5× DPR · 2048 sjene · 60 FPS balans',
+  },
+  ultra: {
+    label: 'Ultra 4K (M4)',
+    shortLabel: '4K',
+    maxDpr: 2.0,
+    shadowSize: 4096,
+    clouds: true,
+    desc: '2× Retina DPR · 4096 sjene · Studio oštrina',
+  },
+};
+
+function detectCleanGpuLabel(renderer: THREE.WebGLRenderer): string {
+  try {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (!dbg) return 'WebGL GPU';
+    const raw = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+    const cleaned = raw
+      .replace(/^ANGLE\s*\([^,]+,\s*/i, '')
+      .replace(/,\s*OpenGL.*$/i, '')
+      .replace(/Direct3D.*$/i, '')
+      .replace(/\)$/g, '')
+      .trim();
+    return cleaned.length > 26 ? `${cleaned.slice(0, 25)}…` : cleaned || 'WebGL GPU';
+  } catch {
+    return 'WebGL GPU';
+  }
+}
 
 export interface ViewportExportActions {
   captureRenderPng: (upscale?: number) => string | null;
@@ -120,13 +173,31 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     customEntryPending: false,
   });
 
-  const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse' | 'neighbors'>('none');
+  const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse' | 'neighbors' | 'quality'>('none');
   const [selectedPart, setSelectedPart] = useState<PickablePartId | null>(null);
   const [hoveredPart, setHoveredPart] = useState<PickablePartId | null>(null);
   const [walkFloor, setWalkFloor] = useState<number>(0);
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
   const [rulerActive, setRulerActive] = useState(false);
   const [rulerPoints, setRulerPoints] = useState<[number, number, number][]>([]);
+
+  // 1. Live FPS & GPU Performance Telemetry + Render Quality Tier (Eko / Standard / Ultra 4K)
+  const [renderQuality, setRenderQuality] = useState<RenderQualityTier>(() => {
+    try {
+      const saved = window.localStorage.getItem('struktura3d.renderQuality');
+      if (saved === 'eco' || saved === 'standard' || saved === 'ultra') return saved;
+    } catch {
+      // ignore
+    }
+    return typeof window !== 'undefined' && window.innerWidth < 768 ? 'eco' : 'standard';
+  });
+  const [liveFps, setLiveFps] = useState<number>(60);
+  const [gpuLabel, setGpuLabel] = useState<string>('WebGL GPU');
+
+  // 2. Interactive 3D Dollhouse Floor / Roof Cut ('all' | 'no_roof' | floorIndex 0..floors-1)
+  const [dollhouseCut, setDollhouseCut] = useState<DollhouseCutMode>('all');
+  const dollhouseCutRef = useRef<DollhouseCutMode>('all');
+  dollhouseCutRef.current = dollhouseCut;
   const [splitState, setSplitState] = useState<{
     preset: 'thermal' | 'xray_rebar' | 'night';
     leftUrl: string;
@@ -206,13 +277,115 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     });
   }, [onRegisterExportActions, config.projectName]);
 
-  // Clamp walkFloor if user reduces building floors (allow config.floors for flat roof terrace!)
+  // Clamp walkFloor & dollhouseCut if user reduces building floors
   useEffect(() => {
     const maxWalkFloor = config.roofShape === 'flat' ? config.floors : config.floors - 1;
     if (walkFloor > maxWalkFloor) {
       setWalkFloor(Math.max(0, maxWalkFloor));
     }
-  }, [config.floors, config.roofShape, walkFloor]);
+    if (typeof dollhouseCut === 'number' && dollhouseCut >= config.floors) {
+      setDollhouseCut(Math.max(0, config.floors - 1));
+    }
+  }, [config.floors, config.roofShape, walkFloor, dollhouseCut]);
+
+  // Apply Render Quality Tier (pixelRatio, shadow map resolution, clouds) dynamically with zero scene rebuild
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('struktura3d.renderQuality', renderQuality);
+    } catch {
+      // ignore
+    }
+    const spec = QUALITY_SPECS[renderQuality];
+    const renderer = rendererRef.current;
+    const sun = sunLightRef.current;
+    const skyRig = skyRigRef.current;
+    if (renderer) {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, spec.maxDpr));
+    }
+    if (sun && sun.shadow.mapSize.width !== spec.shadowSize) {
+      sun.shadow.mapSize.width = spec.shadowSize;
+      sun.shadow.mapSize.height = spec.shadowSize;
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+      if (renderer) renderer.shadowMap.needsUpdate = true;
+    }
+    if (skyRig) {
+      skyRig.cloudsGroup.visible = spec.clouds && !isDarkStage;
+    }
+  }, [renderQuality, isDarkStage]);
+
+  // Helper to apply Dollhouse floor/roof visibility instantaneously (<1ms, zero rebuild!)
+  const applyDollhouseVisibility = (handles: BuiltSceneHandles | null, mode: DollhouseCutMode) => {
+    if (!handles) return;
+    const activeMode: DollhouseCutMode = inspection.walkthroughActive ? 'all' : mode;
+    const totalFloors = handles.floorGroups.length;
+    if (activeMode === 'all') {
+      handles.roofGroup.visible = true;
+      handles.floorGroups.forEach((fg, idx) => {
+        fg.visible = true;
+        handles.floorCeilingItems[idx]?.forEach((obj) => {
+          obj.visible = true;
+        });
+      });
+    } else if (activeMode === 'no_roof') {
+      handles.roofGroup.visible = false;
+      handles.floorGroups.forEach((fg, idx) => {
+        fg.visible = true;
+        const hideCeiling = idx === totalFloors - 1;
+        handles.floorCeilingItems[idx]?.forEach((obj) => {
+          obj.visible = !hideCeiling;
+        });
+      });
+    } else {
+      const targetFloor = Math.max(0, Math.min(totalFloors - 1, activeMode));
+      handles.roofGroup.visible = false;
+      handles.floorGroups.forEach((fg, idx) => {
+        fg.visible = idx <= targetFloor;
+        const hideCeiling = idx === targetFloor;
+        handles.floorCeilingItems[idx]?.forEach((obj) => {
+          obj.visible = !hideCeiling;
+        });
+      });
+    }
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
+  };
+
+  useEffect(() => {
+    applyDollhouseVisibility(handlesRef.current, dollhouseCut);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dollhouseCut, inspection.walkthroughActive]);
+
+  const handleSelectDollhouse = (next: DollhouseCutMode) => {
+    setDollhouseCut(next);
+    if (next !== 'all') {
+      setSelectedPart(null);
+      // Exit vertical section / walkthrough if active so Dollhouse opens cleanly in realistic/architectural view
+      if (inspection.walkthroughActive || inspection.viewMode === 'section') {
+        onUpdateInspection({ walkthroughActive: false, viewMode: 'realistic' });
+      }
+      // Elevate camera into a crisp architectural Dollhouse overview angle if looking too flat
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current;
+      if (cam && ctrl) {
+        const storyStep = config.floorHeightM + config.slabThicknessMm / 1000;
+        const focusFloor = next === 'no_roof' ? Math.max(0, config.floors - 1) : next;
+        const targetY = focusFloor * storyStep + 1.1;
+        ctrl.target.set(0, targetY, 0);
+        const horizDist = Math.hypot(cam.position.x, cam.position.z);
+        const minElevY = targetY + Math.max(11.5, horizDist * 0.78);
+        if (cam.position.y < minElevY) {
+          const ang = Math.atan2(cam.position.z, cam.position.x);
+          const dist = Math.max(15, Math.min(26, horizDist));
+          cam.position.set(Math.cos(ang) * dist, minElevY, Math.sin(ang) * dist);
+        }
+        ctrl.update();
+      }
+    }
+  };
 
   // Day-cycle animation (06:00 -> 20:30 smooth sweep)
   useEffect(() => {
@@ -405,9 +578,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       antialias: true,
       powerPreference: 'high-performance',
     });
+    const initialQuality = QUALITY_SPECS[renderQuality];
     renderer.setSize(width, height);
-    // Cap live pixelRatio at 1.5 so MacBook Retina & 4K displays stay silky 60-120 FPS (HD PNG export upscales to 2.5x!)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, initialQuality.maxDpr));
+    setGpuLabel(detectCleanGpuLabel(renderer));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // CRITICAL PERFORMANCE: On-demand shadow baking (re-renders shadows only when sun/scene/section/seismic changes — 3x higher FPS!)
@@ -442,8 +616,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     scene.add(hemiLight);
     hemiLightRef.current = hemiLight;
 
-    const isMobileViewport = window.innerWidth < 768;
-    const shadowRes = isMobileViewport ? 1024 : 2048;
+    const shadowRes = initialQuality.shadowSize;
     const sunLight = new THREE.DirectionalLight('#fff8eb', 2.25);
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = true;
@@ -478,9 +651,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const clock = new THREE.Clock();
     const forwardVec = new THREE.Vector3();
     const rightVec = new THREE.Vector3();
+    let fpsFrames = 0;
+    let fpsLastSample = performance.now();
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      fpsFrames++;
+      const nowPerf = performance.now();
+      if (nowPerf - fpsLastSample >= 550) {
+        const measured = Math.round((fpsFrames * 1000) / (nowPerf - fpsLastSample));
+        setLiveFps(Math.min(240, Math.max(1, measured)));
+        fpsFrames = 0;
+        fpsLastSample = nowPerf;
+      }
       const dt = Math.min(0.05, clock.getDelta());
       const t = clock.elapsedTime;
 
@@ -684,6 +867,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     // Update 3D Physical Sky Dome + rebuild PMREM HDRI reflection map on lighting regime transitions
     if (skyRig) {
       skyRig.updateSun(solar.position, solar.elevationDeg, isNight, isDarkTech);
+      if (!QUALITY_SPECS[renderQuality].clouds) {
+        skyRig.cloudsGroup.visible = false;
+      }
       const envKey = isDarkTech
         ? 'tech'
         : isNight
@@ -790,6 +976,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     scene.add(built.root);
     handlesRef.current = built;
+    applyDollhouseVisibility(built, dollhouseCutRef.current);
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
     }
@@ -886,6 +1073,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const isSection = inspection.viewMode === 'section';
 
     for (const hit of hits) {
+      // Skip hidden Dollhouse roof/upper-floor meshes so clicking inside an open floor works cleanly
+      let curObj: THREE.Object3D | null = hit.object;
+      let isHidden = false;
+      while (curObj) {
+        if (!curObj.visible) {
+          isHidden = true;
+          break;
+        }
+        curObj = curObj.parent;
+      }
+      if (isHidden) continue;
+
       if (isSection) {
         if (inspection.enableSectionY && clipPlaneYRef.current.distanceToPoint(hit.point) < -0.01) {
           continue;
@@ -1424,6 +1623,155 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         </button>
       </div>
+
+      {/* LIVE FPS & GPU PERFORMANCE PILL + QUALITY SWITCHER (Eko / Standard / Ultra 4K) */}
+      <div className="absolute top-3 right-3 md:top-[64px] md:right-3.5 z-10 flex flex-col items-end gap-1.5">
+        <button
+          type="button"
+          onClick={() => setOpenPopover((p) => (p === 'quality' ? 'none' : 'quality'))}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-mono transition cursor-pointer ${dockClass}`}
+          title={`GPU: ${gpuLabel} · Kvaliteta rendera: ${QUALITY_SPECS[renderQuality].label} (klikni za promjenu)`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              liveFps >= 50
+                ? 'bg-[#1B6B40]'
+                : liveFps >= 30
+                  ? 'bg-[#D9825B]'
+                  : 'bg-[#B42318]'
+            }`}
+          />
+          <span className="font-semibold tabular-nums">{liveFps} FPS</span>
+          <span className={`w-px h-2.5 ${hairlineSep}`} />
+          <Cpu className="w-3 h-3 text-[#B8502A]" />
+          <span className="font-sans font-semibold text-[10px]">
+            {QUALITY_SPECS[renderQuality].shortLabel}
+          </span>
+        </button>
+
+        {openPopover === 'quality' && (
+          <div
+            className={`rounded-md p-3 w-[238px] space-y-2.5 text-xs shadow-lg ${dockClass}`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono uppercase tracking-[0.08em] font-semibold flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-[#B8502A]" />
+                Kvaliteta 3D rendera
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpenPopover('none')}
+                className={`p-0.5 rounded cursor-pointer ${mutedText}`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className={`text-[10px] font-mono truncate ${mutedText}`} title={gpuLabel}>
+              GPU: {gpuLabel}
+            </div>
+            <div className="space-y-1">
+              {(['eco', 'standard', 'ultra'] as RenderQualityTier[]).map((tier) => {
+                const spec = QUALITY_SPECS[tier];
+                const active = renderQuality === tier;
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    onClick={() => setRenderQuality(tier)}
+                    className={`w-full text-left px-2.5 py-1.5 rounded-[4px] border transition cursor-pointer ${
+                      active
+                        ? 'bg-[#141413] text-[#F6F5F1] border-[#141413]'
+                        : isDarkStage
+                          ? 'bg-white/5 border-white/10 hover:bg-white/10 text-white'
+                          : 'bg-[#F6F5F1]/80 border-[#141413]/12 hover:border-[#B8502A] text-[#141413]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-semibold">
+                      <span>{spec.label}</span>
+                      {active && <span className="text-[9.5px] font-mono text-[#D9825B]">AKTIVNO</span>}
+                    </div>
+                    <div
+                      className={`text-[9.5px] font-mono mt-0.5 ${
+                        active ? 'text-white/70' : mutedText
+                      }`}
+                    >
+                      {spec.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* INTERACTIVE 3D DOLLHOUSE FLOOR / ROOF CUT SELECTOR (Right Edge Architectural Maketa) */}
+      {!inspection.walkthroughActive && visiblePhase >= 4 && (
+        <div
+          className={`absolute right-3.5 top-1/2 -translate-y-1/2 z-10 flex flex-col items-stretch gap-1 p-1 rounded-md ${dockClass}`}
+          title="Interaktivni 3D rez krova i etaža (Dollhouse maketa)"
+        >
+          <div
+            className={`px-1.5 pt-0.5 pb-1 text-[9px] font-mono uppercase tracking-[0.08em] text-center border-b border-current/10 flex items-center justify-center gap-1 ${mutedText}`}
+          >
+            <Layers className="w-2.5 h-2.5 text-[#B8502A]" />
+            <span>Maketa</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleSelectDollhouse('all')}
+            className={`px-2 py-1 rounded-[3px] text-[10.5px] font-medium flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
+              dollhouseCut === 'all'
+                ? isDarkStage
+                  ? 'bg-white text-[#141413] font-semibold'
+                  : 'bg-[#141413] text-[#F6F5F1] font-semibold'
+                : isDarkStage
+                  ? 'text-white/80 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+            title="Prikaži cijelu zgradu s krovom"
+          >
+            <Home className="w-3 h-3" />
+            <span>Sve</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSelectDollhouse('no_roof')}
+            className={`px-2 py-1 rounded-[3px] text-[10.5px] font-medium transition cursor-pointer whitespace-nowrap ${
+              dollhouseCut === 'no_roof'
+                ? 'bg-[#B8502A] text-white font-semibold'
+                : isDarkStage
+                  ? 'text-white/80 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+            title="Skini krov i gornju stropnu ploču — pogled odozgo u namješteni zadnji kat"
+          >
+            Bez krova
+          </button>
+          <div className="h-px bg-current/10 my-0.5" />
+          {Array.from({ length: config.floors }, (_, i) => config.floors - 1 - i).map((fIdx) => {
+            const active = dollhouseCut === fIdx;
+            const lbl = fIdx === 0 ? 'Prizemlje' : `${fIdx}. kat`;
+            return (
+              <button
+                key={fIdx}
+                type="button"
+                onClick={() => handleSelectDollhouse(fIdx)}
+                className={`px-2 py-1 rounded-[3px] text-[10.5px] font-mono transition cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'bg-[#B8502A] text-white font-semibold'
+                    : isDarkStage
+                      ? 'text-white/80 hover:bg-white/10'
+                      : 'text-[#141413] hover:bg-[#141413]/8'
+                }`}
+                title={`Otvori ${lbl} odozgo (Dollhouse rez)`}
+              >
+                {lbl}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* BOTTOM-CENTER SPATIAL FLOATING STACK */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 max-w-[94%]">

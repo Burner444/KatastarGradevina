@@ -7,15 +7,18 @@ import {
   Calendar,
   FolderOpen,
   Grid,
+  Landmark,
   Layers,
   Lock,
   MapPin,
   Moon,
   PanelLeft,
+  Redo2,
   Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Undo2,
   X,
 } from 'lucide-react';
 import { CashflowModal } from './components/CashflowModal';
@@ -33,6 +36,7 @@ import { SiteLocationModal } from './components/SiteLocationModal';
 import { SolarRoiModal } from './components/SolarRoiModal';
 import { TenderModal } from './components/TenderModal';
 import { Viewport3D, type InspectorTabId, type ViewportExportActions } from './components/Viewport3D';
+import { ZadarPermitsModal } from './components/ZadarPermitsModal';
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
@@ -69,12 +73,52 @@ import {
 
 type MobilePane = 'viewport' | 'materials' | 'engineering';
 
+const AUTOSAVE_STORAGE_KEY = 'struktura3d.autosave.v1';
+
+interface AutoSavePayload {
+  version: 1;
+  savedAt: number;
+  config: BuildingConfig;
+  zadarZone: ZadarZoneId;
+  includePermits: boolean;
+  priceOverrides: Record<string, number>;
+  currentPhase: number;
+}
+
+function loadAutoSavedSession(): AutoSavePayload | null {
+  try {
+    const raw = window.localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AutoSavePayload>;
+    if (
+      parsed &&
+      parsed.version === 1 &&
+      parsed.config &&
+      typeof parsed.config.widthM === 'number' &&
+      typeof parsed.config.lengthM === 'number' &&
+      typeof parsed.config.buildingType === 'string'
+    ) {
+      return parsed as AutoSavePayload;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
+  const initialAutoSave = useMemo(() => loadAutoSavedSession(), []);
   const [config, setConfig] = useState<BuildingConfig>(() =>
-    structuredClone(BUILDING_PRESETS.house.config),
+    initialAutoSave
+      ? structuredClone(initialAutoSave.config)
+      : structuredClone(BUILDING_PRESETS.house.config),
   );
   const [mode, setMode] = useState<ConstructionMode>('guided_free');
-  const [currentPhase, setCurrentPhase] = useState<number>(8);
+  const [currentPhase, setCurrentPhase] = useState<number>(() =>
+    typeof initialAutoSave?.currentPhase === 'number'
+      ? Math.max(0, Math.min(8, initialAutoSave.currentPhase))
+      : 8,
+  );
 
   // Desktop & Tablet drawer states (3D stage is hero by default; Inspector opens cleanly on demand)
   const [configuratorOpen, setConfiguratorOpen] = useState(true);
@@ -90,6 +134,7 @@ export function App() {
   const [showSolarRoi, setShowSolarRoi] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showFieldAr, setShowFieldAr] = useState(false);
+  const [showZadarPermits, setShowZadarPermits] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [sharedBanner, setSharedBanner] = useState<{
     projectName: string;
@@ -117,9 +162,104 @@ export function App() {
   }, []);
 
   // Zadar County regional BOM pricing state & custom contractor unit-price overrides
-  const [zadarZone, setZadarZone] = useState<ZadarZoneId>('zadar_2');
-  const [includePermits, setIncludePermits] = useState<boolean>(true);
-  const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>({});
+  const [zadarZone, setZadarZone] = useState<ZadarZoneId>(
+    () => initialAutoSave?.zadarZone ?? 'zadar_2',
+  );
+  const [includePermits, setIncludePermits] = useState<boolean>(
+    () => initialAutoSave?.includePermits ?? true,
+  );
+  const [priceOverrides, setPriceOverrides] = useState<Record<string, number>>(
+    () => initialAutoSave?.priceOverrides ?? {},
+  );
+
+  // Auto-Save status & Undo / Redo History Stack (⌘Z / ⌘⇧Z, Ctrl+Z / Ctrl+Y)
+  const [autoSaveTick, setAutoSaveTick] = useState<number>(() => initialAutoSave?.savedAt ?? 0);
+  const undoStackRef = useRef<BuildingConfig[]>([]);
+  const redoStackRef = useRef<BuildingConfig[]>([]);
+  const prevConfigSnapRef = useRef<{ cfg: BuildingConfig; json: string }>({
+    cfg: structuredClone(config),
+    json: JSON.stringify(config),
+  });
+  const lastHistoryPushAtRef = useRef<number>(0);
+  const isHistoryJumpRef = useRef<boolean>(false);
+  const [historyCounts, setHistoryCounts] = useState<{ undo: number; redo: number }>({
+    undo: 0,
+    redo: 0,
+  });
+
+  // Track BuildingConfig changes into Undo/Redo stack with smart rapid-drag coalescing
+  useEffect(() => {
+    const nextJson = JSON.stringify(config);
+    if (isHistoryJumpRef.current) {
+      isHistoryJumpRef.current = false;
+      prevConfigSnapRef.current = { cfg: structuredClone(config), json: nextJson };
+      return;
+    }
+    if (nextJson === prevConfigSnapRef.current.json) return;
+
+    const now = Date.now();
+    const shouldCoalesce =
+      now - lastHistoryPushAtRef.current < 550 && undoStackRef.current.length > 0;
+    if (!shouldCoalesce) {
+      undoStackRef.current.push(prevConfigSnapRef.current.cfg);
+      if (undoStackRef.current.length > 40) {
+        undoStackRef.current.shift();
+      }
+      lastHistoryPushAtRef.current = now;
+    }
+    redoStackRef.current = [];
+    prevConfigSnapRef.current = { cfg: structuredClone(config), json: nextJson };
+    setHistoryCounts({
+      undo: undoStackRef.current.length,
+      redo: 0,
+    });
+  }, [config]);
+
+  const handleUndo = useCallback(() => {
+    if (undoStackRef.current.length === 0) return;
+    const prevCfg = undoStackRef.current.pop()!;
+    redoStackRef.current.push(structuredClone(prevConfigSnapRef.current.cfg));
+    isHistoryJumpRef.current = true;
+    setConfig(prevCfg);
+    setHistoryCounts({
+      undo: undoStackRef.current.length,
+      redo: redoStackRef.current.length,
+    });
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    if (redoStackRef.current.length === 0) return;
+    const nextCfg = redoStackRef.current.pop()!;
+    undoStackRef.current.push(structuredClone(prevConfigSnapRef.current.cfg));
+    isHistoryJumpRef.current = true;
+    setConfig(nextCfg);
+    setHistoryCounts({
+      undo: undoStackRef.current.length,
+      redo: redoStackRef.current.length,
+    });
+  }, []);
+
+  // Debounced Auto-Save to localStorage (restores seamlessly on refresh/tab reopen)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const payload: AutoSavePayload = {
+          version: 1,
+          savedAt: Date.now(),
+          config,
+          zadarZone,
+          includePermits,
+          priceOverrides,
+          currentPhase,
+        };
+        window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(payload));
+        setAutoSaveTick(payload.savedAt);
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [config, zadarZone, includePermits, priceOverrides, currentPhase]);
 
   // Time-lapse construction animation (F0 -> F8)
   const [timelapsePlaying, setTimelapsePlaying] = useState(false);
@@ -411,12 +551,31 @@ export function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
+      // Global Undo / Redo shortcuts (⌘Z / ⌘⇧Z on Mac, Ctrl+Z / Ctrl+Y on Windows)
+      if (e.metaKey || e.ctrlKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) handleRedo();
+          else handleUndo();
+          return;
+        }
+        if (lower === 'y') {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+        return; // Don't let ⌘C, ⌘S, ⌘P, etc. accidentally trigger single-letter shortcuts
+      }
+      if (e.altKey) return;
+
       if (e.key === 'Escape') {
         if (inspection.walkthroughActive) {
           handleUpdateInspection({ walkthroughActive: false });
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showZadarPermits) setShowZadarPermits(false);
         else if (showFieldAr) setShowFieldAr(false);
         else if (showShareModal) setShowShareModal(false);
         else if (showSolarRoi) setShowSolarRoi(false);
@@ -468,6 +627,8 @@ export function App() {
         setShowShareModal((v) => !v);
       } else if (e.key.toLowerCase() === 'a') {
         setShowFieldAr((v) => !v);
+      } else if (e.key.toLowerCase() === 'd') {
+        setShowZadarPermits((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -494,6 +655,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showZadarPermits,
     showFieldAr,
     showShareModal,
     showSolarRoi,
@@ -507,6 +669,8 @@ export function App() {
     showFloorplan,
     inspectorOpen,
     canEnterPhase,
+    handleUndo,
+    handleRedo,
     handleUpdateInspection,
     handleToggleTimelapse,
     inspection.simulation,
@@ -571,6 +735,37 @@ export function App() {
               <span className="font-mono text-[10px] text-[#87857E]">{savedProjects.length}</span>
             )}
           </button>
+
+          {/* Compact Undo / Redo + Auto-Save Indicator */}
+          <div className="hidden sm:flex items-center gap-0.5 pl-1 border-l border-[#141413]/10 shrink-0">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={historyCounts.undo === 0}
+              className="p-1 rounded-[4px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] disabled:opacity-30 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
+              title={`Poništi promjenu (⌘Z / Ctrl+Z)${historyCounts.undo > 0 ? ` · ${historyCounts.undo} koraka` : ''}`}
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={historyCounts.redo === 0}
+              className="p-1 rounded-[4px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] disabled:opacity-30 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
+              title="Ponovi promjenu (⌘⇧Z / Ctrl+Y)"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            {autoSaveTick > 0 && (
+              <span
+                className="hidden xl:inline-flex items-center gap-1 ml-1 text-[10px] font-mono text-[#7A7972]"
+                title="Automatsko čuvanje zadnjeg rada je aktivno — projekt ostaje sačuvan i nakon osvježavanja stranice"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-[#1B6B40]" />
+                <span>Auto</span>
+              </span>
+            )}
+          </div>
         </div>
 
         {/* Center: Horizontal Phase Progression Timeline (Only on ultra-wide 2xl+ screens so MacBook/laptop headers NEVER overlap!) */}
@@ -688,6 +883,15 @@ export function App() {
                 ? config.siteLocation.name.replace('Zadar — ', '')
                 : 'Lokacija'}
             </span>
+          </button>
+
+          <button
+            onClick={() => setShowZadarPermits(true)}
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#B8502A] text-xs font-medium text-[#141413] transition cursor-pointer"
+            title="Brzi kalkulator komunalnih priključaka, HEP kW, geodeta i dozvola po općinama Zadarske županije (tipka D)"
+          >
+            <Landmark className="w-3.5 h-3.5 text-[#B8502A]" />
+            <span className="hidden xl:inline">Dozvole</span>
           </button>
 
           <button
@@ -924,6 +1128,7 @@ export function App() {
               onOpenLandScout={() => setShowLandScout(true)}
               onOpenOptimizer={() => setShowOptimizer(true)}
               onOpenSolarRoi={() => setShowSolarRoi(true)}
+              onOpenZadarPermits={() => setShowZadarPermits(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -1024,6 +1229,7 @@ export function App() {
                 onOpenLandScout={() => setShowLandScout(true)}
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
+                onOpenZadarPermits={() => setShowZadarPermits(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -1132,6 +1338,16 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* ZADAR COUNTY PERMITS, MUNICIPAL CONTRIBUTIONS & UTILITIES CALCULATOR */}
+      {showZadarPermits && (
+        <ZadarPermitsModal
+          config={config}
+          zadarZone={zadarZone}
+          onSyncBomZone={(zone) => setZadarZone(zone)}
+          onClose={() => setShowZadarPermits(false)}
         />
       )}
 
