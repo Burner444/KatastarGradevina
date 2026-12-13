@@ -11,6 +11,7 @@ import {
   Cpu,
   Download,
   Eye,
+  FileText,
   Footprints,
   Home,
   Layers,
@@ -23,6 +24,7 @@ import {
   Smartphone,
   Sun,
   Sunset,
+  TrendingUp,
   Waves,
   Wind,
   X,
@@ -1465,83 +1467,55 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }`}
       />
 
-      {/* TOP-LEFT ARCHITECTURAL DRAFTING ANNOTATION + REAL SITE / SOLAR CLOCK */}
-      <div className="absolute top-4 left-4 z-10 hidden xl:flex items-center gap-3 text-[11px] font-mono tracking-tight">
-        {config.siteLocation ? (
+      {/* SUBTLE CINEMATIC TOP VIGNETTE SO PORSCHE TITLE OVERLAY POPS OVER BRIGHT SKY */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0a0f18]/60 via-[#0a0f18]/22 to-transparent z-[5]" />
+
+      {/* TOP-LEFT SIGNATURE PORSCHE HERO MODEL TITLE & PARCEL SUBTITLE */}
+      <div className="absolute top-5 left-5 sm:left-6 z-10 pointer-events-none select-none max-w-[68%]">
+        <h1 className="font-display text-xl sm:text-2xl xl:text-[28px] font-bold uppercase tracking-[0.04em] text-white leading-none drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)] truncate">
+          {config.projectName}
+        </h1>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-white/85 drop-shadow-[0_1px_6px_rgba(0,0,0,0.7)] pointer-events-auto">
           <button
             type="button"
             onClick={onOpenSiteMap}
-            className={`pointer-events-auto flex items-center gap-1.5 px-2 py-0.5 -ml-1 rounded-[4px] border transition cursor-pointer ${
-              isDarkStage
-                ? 'bg-white/10 border-white/15 text-white hover:bg-white/15'
-                : 'bg-[#FCFBF8]/88 border-[#141413]/15 text-[#141413] hover:border-[#B8502A]'
-            }`}
-            title="Promijeni stvarnu lokaciju, katastarsku česticu ili orijentaciju na karti (tipka M)"
+            className="inline-flex items-center gap-1 hover:text-white transition cursor-pointer"
+            title="Promijeni stvarnu lokaciju i DGU česticu (M)"
           >
-            <MapPin className="w-3 h-3 text-[#B8502A]" />
-            <span className="font-sans font-semibold">
-              {config.siteLocation.name.replace('Zadar — ', '')}
+            <MapPin className="w-3 h-3 text-[#D4522E]" />
+            <span>
+              {config.siteLocation
+                ? `${config.siteLocation.name.replace('Zadar — ', '')} · k.č. ${config.siteLocation.parcelNumber}`
+                : 'Zadar'}
             </span>
-            <span className="opacity-65">k.č. {config.siteLocation.parcelNumber}</span>
-            {config.siteLocation.ppuZoning && (
-              <span
-                className={`px-1.5 py-0 rounded-[2px] text-[10px] font-mono font-bold ${
-                  config.siteLocation.ppuZoning.isBuildable
-                    ? 'bg-[#1B6B40]/15 text-[#1B6B40]'
-                    : 'bg-[#B42318]/15 text-[#B42318]'
-                }`}
-              >
-                {config.siteLocation.ppuZoning.zoneCode === 'S_SUMA'
-                  ? 'Š'
-                  : config.siteLocation.ppuZoning.zoneCode}
-              </span>
-            )}
-            <span className="opacity-65">· {config.siteLocation.elevationM}m</span>
           </button>
-        ) : (
-          <span
-            className={`pointer-events-none flex items-center gap-1.5 ${isDarkStage ? 'text-white/75' : 'text-[#53524D]'}`}
+          <span className="opacity-45">·</span>
+          <span className="font-mono text-[11px]">{bom.grossAreaM2} m² BRP</span>
+          <span className="opacity-45">·</span>
+          <button
+            type="button"
+            onClick={() => onOpenInspectorTab('statics')}
+            className="inline-flex items-center gap-1 cursor-pointer hover:underline"
+            title="Otvori Eurokod statiku (E)"
           >
-            <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
-            <span>JUG +Z</span>
-          </span>
-        )}
-        {config.siteLocation && (
-          <>
-            <span className={`w-px h-3 ${hairlineSep}`} />
             <span
-              className={`pointer-events-none flex items-center gap-1 ${isDarkStage ? 'text-white/80' : 'text-[#53524D]'}`}
-            >
-              <Compass className="w-3.5 h-3.5 text-[#B8502A]" />
-              <span>
-                +Z {(180 + config.siteLocation.buildingRotationDeg) % 360}°{' '}
-                {getCompassDirectionHr((180 + config.siteLocation.buildingRotationDeg) % 360)}
-              </span>
-            </span>
-          </>
-        )}
-        <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={`pointer-events-none ${isDarkStage ? 'text-white/90' : 'text-[#141413]'}`}>
-          {config.widthM.toFixed(1)} × {config.lengthM.toFixed(1)} m
-        </span>
-        <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className={`pointer-events-none ${mutedText}`}>
-          {formatSolarHour(inspection.sunHour)} · {solar.elevationDeg}° {solar.compassLabel}
-        </span>
-        <span className={`w-px h-3 ${hairlineSep}`} />
-        <span className="pointer-events-none text-[#B8502A] font-medium">F{visiblePhase}/F8</span>
-        {hoveredPart && !selectedPart && !inspection.walkthroughActive && (
-          <>
-            <span className={`w-px h-3 ${hairlineSep}`} />
-            <span
-              className={`pointer-events-none font-sans text-[11px] font-medium ${
-                isDarkStage ? 'text-white/95' : 'text-[#141413]'
+              className={`w-1.5 h-1.5 rounded-full ${
+                errorCount > 0 ? 'bg-red-400' : warningCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'
               }`}
-            >
-              Klikni: {PART_META[hoveredPart].title}
+            />
+            <span className="font-mono text-[11px]">
+              {errorCount > 0 ? `${errorCount} pad` : warningCount > 0 ? `${warningCount} upoz.` : 'EC8 OK'}
             </span>
-          </>
-        )}
+          </button>
+          {hoveredPart && !selectedPart && !inspection.walkthroughActive && (
+            <>
+              <span className="opacity-45">·</span>
+              <span className="px-2 py-0.5 rounded bg-[#0E1014]/75 text-white text-[10.5px]">
+                Klikni: {PART_META[hoveredPart].title}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {/* CONTEXTUAL 3D CLICKED ELEMENT QUICK-INSPECTOR */}
@@ -1558,149 +1532,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         />
       )}
 
-      {/* TOP-RIGHT PORSCHE CONFIGURATOR TELEMETRY, PRICE & ROI BAR */}
-      <div
-        className={`absolute top-3.5 right-3.5 z-10 hidden md:flex items-center rounded-[7px] px-1.5 py-1.5 gap-0.5 ${dockClass}`}
-      >
-        <button
-          onClick={() => onOpenInspectorTab('statics')}
-          className={`px-2.5 py-1 text-left rounded-[5px] transition cursor-pointer ${
-            isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
-          }`}
-          title="Otvori proračun statike i seizmike (E)"
-        >
-          <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
-            Statika
-          </div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-xs font-semibold tabular-nums">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                errorCount > 0
-                  ? 'bg-[#B42318]'
-                  : warningCount > 0
-                    ? 'bg-[#9A5807]'
-                    : 'bg-emerald-500'
-              }`}
-            />
-            <span
-              className={
-                errorCount > 0
-                  ? 'text-[#B42318]'
-                  : warningCount > 0
-                    ? 'text-[#9A5807]'
-                    : isDarkStage
-                      ? 'text-emerald-400'
-                      : 'text-[#1B6B40]'
-              }
-            >
-              {errorCount > 0
-                ? `${errorCount} pad`
-                : warningCount > 0
-                  ? `${warningCount} upoz.`
-                  : 'EC8 OK'}
-            </span>
-          </div>
-        </button>
-
-        <div className={`w-px h-7 ${hairlineSep}`} />
-
-        <button
-          onClick={() => onOpenInspectorTab('physics')}
-          className={`px-2.5 py-1 text-left rounded-[5px] transition cursor-pointer ${
-            isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
-          }`}
-          title="Otvori fiziku zgrade i akustiku"
-        >
-          <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
-            Energija · dB
-          </div>
-          <div className="mt-0.5 text-xs font-display font-semibold flex items-center gap-1.5">
-            <span>{physics.energyClass}</span>
-            <span
-              className={`text-[10px] font-mono ${
-                physics.nzebPass
-                  ? isDarkStage
-                    ? 'text-emerald-400'
-                    : 'text-[#1B6B40]'
-                  : 'text-[#B42318]'
-              }`}
-            >
-              nZEB
-            </span>
-            <span className={`text-[10px] font-mono ${mutedText}`}>{physics.facadeRwDb}dB</span>
-          </div>
-        </button>
-
-        {investor && (
-          <>
-            <div className={`w-px h-7 hidden xl:block ${hairlineSep}`} />
-            <button
-              onClick={() => onOpenInspectorTab('investor')}
-              className={`hidden xl:block px-2.5 py-1 text-left rounded-[5px] transition cursor-pointer ${
-                isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
-              }`}
-              title="Otvori Investitorski elaborat & ROI"
-            >
-              <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
-                Neto dobit · ROI
-              </div>
-              <div className="mt-0.5 text-xs font-display font-bold flex items-center gap-1.5">
-                <span
-                  className={
-                    investor.netProfitEur >= 0
-                      ? isDarkStage
-                        ? 'text-emerald-400'
-                        : 'text-[#1B6B40]'
-                      : 'text-[#B42318]'
-                  }
-                >
-                  {investor.netProfitEur >= 0 ? '+' : ''}
-                  {Math.round(investor.netProfitEur / 1000).toLocaleString('hr-HR')}k €
-                </span>
-                <span className="font-mono text-[10.5px] opacity-85">
-                  {investor.roiPct.toFixed(1)}%
-                </span>
-              </div>
-            </button>
-          </>
-        )}
-
-        <div className={`w-px h-7 ${hairlineSep}`} />
-
-        <button
-          onClick={() => onOpenInspectorTab('bom')}
-          className={`px-3 py-1 text-left rounded-[5px] transition cursor-pointer ${
-            isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
-          }`}
-          title="Otvori zadarski troškovnik i izvoz (E)"
-        >
-          <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
-            Ukupna cijena (s PDV)
-          </div>
-          <div className="mt-0.5 flex items-baseline gap-1.5">
-            <span className="font-display text-[14px] font-bold tracking-tight">
-              {bom.grandTotalEur.toLocaleString('hr-HR')} €
-            </span>
-            <span className={`text-[10px] font-mono ${mutedText}`}>
-              {bom.costPerM2GrossEur} €/m²
-            </span>
-          </div>
-        </button>
-
-        {onOpenParcelAdvisor && (
-          <button
-            type="button"
-            onClick={onOpenParcelAdvisor}
-            className="hidden 2xl:flex items-center gap-1.5 ml-1 px-3 py-2 rounded-[5px] bg-[#D4522E] hover:bg-[#E5633E] text-white text-[11px] font-display font-semibold uppercase tracking-[0.06em] transition cursor-pointer shadow-xs"
-            title="Automatski elaborat izvodljivosti čestice i 3 gotove 3D varijante (I)"
-          >
-            <span>Izvodljivost &amp; PDF</span>
-          </button>
-        )}
-      </div>
-
-      {/* LIVE FPS & GPU PERFORMANCE PILL + QUALITY SWITCHER (Eko / Standard / Ultra 4K) */}
-      <div className="absolute top-3 right-3 md:top-[70px] md:right-3.5 z-10 flex flex-col items-end gap-1.5">
+      {/* TOP-RIGHT COMPACT LIVE FPS & GPU QUALITY PILL (Zero Clutter on 3D Sky!) */}
+      <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-1.5">
         <button
           type="button"
           onClick={() => setOpenPopover((p) => (p === 'quality' ? 'none' : 'quality'))}
@@ -1867,7 +1700,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       )}
 
       {/* BOTTOM-CENTER SPATIAL FLOATING STACK */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 max-w-[94%]">
+      {/* COMPACT FLOATING VIEW & ATMOSPHERE DOCK (Tucked cleanly above Porsche Bottom Bar!) */}
+      <div className="absolute bottom-3 md:bottom-[78px] left-1/2 -translate-x-1/2 md:left-5 md:translate-x-0 z-10 flex flex-col items-center md:items-start gap-2 max-w-[94%]">
         {/* INTERACTIVE 3D RULER MEASUREMENT HUD */}
         {!inspection.walkthroughActive && rulerActive && (
           <div className={`rounded-md px-4 py-2.5 w-[min(94vw,520px)] flex flex-wrap items-center justify-between gap-2 text-xs ${dockClass}`}>
@@ -3064,6 +2898,98 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </button>
         </div>
       </div>
+
+      {/* ===================================================================== */}
+      {/* SIGNATURE PORSCHE FLOATING BOTTOM PRICE, PROFIT, ROI & CTA BAR        */}
+      {/* ===================================================================== */}
+      {!inspection.walkthroughActive && (
+        <div className="hidden md:flex absolute bottom-0 inset-x-0 z-10 bg-[#0E1014]/92 backdrop-blur-xl border-t border-white/10 px-5 xl:px-6 py-3 items-center justify-between gap-4 text-white">
+          <div className="flex items-center gap-5 xl:gap-7 min-w-0">
+            {/* Total Investment / Price */}
+            <button
+              type="button"
+              onClick={() => onOpenInspectorTab('bom')}
+              className="text-left group cursor-pointer shrink-0"
+              title="Otvori kompletan zadarski troškovnik"
+            >
+              <div className="font-display text-xl xl:text-[23px] font-bold tracking-tight text-white group-hover:text-[#f29b7e] transition leading-none">
+                {bom.grandTotalEur.toLocaleString('hr-HR')} €
+              </div>
+              <div className="mt-1 text-[9.5px] font-mono uppercase tracking-[0.12em] text-white/50">
+                Ukupna investicija · {bom.costPerM2GrossEur} €/m²
+              </div>
+            </button>
+
+            {investor && (
+              <>
+                <div className="w-px h-8 bg-white/10 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => onOpenInspectorTab('investor')}
+                  className="text-left group cursor-pointer shrink-0"
+                  title="Otvori Investitorski elaborat & profit"
+                >
+                  <div
+                    className={`font-display text-[17px] font-semibold leading-none flex items-center gap-1 ${
+                      investor.netProfitEur >= 0 ? 'text-emerald-400' : 'text-red-400'
+                    }`}
+                  >
+                    <span>
+                      {investor.netProfitEur >= 0 ? '+' : ''}
+                      {Math.round(investor.netProfitEur).toLocaleString('hr-HR')} €
+                    </span>
+                    <TrendingUp className="w-3.5 h-3.5 opacity-80" />
+                  </div>
+                  <div className="mt-1 text-[9.5px] font-mono uppercase tracking-[0.1em] text-white/50">
+                    Neto dobit
+                  </div>
+                </button>
+
+                <div className="w-px h-8 bg-white/10 shrink-0 hidden lg:block" />
+                <button
+                  type="button"
+                  onClick={() => onOpenInspectorTab('investor')}
+                  className="hidden lg:block text-left cursor-pointer shrink-0"
+                  title="Povrat investicije (ROI)"
+                >
+                  <div className="font-display text-[17px] font-semibold text-white leading-none">
+                    {investor.roiPct.toFixed(1)}%
+                  </div>
+                  <div className="mt-1 text-[9.5px] font-mono uppercase tracking-[0.1em] text-white/50">
+                    ROI
+                  </div>
+                </button>
+              </>
+            )}
+
+            {/* Energy Class Pill */}
+            <button
+              type="button"
+              onClick={() => onOpenInspectorTab('physics')}
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[#D4522E]/20 border border-[#D4522E]/40 text-[#f3a68c] font-mono text-[11px] font-semibold hover:bg-[#D4522E]/30 transition cursor-pointer shrink-0"
+              title="Energetski razred i nZEB fizika zgrade"
+            >
+              <span>{physics.energyClass}</span>
+              <span>{physics.nzebPass ? 'nZEB' : ''}</span>
+            </button>
+          </div>
+
+          {/* Right Signature Porsche CTA Button */}
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenParcelAdvisor && (
+              <button
+                type="button"
+                onClick={onOpenParcelAdvisor}
+                className="px-4 py-2 rounded-[5px] bg-[#D4522E]/20 hover:bg-[#D4522E] border border-[#D4522E] text-white font-display text-xs font-semibold tracking-[0.04em] flex items-center gap-2 transition cursor-pointer shadow-sm"
+                title="Automatski elaborat izvodljivosti čestice, radar zamki i 3 gotove 3D varijante (tipka I)"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Izvodljivost &amp; PDF</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* INTERACTIVE 3D BEFORE / AFTER SPLIT-SCREEN OVERLAY */}
       {splitState && (

@@ -7,7 +7,6 @@ import {
   Calculator,
   Calendar,
   ChevronDown,
-  Compass,
   FileText,
   FolderOpen,
   Grid,
@@ -125,13 +124,13 @@ export function App() {
   const [config, setConfig] = useState<BuildingConfig>(() =>
     initialAutoSave
       ? structuredClone(initialAutoSave.config)
-      : structuredClone(BUILDING_PRESETS.house.config),
+      : structuredClone(BUILDING_PRESETS.villa.config),
   );
-  const [mode, setMode] = useState<ConstructionMode>('guided_free');
+  const [mode, setMode] = useState<ConstructionMode>('sandbox');
   const [currentPhase, setCurrentPhase] = useState<number>(() =>
     typeof initialAutoSave?.currentPhase === 'number'
       ? Math.max(0, Math.min(8, initialAutoSave.currentPhase))
-      : 8,
+      : 7,
   );
 
   // Desktop & Tablet drawer states (3D stage is hero by default; Inspector opens cleanly on demand)
@@ -210,7 +209,7 @@ export function App() {
   );
 
   // Auto-Save status & Undo / Redo History Stack (⌘Z / ⌘⇧Z, Ctrl+Z / Ctrl+Y)
-  const [autoSaveTick, setAutoSaveTick] = useState<number>(() => initialAutoSave?.savedAt ?? 0);
+  const [, setAutoSaveTick] = useState<number>(() => initialAutoSave?.savedAt ?? 0);
   const undoStackRef = useRef<BuildingConfig[]>([]);
   const redoStackRef = useRef<BuildingConfig[]>([]);
   const prevConfigSnapRef = useRef<{ cfg: BuildingConfig; json: string }>({
@@ -747,41 +746,27 @@ export function App() {
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#EAE8E2] text-[#141413]">
       {/* ===================================================================== */}
-      {/* TOP PORSCHE CONFIGURATOR HEADER (56px — Obsidian Precision Chrome)    */}
+      {/* SINGLE 56px PORSCHE CONFIGURATOR TOP BAR (Zero Stacked Sub-Bars!)     */}
       {/* ===================================================================== */}
-      <header className="h-14 shrink-0 px-3.5 sm:px-5 flex items-center justify-between gap-3 bg-[#FCFBF8] border-b border-[#141413]/10 z-30 relative">
-        {/* Left: Sidebar Toggle, Porsche Crest Brand, Model Selector, Projects & Undo/Redo */}
-        <div className="flex items-center gap-2.5 min-w-0 overflow-hidden">
-          <button
-            onClick={() => setConfiguratorOpen((v) => !v)}
-            className={`hidden md:flex p-1.5 rounded-[5px] transition cursor-pointer shrink-0 ${
-              configuratorOpen
-                ? 'bg-[#EFEDE8] text-[#141413]'
-                : 'text-[#53524D] hover:bg-[#EFEDE8] hover:text-[#141413]'
-            }`}
-            title={configuratorOpen ? 'Sakrij panel konfiguratora' : 'Prikaži panel konfiguratora'}
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
-
+      <header className="h-14 shrink-0 px-4 sm:px-6 flex items-center justify-between gap-3 bg-[#FCFBF8] border-b border-[#141413]/10 z-30 relative">
+        {/* Left: Porsche-style STRUKTURA [3D] Crest & Compact Model Picker */}
+        <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-              <path d="M2 15.5V6.2L9 2L16 6.2V15.5" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M2 15.5H16" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M9 2V15.5" stroke="#D4522E" strokeWidth="1.5" />
-            </svg>
-            <span className="hidden sm:inline font-display text-[13px] font-semibold tracking-[0.24em] uppercase text-[#141413]">
+            <span className="font-display text-[15px] font-bold tracking-[0.2em] uppercase text-[#141413]">
               STRUKTURA
+            </span>
+            <span className="px-1.5 py-0.5 rounded-[3px] bg-[#D4522E] text-white font-mono text-[10px] font-bold tracking-wider">
+              3D
             </span>
           </div>
 
-          <div className="w-px h-4 bg-[#141413]/12 hidden sm:block shrink-0" />
+          <div className="w-px h-4 bg-[#141413]/12 hidden xl:block shrink-0" />
 
           <select
             aria-label="Predložak građevine"
             value={config.buildingType}
             onChange={(e) => handleSelectPreset(e.target.value as BuildingTypeId)}
-            className="font-display text-xs font-semibold uppercase tracking-[0.04em] text-[#141413] bg-[#F6F5F1] hover:bg-[#EFEDE8] border border-[#141413]/12 px-2.5 py-1.5 rounded-[5px] cursor-pointer truncate min-w-0 max-w-[140px] sm:max-w-[205px] transition"
+            className="hidden xl:block text-[11.5px] font-medium text-[#53524D] hover:text-[#141413] bg-transparent hover:bg-[#EFEDE8] px-2 py-1 rounded-[4px] cursor-pointer truncate max-w-[175px] transition"
           >
             {Object.values(BUILDING_PRESETS).map((pr) => (
               <option key={pr.id} value={pr.id}>
@@ -790,26 +775,14 @@ export function App() {
             ))}
           </select>
 
-          <button
-            onClick={() => setShowProjects(true)}
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-xs font-medium text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer shrink-0"
-            title="Spremi / učitaj projekte (tipka S)"
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Projekti</span>
-            {savedProjects.length > 0 && (
-              <span className="font-mono text-[10px] text-[#87857E]">{savedProjects.length}</span>
-            )}
-          </button>
-
-          {/* Compact Undo / Redo + Auto-Save Dot */}
-          <div className="hidden lg:flex items-center gap-0.5 pl-2 border-l border-[#141413]/10 shrink-0">
+          {/* Subtle Undo / Redo */}
+          <div className="hidden 2xl:flex items-center gap-0.5 pl-1 border-l border-[#141413]/10 shrink-0">
             <button
               type="button"
               onClick={handleUndo}
               disabled={historyCounts.undo === 0}
-              className="p-1.5 rounded-[5px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] disabled:opacity-30 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
-              title={`Poništi promjenu (⌘Z / Ctrl+Z)${historyCounts.undo > 0 ? ` · ${historyCounts.undo} koraka` : ''}`}
+              className="p-1 rounded-[4px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] disabled:opacity-25 transition cursor-pointer disabled:cursor-not-allowed"
+              title={`Poništi (⌘Z)${historyCounts.undo > 0 ? ` · ${historyCounts.undo}` : ''}`}
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -817,55 +790,120 @@ export function App() {
               type="button"
               onClick={handleRedo}
               disabled={historyCounts.redo === 0}
-              className="p-1.5 rounded-[5px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] disabled:opacity-30 disabled:hover:bg-transparent transition cursor-pointer disabled:cursor-not-allowed"
-              title="Ponovi promjenu (⌘⇧Z / Ctrl+Y)"
+              className="p-1 rounded-[4px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] disabled:opacity-25 transition cursor-pointer disabled:cursor-not-allowed"
+              title="Ponovi (⌘⇧Z)"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
-            {autoSaveTick > 0 && (
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-1 shrink-0"
-                title="Automatsko čuvanje zadnjeg rada je aktivno"
-              />
-            )}
           </div>
         </div>
 
-        {/* Right: Primary Porsche Actions + Clean Organized "Alati" Studio Dropdown */}
+        {/* Center: Signature Porsche 5-Category Configurator Navigation (01 Parcela .. 05 Investicija) */}
+        <nav
+          aria-label="Konfigurator kategorije"
+          className="hidden lg:flex items-center h-full gap-1 xl:gap-2 shrink-0"
+        >
+          {(
+            [
+              {
+                num: '01',
+                label: 'Parcela',
+                active: !inspectorOpen && currentPhase === 0,
+                onClick: () => {
+                  setInspectorOpen(false);
+                  setConfiguratorOpen(true);
+                  setCurrentPhase(0);
+                },
+              },
+              {
+                num: '02',
+                label: 'Konstrukcija',
+                active: !inspectorOpen && currentPhase >= 1 && currentPhase <= 4,
+                onClick: () => {
+                  setInspectorOpen(false);
+                  setConfiguratorOpen(true);
+                  setCurrentPhase(3);
+                },
+              },
+              {
+                num: '03',
+                label: 'Fasada',
+                active: !inspectorOpen && currentPhase >= 5 && currentPhase <= 7,
+                onClick: () => {
+                  setInspectorOpen(false);
+                  setConfiguratorOpen(true);
+                  setCurrentPhase(7);
+                },
+              },
+              {
+                num: '04',
+                label: 'Okućnica',
+                active: !inspectorOpen && currentPhase === 8,
+                onClick: () => {
+                  setInspectorOpen(false);
+                  setConfiguratorOpen(true);
+                  setCurrentPhase(8);
+                },
+              },
+              {
+                num: '05',
+                label: 'Investicija',
+                active: inspectorOpen,
+                onClick: () => {
+                  setInspectorTab('investor');
+                  setInspectorOpen(true);
+                },
+              },
+            ] as const
+          ).map((nav) => (
+            <button
+              key={nav.num}
+              type="button"
+              onClick={nav.onClick}
+              className={`h-full px-2.5 xl:px-3.5 flex items-center gap-1.5 text-[12px] font-display tracking-[0.02em] border-b-2 transition cursor-pointer whitespace-nowrap ${
+                nav.active
+                  ? 'border-[#D4522E] text-[#141413] font-semibold'
+                  : 'border-transparent text-[#53524D] hover:text-[#141413]'
+              }`}
+            >
+              <span
+                className={`font-mono text-[10.5px] ${
+                  nav.active ? 'text-[#D4522E] font-semibold' : 'opacity-65'
+                }`}
+              >
+                {nav.num}
+              </span>
+              <span>{nav.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Right: Ultra-Clean Porsche Minimal Action Strip (Alati · Lokacija · Elaborat · Tema · Panel) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={() => setShowSiteMap(true)}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] border text-xs font-medium transition cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-xs font-medium transition cursor-pointer ${
               config.siteLocation
-                ? 'border-[#D4522E]/60 bg-[#D4522E]/12 text-[#141413] hover:border-[#D4522E]'
-                : 'border-[#141413]/15 hover:border-[#141413]/40 text-[#141413]'
+                ? 'text-[#141413] bg-[#D4522E]/15 border border-[#D4522E]/45'
+                : 'text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8]'
             }`}
-            title="Stvarna lokacija, DGU katastarska čestica i 3D teren (tipka M)"
+            title="DGU Katastarska čestica i 3D teren (tipka M)"
           >
             <MapPin className="w-3.5 h-3.5 text-[#D4522E]" />
-            <span className="hidden md:inline max-w-[115px] truncate">
+            <span className="hidden xl:inline max-w-[100px] truncate">
               {config.siteLocation
                 ? config.siteLocation.name.replace('Zadar — ', '')
-                : 'Lokacija'}
+                : 'Karta'}
             </span>
           </button>
 
           <button
-            onClick={() => setShowParcelAdvisor(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] bg-[#D4522E] hover:bg-[#E5633E] text-xs font-semibold text-white transition cursor-pointer shadow-xs"
-            title="Automatski elaborat izvodljivosti čestice, radar zamki i 3 gotove 3D varijante (tipka I)"
-          >
-            <Compass className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Izvodljivost</span>
-          </button>
-
-          <button
             onClick={() => setShowFloorplan(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-xs font-medium text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer"
             title="Interaktivni 2D/3D tlocrt (tipka F)"
           >
-            <Grid className="w-3.5 h-3.5 text-[#53524D]" />
-            <span className="hidden xl:inline">2D Tlocrt</span>
+            <Grid className="w-3.5 h-3.5" />
+            <span className="hidden 2xl:inline">Tlocrt</span>
           </button>
 
           {/* STUDIO TOOLS DROPDOWN ("Alati") — Keeps Header Spacious & Zero-Overlap on Every Screen! */}
@@ -1069,36 +1107,41 @@ export function App() {
           </button>
 
           <button
-            onClick={() => setShowShareModal(true)}
-            className="porsche-primary-btn flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] border border-[#141413]/20 bg-[#141413] hover:bg-[#2b2a28] text-xs font-semibold text-[#F6F5F1] transition cursor-pointer"
-            title="Podijeli projekt javnim linkom ili QR kodom (tipka P)"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Podijeli</span>
-          </button>
-
-          <button
             onClick={() => setInspectorOpen((v) => !v)}
-            className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-[5px] text-xs font-semibold transition cursor-pointer border ${
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-xs font-medium transition cursor-pointer ${
               inspectorOpen
-                ? 'porsche-primary-btn bg-[#141413] text-[#F6F5F1] border-transparent'
-                : 'bg-[#F6F5F1] hover:bg-[#EFEDE8] text-[#141413] border-[#141413]/15'
+                ? 'bg-[#D4522E]/15 text-[#141413] border border-[#D4522E]/50'
+                : 'text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8]'
             }`}
-            title="Inženjerski elaborat i troškovnik (tipka E)"
+            title="Inženjerski elaborat, statika i troškovnik (tipka E)"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Elaborat</span>
             {errorCount > 0 && (
-              <span
-                className={`font-mono text-[10px] px-1.5 rounded-full font-semibold ${
-                  inspectorOpen
-                    ? 'bg-[#B42318] text-white'
-                    : 'bg-[#B42318]/15 text-[#B42318]'
-                }`}
-              >
+              <span className="font-mono text-[10px] px-1.5 rounded-full font-semibold bg-[#B42318] text-white">
                 {errorCount}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setShowShareModal(true)}
+            className="p-1.5 rounded-[5px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer"
+            title="Podijeli projekt javnim linkom ili QR kodom (tipka P)"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => setConfiguratorOpen((v) => !v)}
+            className={`hidden md:flex p-1.5 rounded-[5px] transition cursor-pointer ${
+              configuratorOpen && !inspectorOpen
+                ? 'bg-[#EFEDE8] text-[#141413]'
+                : 'text-[#53524D] hover:bg-[#EFEDE8] hover:text-[#141413]'
+            }`}
+            title={configuratorOpen ? 'Sakrij desni panel konfiguratora' : 'Prikaži desni panel konfiguratora'}
+          >
+            <PanelLeft className="w-3.5 h-3.5 rotate-180" />
           </button>
         </div>
       </header>
@@ -1153,8 +1196,8 @@ export function App() {
         </div>
       )}
 
-      {/* PORSCHE-STYLE HORIZONTAL PHASE CONFIGURATOR BAR (All Screens, Zero Clutter) */}
-      <div className="shrink-0 flex items-center gap-1 px-3.5 sm:px-5 bg-[#FCFBF8] border-b border-[#141413]/10 overflow-x-auto no-scrollbar">
+      {/* MOBILE-ONLY PHASE RAIL (< md) — Desktop uses the clean single 56px Porsche header! */}
+      <div className="flex md:hidden shrink-0 items-center gap-1 px-3 bg-[#FCFBF8] border-b border-[#141413]/10 overflow-x-auto no-scrollbar">
         {PHASES.map((p) => {
           const status = getPhaseStatus(p.id);
           const locked = !canEnterPhase(p.id);
@@ -1168,27 +1211,18 @@ export function App() {
                 setConfiguratorOpen(true);
                 if (mobilePane === 'engineering') setMobilePane('materials');
               }}
-              className={`relative px-3 py-2.5 text-[11px] font-display uppercase tracking-[0.08em] whitespace-nowrap flex items-center gap-1.5 transition border-b-2 ${
+              className={`relative px-2.5 py-2 text-[11px] font-display uppercase tracking-[0.06em] whitespace-nowrap flex items-center gap-1 transition border-b-2 ${
                 locked
                   ? 'border-transparent text-[#7A7972]/40 cursor-not-allowed'
                   : active
                     ? 'border-[#D4522E] text-[#141413] font-semibold cursor-pointer'
-                    : 'border-transparent text-[#53524D] hover:text-[#141413] cursor-pointer'
+                    : 'border-transparent text-[#53524D] cursor-pointer'
               }`}
             >
-              <span
-                className={`font-mono text-[10px] ${
-                  active ? 'text-[#D4522E] font-bold' : 'opacity-65'
-                }`}
-              >
-                0{p.id}
-              </span>
+              <span className="font-mono text-[10px]">0{p.id}</span>
               <span>{p.shortTitle}</span>
               {status === 'error' && !locked && (
                 <span className="w-1.5 h-1.5 rounded-full bg-[#B42318]" />
-              )}
-              {status === 'warning' && !locked && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[#9A5807]" />
               )}
             </button>
           );
@@ -1196,31 +1230,10 @@ export function App() {
       </div>
 
       {/* ===================================================================== */}
-      {/* DESKTOP & TABLET SPATIAL WORKSPACE (md+)                              */}
+      {/* DESKTOP PORSCHE CONFIGURATOR WORKSPACE: 3D STAGE LEFT + DRAWER RIGHT  */}
       {/* ===================================================================== */}
       <main className="hidden md:flex flex-1 min-h-0 relative overflow-hidden">
-        {/* LEFT PHASE CONFIGURATOR: Docked on lg+, Slide-Over on md tablet */}
-        {configuratorOpen && (
-          <aside className="w-[360px] xl:w-[376px] shrink-0 h-full border-r border-[#141413]/10 z-20 lg:relative absolute inset-y-0 left-0 shadow-xl lg:shadow-none">
-            <PhaseConfigurator
-              config={config}
-              activePhase={currentPhase}
-              mode={mode}
-              allChecks={allChecks}
-              onChangePhase={setCurrentPhase}
-              onUpdateConfig={handleUpdateConfig}
-              onOpenFloorplan={() => setShowFloorplan(true)}
-              onOpenSiteMap={() => setShowSiteMap(true)}
-              onOpenLandScout={() => setShowLandScout(true)}
-              onOpenComplex={() => setShowComplex(true)}
-              onOpenInvestor={() => handleOpenInspectorTab('investor')}
-              onOpenSolarRoi={() => setShowSolarRoi(true)}
-              onOpenCutAndFill={() => setShowCutAndFill(true)}
-            />
-          </aside>
-        )}
-
-        {/* HERO FULL-BLEED 3D ARCHITECTURAL STAGE */}
+        {/* HERO FULL-BLEED 3D ARCHITECTURAL STAGE (LEFT — 75% OF VIEWPORT!) */}
         <section className="flex-1 min-w-0 h-full relative">
           <Viewport3D
             config={config}
@@ -1237,6 +1250,7 @@ export function App() {
             onOpenInspectorTab={handleOpenInspectorTab}
             onJumpToPhase={(p) => {
               setTimelapsePlaying(false);
+              setInspectorOpen(false);
               setCurrentPhase(p);
               setConfiguratorOpen(true);
             }}
@@ -1254,56 +1268,75 @@ export function App() {
           />
         </section>
 
-        {/* RIGHT SLIDE-OVER ENGINEERING INSPECTOR DRAWER */}
-        {inspectorOpen && (
-          <aside className="w-[420px] xl:w-[448px] h-full absolute inset-y-0 right-0 z-25 border-l border-[#141413]/12 shadow-2xl">
-            <EngineeringDashboard
-              config={config}
-              structural={structural}
-              physics={physics}
-              bom={bom}
-              activeTab={inspectorTab}
-              zadarZone={zadarZone}
-              includePermits={includePermits}
-              priceOverridesCount={Object.keys(priceOverrides).length}
-              onChangeZadarZone={setZadarZone}
-              onToggleIncludePermits={setIncludePermits}
-              onUpdateUnitPrice={(code, val) =>
-                setPriceOverrides((prev) => ({ ...prev, [code]: val }))
-              }
-              onResetUnitPrices={() => setPriceOverrides({})}
-              onImportUnitPrices={(overrides, zone) => {
-                setPriceOverrides(overrides);
-                if (zone) setZadarZone(zone);
-              }}
-              onUpdateConfig={handleUpdateConfig}
-              cashflowAssumptions={cashflowAssumptions}
-              onOpenCashflow={() => setShowCashflow(true)}
-              onOpenTender={() => setShowTender(true)}
-              onOpenComplex={() => setShowComplex(true)}
-              onOpenLandScout={() => setShowLandScout(true)}
-              onOpenOptimizer={() => setShowOptimizer(true)}
-              onOpenSolarRoi={() => setShowSolarRoi(true)}
-              onOpenZadarPermits={() => setShowZadarPermits(true)}
-              onOpenLayerExplorer={(assembly = 'wall') =>
-                setLayerExplorerState({ open: true, initialAssembly: assembly })
-              }
-              onOpenBankDossier={() => setShowBankDossier(true)}
-              onOpenCutAndFill={() => setShowCutAndFill(true)}
-              onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
-              onOpenTaxCalculator={() => setShowTaxCalc(true)}
-              onOpenSubdivision={() => setShowSubdivision(true)}
-              onChangeTab={setInspectorTab}
-              onJumpToPhase={(p) => {
-                setCurrentPhase(p);
-                setConfiguratorOpen(true);
-              }}
-              onCaptureRenderPng={(upscale) =>
-                viewportActionsRef.current?.captureRenderPng(upscale) ?? null
-              }
-              onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
-              onClose={() => setInspectorOpen(false)}
-            />
+        {/* PORSCHE RIGHT-HAND CONFIGURATOR / INSPECTOR STUDIO DRAWER */}
+        {(configuratorOpen || inspectorOpen) && (
+          <aside className="w-[376px] xl:w-[404px] shrink-0 h-full border-l border-[#141413]/12 z-20 flex flex-col bg-[#FCFBF8]">
+            {inspectorOpen ? (
+              <EngineeringDashboard
+                config={config}
+                structural={structural}
+                physics={physics}
+                bom={bom}
+                activeTab={inspectorTab}
+                zadarZone={zadarZone}
+                includePermits={includePermits}
+                priceOverridesCount={Object.keys(priceOverrides).length}
+                onChangeZadarZone={setZadarZone}
+                onToggleIncludePermits={setIncludePermits}
+                onUpdateUnitPrice={(code, val) =>
+                  setPriceOverrides((prev) => ({ ...prev, [code]: val }))
+                }
+                onResetUnitPrices={() => setPriceOverrides({})}
+                onImportUnitPrices={(overrides, zone) => {
+                  setPriceOverrides(overrides);
+                  if (zone) setZadarZone(zone);
+                }}
+                onUpdateConfig={handleUpdateConfig}
+                cashflowAssumptions={cashflowAssumptions}
+                onOpenCashflow={() => setShowCashflow(true)}
+                onOpenTender={() => setShowTender(true)}
+                onOpenComplex={() => setShowComplex(true)}
+                onOpenLandScout={() => setShowLandScout(true)}
+                onOpenOptimizer={() => setShowOptimizer(true)}
+                onOpenSolarRoi={() => setShowSolarRoi(true)}
+                onOpenZadarPermits={() => setShowZadarPermits(true)}
+                onOpenLayerExplorer={(assembly = 'wall') =>
+                  setLayerExplorerState({ open: true, initialAssembly: assembly })
+                }
+                onOpenBankDossier={() => setShowBankDossier(true)}
+                onOpenCutAndFill={() => setShowCutAndFill(true)}
+                onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
+                onOpenTaxCalculator={() => setShowTaxCalc(true)}
+                onOpenSubdivision={() => setShowSubdivision(true)}
+                onChangeTab={setInspectorTab}
+                onJumpToPhase={(p) => {
+                  setInspectorOpen(false);
+                  setCurrentPhase(p);
+                  setConfiguratorOpen(true);
+                }}
+                onCaptureRenderPng={(upscale) =>
+                  viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+                }
+                onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
+                onClose={() => setInspectorOpen(false)}
+              />
+            ) : (
+              <PhaseConfigurator
+                config={config}
+                activePhase={currentPhase}
+                mode={mode}
+                allChecks={allChecks}
+                onChangePhase={setCurrentPhase}
+                onUpdateConfig={handleUpdateConfig}
+                onOpenFloorplan={() => setShowFloorplan(true)}
+                onOpenSiteMap={() => setShowSiteMap(true)}
+                onOpenLandScout={() => setShowLandScout(true)}
+                onOpenComplex={() => setShowComplex(true)}
+                onOpenInvestor={() => handleOpenInspectorTab('investor')}
+                onOpenSolarRoi={() => setShowSolarRoi(true)}
+                onOpenCutAndFill={() => setShowCutAndFill(true)}
+              />
+            )}
           </aside>
         )}
       </main>

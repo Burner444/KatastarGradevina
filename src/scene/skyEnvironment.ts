@@ -183,12 +183,12 @@ export function createSkyEnvironmentRig(scene: THREE.Scene): SkyEnvironmentRig {
     lastSunDir.copy(dir);
     skyUniforms['sunPosition'].value.copy(dir);
 
-    // Dynamically tune atmospheric scattering & warm cloud tinting at Golden Hour
+    // Dynamically tune atmospheric scattering for rich Adriatic blue sky & golden hour
     const isGolden = elevationDeg < 22;
-    skyUniforms['turbidity'].value = isGolden ? 6.5 : 2.8;
-    skyUniforms['rayleigh'].value = isGolden ? 2.4 : 1.55;
-    skyUniforms['mieCoefficient'].value = isGolden ? 0.008 : 0.004;
-    skyUniforms['mieDirectionalG'].value = isGolden ? 0.88 : 0.8;
+    skyUniforms['turbidity'].value = isGolden ? 6.2 : 1.75;
+    skyUniforms['rayleigh'].value = isGolden ? 2.6 : 2.55;
+    skyUniforms['mieCoefficient'].value = isGolden ? 0.008 : 0.003;
+    skyUniforms['mieDirectionalG'].value = isGolden ? 0.88 : 0.78;
 
     cloudMat.color.set(isGolden ? '#ffdfb8' : '#f4f8ff');
   };

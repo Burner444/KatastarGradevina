@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  Check,
   ChevronDown,
   Grid,
   Layers,
@@ -12,6 +13,7 @@ import {
   Scale,
   Sun,
 } from 'lucide-react';
+import { MaterialSwatchThumb, type SwatchVisualKind } from './MaterialSwatchThumb';
 import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
 import { getDefaultMultiUnitConfig } from '../engine/investor';
 import {
@@ -128,22 +130,22 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[#FCFBF8] text-[#141413]">
-      {/* PORSCHE CONFIGURATOR PHASE HEADER */}
-      <div className="px-6 pt-5 pb-4 border-b border-[#141413]/10">
-        <div className="flex items-center justify-between">
-          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#D4522E] font-semibold">
-            Faza 0{currentPhaseInfo.id} / 08
+      {/* PORSCHE RIGHT-HAND CONFIGURATOR HEADER + SUB-PHASE SWITCHER */}
+      <div className="px-5 pt-4 pb-3.5 border-b border-[#141413]/10">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7A7972] font-semibold">
+            Konfiguracija objekta · F0{currentPhaseInfo.id}
           </span>
           {currentPhaseIssues.length === 0 ? (
-            <span className="px-2 py-0.5 rounded-[3px] bg-[#1B6B40]/12 text-[10px] font-mono uppercase tracking-[0.08em] text-[#1B6B40] font-semibold">
+            <span className="px-2 py-0.5 rounded-[3px] bg-[#1B6B40]/15 text-[10px] font-mono uppercase tracking-[0.08em] text-[#1B6B40] font-semibold">
               Norma OK
             </span>
           ) : (
             <span
               className={`px-2 py-0.5 rounded-[3px] text-[10px] font-mono uppercase tracking-[0.08em] font-semibold ${
                 currentPhaseErrors.length > 0
-                  ? 'bg-[#B42318]/12 text-[#B42318]'
-                  : 'bg-[#9A5807]/12 text-[#9A5807]'
+                  ? 'bg-[#B42318]/15 text-[#B42318]'
+                  : 'bg-[#9A5807]/15 text-[#9A5807]'
               }`}
             >
               {currentPhaseErrors.length > 0
@@ -153,20 +155,56 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
           )}
         </div>
 
-        <h2 className="mt-2 font-display text-[19px] font-semibold uppercase tracking-[0.02em] text-[#141413] leading-snug">
+        <h2 className="mt-1.5 font-display text-[17px] font-semibold tracking-[0.01em] text-[#141413] leading-snug">
           {currentPhaseInfo.title}
         </h2>
-        <p className="mt-1 text-xs text-[#53524D] leading-relaxed">
-          {currentPhaseInfo.description}
-        </p>
 
-        {/* Precision Phase Progress Bar */}
-        <div className="mt-3.5 h-[2px] w-full bg-[#141413]/10 rounded-full overflow-hidden">
-          <div
-            className="h-full bg-[#D4522E] transition-all duration-300"
-            style={{ width: `${Math.round(((currentPhaseInfo.id + 1) / 9) * 100)}%` }}
-          />
-        </div>
+        {/* Compact Sub-Phase Pills for Full F0..F8 Engineering Control Inside Porsche Categories */}
+        {activePhase >= 1 && activePhase <= 4 && (
+          <div className="mt-3 grid grid-cols-4 gap-1">
+            {[
+              [1, 'Temelji'],
+              [2, 'Hidro'],
+              [3, 'Zidovi'],
+              [4, 'Ploče'],
+            ].map(([pid, lbl]) => (
+              <button
+                key={pid as number}
+                type="button"
+                onClick={() => onChangePhase(pid as number)}
+                className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition cursor-pointer border ${
+                  activePhase === pid
+                    ? 'border-[#D4522E] bg-[#D4522E]/15 text-[#141413] font-semibold'
+                    : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/30'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        )}
+        {activePhase >= 5 && activePhase <= 7 && (
+          <div className="mt-3 grid grid-cols-3 gap-1.5">
+            {[
+              [5, 'Krov & Pokrov'],
+              [6, 'Stolarija'],
+              [7, 'Fasada & Stil'],
+            ].map(([pid, lbl]) => (
+              <button
+                key={pid as number}
+                type="button"
+                onClick={() => onChangePhase(pid as number)}
+                className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition cursor-pointer border ${
+                  activePhase === pid
+                    ? 'border-[#D4522E] bg-[#D4522E]/15 text-[#141413] font-semibold'
+                    : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/30'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Contextual Validation Strip — ONLY rendered when an actual issue exists */}
         {currentPhaseIssues.length > 0 && (
@@ -1080,28 +1118,41 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
               summary={`${MASONRY_CATALOG[config.masonry].thicknessMm} mm`}
               defaultOpen
             >
-              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
-                {Object.values(MASONRY_CATALOG).map((m) => (
-                  <SpecOptionRow
-                    key={m.id}
-                    selected={config.masonry === m.id}
-                    swatchHex={m.colorHex}
-                    danger={!m.isLoadBearingApproved}
-                    title={m.name}
-                    subtitle={`${m.brand} · λ=${m.lambda} · f_k=${m.fkMpa} MPa · R_w=${m.rwDb} dB`}
-                    rightPrimary={`${m.thicknessMm} mm`}
-                    rightSecondary={`${m.priceEurM2} €/m²`}
-                    onClick={() => {
-                      const patch: Partial<BuildingConfig> = { masonry: m.id as MasonryId };
-                      if (m.requiresPrecisionMortar && config.mortar === 'cement_m5') {
-                        patch.mortar = 'dryfix_thin';
-                      } else if (!m.requiresPrecisionMortar && config.mortar === 'dryfix_thin') {
-                        patch.mortar = 'cement_m5';
-                      }
-                      onUpdateConfig(patch);
-                    }}
-                  />
-                ))}
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                {Object.values(MASONRY_CATALOG).map((m) => {
+                  const visual: SwatchVisualKind =
+                    m.category === 'clay_brick'
+                      ? 'brick_porotherm'
+                      : m.category === 'aac_ytong'
+                        ? 'ytong'
+                        : m.category === 'clt_timber'
+                          ? 'clt_wood'
+                          : m.category === 'timber_frame'
+                            ? 'timber_frame'
+                            : m.category === 'steel_pir'
+                              ? 'steel_hall'
+                              : 'concrete_ab';
+                  return (
+                    <PorscheSwatchCard
+                      key={m.id}
+                      selected={config.masonry === m.id}
+                      danger={!m.isLoadBearingApproved}
+                      visual={visual}
+                      title={m.name.split(' (')[0]}
+                      priceLabel={`${m.priceEurM2} €/m²`}
+                      metaLabel={`${m.thicknessMm} mm · λ ${m.lambda}`}
+                      onClick={() => {
+                        const patch: Partial<BuildingConfig> = { masonry: m.id as MasonryId };
+                        if (m.requiresPrecisionMortar && config.mortar === 'cement_m5') {
+                          patch.mortar = 'dryfix_thin';
+                        } else if (!m.requiresPrecisionMortar && config.mortar === 'dryfix_thin') {
+                          patch.mortar = 'cement_m5';
+                        }
+                        onUpdateConfig(patch);
+                      }}
+                    />
+                  );
+                })}
               </div>
             </SpecGroup>
 
@@ -1387,18 +1438,26 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
               summary={WINDOW_PROFILES[config.windowProfile].material}
               defaultOpen
             >
-              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
-                {Object.values(WINDOW_PROFILES).map((wp) => (
-                  <SpecOptionRow
-                    key={wp.id}
-                    selected={config.windowProfile === wp.id}
-                    title={wp.name}
-                    subtitle={`${wp.material} · ${wp.chambersOrBreak} · Max raspon ${wp.maxSpanWidthM} m`}
-                    rightPrimary={`U_f ${wp.uf}`}
-                    rightSecondary={`≤ ${wp.maxGlazingMm} mm`}
-                    onClick={() => onUpdateConfig({ windowProfile: wp.id as WindowProfileId })}
-                  />
-                ))}
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                {Object.values(WINDOW_PROFILES).map((wp) => {
+                  const visual: SwatchVisualKind =
+                    wp.material === 'ALU'
+                      ? 'window_alu'
+                      : wp.material.includes('Drvo')
+                        ? 'window_wood_alu'
+                        : 'window_pvc';
+                  return (
+                    <PorscheSwatchCard
+                      key={wp.id}
+                      selected={config.windowProfile === wp.id}
+                      visual={visual}
+                      title={wp.name.split(' (')[0]}
+                      priceLabel={`${wp.priceEurM2Frame} €/m²`}
+                      metaLabel={`${wp.material} · U_f ${wp.uf}`}
+                      onClick={() => onUpdateConfig({ windowProfile: wp.id as WindowProfileId })}
+                    />
+                  );
+                })}
               </div>
             </SpecGroup>
 
@@ -1485,32 +1544,149 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
           </>
         )}
 
-        {/* ================= PHASE 7: FACADE (ETICS / VENTILATED) ================= */}
+        {/* ================= PHASE 7: FACADE & SIGNATURE PORSCHE 2x2 MATERIALS ================= */}
         {activePhase === 7 && (
           <>
+            {/* HERO PORSCHE 2x2 VISUAL QUICK-CONFIG CARDS */}
+            <SpecGroup title="Fasada & Materijali" defaultOpen>
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <PorscheSwatchCard
+                  selected={config.masonry === 'porotherm_25_profi'}
+                  visual="brick_porotherm"
+                  title="Porotherm 25"
+                  priceLabel="Standard"
+                  metaLabel="Wienerberger · 0 €"
+                  onClick={() =>
+                    onUpdateConfig({
+                      masonry: 'porotherm_25_profi',
+                      mortar: 'dryfix_thin',
+                    })
+                  }
+                />
+                <PorscheSwatchCard
+                  selected={
+                    Boolean(config.mediterraneanGarden?.enabled) &&
+                    config.mediterraneanGarden?.fenceStyle === 'dry_stone'
+                  }
+                  visual="stone_benkovac"
+                  title="Benkovački kamen"
+                  priceLabel="+12.400 €"
+                  metaLabel="Suhozid & kameni sokl"
+                  onClick={() => {
+                    const prevMg = config.mediterraneanGarden ?? {
+                      enabled: true,
+                      fenceStyle: 'dry_stone',
+                      hasSlidingGate: true,
+                      gateOpen: true,
+                      hasOlivesAndLavender: true,
+                      hasOutdoorShower: true,
+                      hasSunLoungers: true,
+                      hasSummerKitchen: true,
+                    };
+                    onUpdateConfig({
+                      mediterraneanGarden: {
+                        ...prevMg,
+                        enabled: true,
+                        fenceStyle:
+                          prevMg.fenceStyle === 'dry_stone' ? 'dry_stone_alu' : 'dry_stone',
+                      },
+                    });
+                  }}
+                />
+                <PorscheSwatchCard
+                  selected={
+                    config.windowProfile === 'schuco_aws75' ||
+                    config.windowProfile === 'schuco_aws90'
+                  }
+                  visual="window_alu"
+                  title="Schüco ALU 75"
+                  priceLabel="+18.900 €"
+                  metaLabel="Troslojno IZO · RAL 7016"
+                  onClick={() =>
+                    onUpdateConfig({
+                      windowProfile:
+                        config.windowProfile === 'schuco_aws75'
+                          ? 'rehau_synego'
+                          : 'schuco_aws75',
+                      glazing: 'triple_solar_control',
+                      windowColor: 'anthracite_7016',
+                    })
+                  }
+                />
+                <PorscheSwatchCard
+                  selected={Boolean(config.hasPool && config.hasPergola)}
+                  visual="pool_pergola"
+                  title="Bazen & Pergola"
+                  priceLabel="+34.500 €"
+                  metaLabel="AB bazen + ALU lamele"
+                  onClick={() => {
+                    const nextOn = !(config.hasPool && config.hasPergola);
+                    onUpdateConfig({ hasPool: nextOn, hasPergola: nextOn });
+                  }}
+                />
+              </div>
+
+              {/* Signature Porsche Quick Toggle Rows right below 2x2 Grid */}
+              <div className="mt-4 pt-3 border-t border-[#141413]/10 space-y-3">
+                <ToggleRow
+                  label={`Toplinska izolacija (${config.facadeInsulation === 'none' ? '0' : Math.round(config.facadeInsulationThicknessMm / 10)} cm)`}
+                  description="Kamena vuna / grafitni EPS za A+ nZEB certifikat"
+                  checked={config.facadeInsulation !== 'none'}
+                  onChange={(on) =>
+                    onUpdateConfig({
+                      facadeInsulation: on ? 'rockwool_frontrock' : 'none',
+                      facadeInsulationThicknessMm: on ? 160 : 0,
+                    })
+                  }
+                />
+                <ToggleRow
+                  label="Ventilirana HPL fasada"
+                  description="Arhitektonske fasadne ploče na ALU potkonstrukciji"
+                  checked={config.facadeInsulation === 'ventilated_hpl'}
+                  onChange={(on) =>
+                    onUpdateConfig({
+                      facadeInsulation: on ? 'ventilated_hpl' : 'rockwool_frontrock',
+                    })
+                  }
+                />
+              </div>
+            </SpecGroup>
+
             <SpecGroup
-              title="Toplinska ovojnica (ETICS / Ventilirana)"
+              title="Sustav toplinske ovojnice"
               summary={
                 config.facadeInsulation === 'none'
                   ? 'Bez izolacije'
                   : `${config.facadeInsulationThicknessMm} mm · ${FACADE_INSULATIONS[config.facadeInsulation].fireClass}`
               }
-              defaultOpen
+              defaultOpen={false}
             >
               <div className="space-y-4 pt-2">
-                <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8">
-                  {Object.values(FACADE_INSULATIONS).map((fi) => (
-                    <SpecOptionRow
-                      key={fi.id}
-                      selected={config.facadeInsulation === fi.id}
-                      swatchHex={fi.colorHex}
-                      title={fi.name}
-                      subtitle={`${fi.brand} — ${fi.description}`}
-                      rightPrimary={`Požar ${fi.fireClass}`}
-                      rightSecondary={`λ ${fi.lambda} · ${fi.rwBonusDb >= 0 ? '+' : ''}${fi.rwBonusDb} dB`}
-                      onClick={() => onUpdateConfig({ facadeInsulation: fi.id as FacadeInsulationId })}
-                    />
-                  ))}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {Object.values(FACADE_INSULATIONS).map((fi) => {
+                    const visual: SwatchVisualKind =
+                      fi.id === 'ventilated_hpl'
+                        ? 'facade_hpl'
+                        : fi.id === 'rockwool_frontrock'
+                          ? 'insulation_rockwool'
+                          : fi.id === 'eps_graphite_031' || fi.id === 'baumit_open_reflect'
+                            ? 'insulation_graphite'
+                            : fi.id === 'eps_white_70'
+                              ? 'insulation_eps'
+                              : 'facade_render';
+                    return (
+                      <PorscheSwatchCard
+                        key={fi.id}
+                        selected={config.facadeInsulation === fi.id}
+                        visual={visual}
+                        colorHex={fi.colorHex}
+                        title={fi.name.split(' (')[0]}
+                        priceLabel={`${fi.priceEurM2Base} €/m²`}
+                        metaLabel={`λ ${fi.lambda} · ${fi.fireClass}`}
+                        onClick={() => onUpdateConfig({ facadeInsulation: fi.id as FacadeInsulationId })}
+                      />
+                    );
+                  })}
                 </div>
 
                 {config.facadeInsulation !== 'none' && (
@@ -1569,10 +1745,67 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
           </>
         )}
 
-        {/* ================= PHASE 8: INTERIOR & HVAC ================= */}
+        {/* ================= PHASE 8: MEDITERRANEAN EXTERIOR, POOL, SOLAR & INTERIOR ================= */}
         {activePhase === 8 && (
           <>
-            <SpecGroup title="Unutarnje žbukanje zidova" defaultOpen>
+            <SpecGroup title="Mediteranska okućnica & Bazen (2×2)" defaultOpen>
+              {(() => {
+                const mg: MediterraneanGardenConfig = config.mediterraneanGarden ?? {
+                  enabled: true,
+                  fenceStyle: 'dry_stone_alu',
+                  hasSlidingGate: true,
+                  gateOpen: true,
+                  hasOlivesAndLavender: true,
+                  hasOutdoorShower: true,
+                  hasSunLoungers: true,
+                  hasSummerKitchen: true,
+                };
+                const patchMg = (p: Partial<MediterraneanGardenConfig>) =>
+                  onUpdateConfig({ mediterraneanGarden: { ...mg, enabled: true, ...p } });
+                return (
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <PorscheSwatchCard
+                      selected={Boolean(config.hasPool)}
+                      visual="pool_pergola"
+                      title="Bazen & Sunčalište"
+                      priceLabel="+32.000 €"
+                      metaLabel={`${config.poolLengthM ?? 8.5}×${config.poolWidthM ?? 4.0} m · Mozaik`}
+                      onClick={() => onUpdateConfig({ hasPool: !config.hasPool })}
+                    />
+                    <PorscheSwatchCard
+                      selected={mg.enabled && mg.fenceStyle === 'dry_stone'}
+                      visual="garden_suhozid"
+                      title="Zadarski suhozid"
+                      priceLabel="245 €/m'"
+                      metaLabel="Benkovački kamen 1.35m"
+                      onClick={() =>
+                        patchMg({
+                          fenceStyle: mg.fenceStyle === 'dry_stone' ? 'dry_stone_alu' : 'dry_stone',
+                        })
+                      }
+                    />
+                    <PorscheSwatchCard
+                      selected={mg.enabled && mg.hasSlidingGate}
+                      visual="sliding_gate"
+                      title="Klizna kapija"
+                      priceLabel="+5.600 €"
+                      metaLabel="Motor + portafon + LED"
+                      onClick={() => patchMg({ hasSlidingGate: !mg.hasSlidingGate })}
+                    />
+                    <PorscheSwatchCard
+                      selected={mg.enabled && mg.hasSummerKitchen}
+                      visual="komin_bbq"
+                      title="Dalmatinski komin"
+                      priceLabel="+7.800 €"
+                      metaLabel="Ljetna kuhinja & roštilj"
+                      onClick={() => patchMg({ hasSummerKitchen: !mg.hasSummerKitchen })}
+                    />
+                  </div>
+                );
+              })()}
+            </SpecGroup>
+
+            <SpecGroup title="Unutarnje žbukanje zidova" defaultOpen={false}>
               <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
                 {Object.values(INTERIOR_PLASTERS).map((ip) => (
                   <SpecOptionRow
@@ -1755,6 +1988,63 @@ const SpecGroup: React.FC<{
     </section>
   );
 };
+
+/* ---------- Porsche Configurator 2×2 Visual Swatch Card ---------- */
+const PorscheSwatchCard: React.FC<{
+  selected: boolean;
+  visual: SwatchVisualKind;
+  colorHex?: string;
+  title: string;
+  priceLabel?: string;
+  metaLabel?: string;
+  danger?: boolean;
+  onClick: () => void;
+}> = ({ selected, visual, colorHex, title, priceLabel, metaLabel, danger, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`porsche-swatch group relative flex flex-col overflow-hidden rounded-[7px] text-left border transition cursor-pointer ${
+      selected
+        ? danger
+          ? 'border-[#B42318] bg-[#B42318]/10 ring-1 ring-[#B42318]/40'
+          : 'border-[#D4522E] bg-[#F6F5F1] ring-1 ring-[#D4522E]/40 shadow-md'
+        : 'border-[#141413]/12 bg-[#F6F5F1] hover:border-[#141413]/35'
+    }`}
+  >
+    {/* Top Visual Material Thumbnail */}
+    <div className="relative w-full h-[84px] overflow-hidden border-b border-[#141413]/10">
+      <MaterialSwatchThumb
+        kind={visual}
+        colorHex={colorHex}
+        className="w-full h-full group-hover:scale-105 transition-transform duration-300"
+      />
+      {selected && (
+        <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-[#D4522E] text-white flex items-center justify-center shadow-md">
+          <Check className="w-3 h-3 stroke-[3]" />
+        </span>
+      )}
+    </div>
+
+    {/* Bottom Precision Spec Caption */}
+    <div className="p-2.5 space-y-0.5">
+      <div
+        className={`font-display text-[12px] font-semibold leading-tight truncate ${
+          danger ? 'text-[#B42318]' : 'text-[#141413]'
+        }`}
+      >
+        {title}
+      </div>
+      {priceLabel && (
+        <div className="font-mono text-[10.5px] font-semibold text-[#53524D] leading-tight">
+          {priceLabel}
+        </div>
+      )}
+      {metaLabel && (
+        <div className="text-[9.5px] text-[#7A7972] truncate leading-tight">{metaLabel}</div>
+      )}
+    </div>
+  </button>
+);
 
 const SpecOptionRow: React.FC<{
   selected: boolean;
