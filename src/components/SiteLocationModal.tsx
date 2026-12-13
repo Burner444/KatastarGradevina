@@ -13,6 +13,7 @@ import {
   Navigation,
   PenTool,
   RotateCcw,
+  Scissors,
   Search,
   Sparkles,
   Wand2,
@@ -74,6 +75,7 @@ interface SiteLocationModalProps {
     site: SiteLocationConfig,
     options: { syncSlope: boolean; syncZoneAndClimate: boolean },
   ) => void;
+  onOpenSubdivision?: (site: SiteLocationConfig) => void;
   onClose: () => void;
 }
 
@@ -155,6 +157,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   onApplySite,
   onClearSite,
   onOpenParcelAdvisor,
+  onOpenSubdivision,
   onClose,
 }) => {
   const [draft, setDraft] = useState<SiteLocationConfig>(() => buildInitialSite(config));
@@ -1547,6 +1550,20 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded-[3px] bg-[#B8502A] text-white shrink-0">
                     1-KLIK
                   </span>
+                </button>
+              )}
+
+              {onOpenSubdivision && (
+                <button
+                  type="button"
+                  onClick={() => onOpenSubdivision(draft)}
+                  className="w-full py-1.5 px-3 rounded-[5px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/18 hover:border-[#B8502A] text-[#141413] text-[11px] font-medium flex items-center justify-between gap-2 transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Scissors className="w-3.5 h-3.5 text-[#B8502A] shrink-0" />
+                    <span>Parcelacija (2–4 vile) ili Okrupnjavanje 2 čestice</span>
+                  </span>
+                  <span className="font-mono text-[9.5px] text-[#7A7972] shrink-0">U</span>
                 </button>
               )}
             </section>

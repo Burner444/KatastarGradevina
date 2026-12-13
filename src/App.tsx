@@ -35,6 +35,7 @@ import { LandScoutModal } from './components/LandScoutModal';
 import { LayerExplorerModal } from './components/LayerExplorerModal';
 import { OptimizerModal } from './components/OptimizerModal';
 import { ParcelAdvisorModal } from './components/ParcelAdvisorModal';
+import { ParcelSubdivisionModal } from './components/ParcelSubdivisionModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
 import { ShareProjectModal } from './components/ShareProjectModal';
@@ -146,6 +147,7 @@ export function App() {
   const [showCutAndFill, setShowCutAndFill] = useState(false);
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [showTaxCalc, setShowTaxCalc] = useState(false);
+  const [showSubdivision, setShowSubdivision] = useState(false);
   const [layerExplorerState, setLayerExplorerState] = useState<{
     open: boolean;
     initialAssembly: LayerAssemblyType;
@@ -590,6 +592,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showSubdivision) setShowSubdivision(false);
         else if (showTaxCalc) setShowTaxCalc(false);
         else if (showParcelAdvisor) setShowParcelAdvisor(false);
         else if (showCutAndFill) setShowCutAndFill(false);
@@ -659,6 +662,8 @@ export function App() {
         setShowParcelAdvisor((v) => !v);
       } else if (e.key.toLowerCase() === 'r') {
         setShowTaxCalc((v) => !v);
+      } else if (e.key.toLowerCase() === 'u') {
+        setShowSubdivision((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -685,6 +690,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showSubdivision,
     showTaxCalc,
     showParcelAdvisor,
     showCutAndFill,
@@ -1184,6 +1190,7 @@ export function App() {
               onOpenCutAndFill={() => setShowCutAndFill(true)}
               onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
               onOpenTaxCalculator={() => setShowTaxCalc(true)}
+              onOpenSubdivision={() => setShowSubdivision(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -1296,6 +1303,7 @@ export function App() {
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
                 onOpenTaxCalculator={() => setShowTaxCalc(true)}
+                onOpenSubdivision={() => setShowSubdivision(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -1411,7 +1419,29 @@ export function App() {
             setShowSiteMap(false);
             setShowParcelAdvisor(true);
           }}
+          onOpenSubdivision={(site: SiteLocationConfig) => {
+            handleUpdateConfig({ siteLocation: site });
+            setShowSiteMap(false);
+            setShowSubdivision(true);
+          }}
           onClose={() => setShowSiteMap(false)}
+        />
+      )}
+
+      {/* PARCEL SUBDIVISION (PARCELACIJA) & MERGING (OKRUPNJAVANJE) ON DGU MAP */}
+      {showSubdivision && (
+        <ParcelSubdivisionModal
+          config={config}
+          zadarZone={zadarZone}
+          onApplyStrategyTo3D={(nextCfg, zone) => {
+            setZadarZone(zone);
+            setConfig(structuredClone(nextCfg));
+            setActiveSavedId(null);
+            setCurrentPhase(8);
+            setShowSubdivision(false);
+            setMobilePane('viewport');
+          }}
+          onClose={() => setShowSubdivision(false)}
         />
       )}
 
