@@ -57,6 +57,7 @@ import {
   getYtongTexture,
 } from './textures';
 import { uValueToThermalColor } from './thermalColors';
+import { instantiateJoineryGlb, type JoineryGlbKind } from './joineryGlbLoader';
 
 export interface BuiltSceneHandles {
   root: THREE.Group;
@@ -70,6 +71,7 @@ export interface BuiltSceneHandles {
   windParticles: THREE.Mesh[];
   stressPulses: THREE.Mesh[];
   waterBumpTextures: THREE.CanvasTexture[];
+  joineryMixers: THREE.AnimationMixer[];
   totalHeightM: number;
   dispose: () => void;
 }
@@ -212,6 +214,8 @@ export function buildBuildingScene(
 
   // Material factory respecting X-Ray, Thermal & Section Clipping!
   const waterBumpTextures: THREE.CanvasTexture[] = [];
+  const joineryMixers: THREE.AnimationMixer[] = [];
+  const joineryDisposers: Array<() => void> = [];
   const makeMat = (opts: {
     color?: string | number;
     map?: THREE.Texture;
@@ -1405,6 +1409,14 @@ export function buildBuildingScene(
               matWindowFrame,
               matGlass,
               trackGeom,
+              {
+                useGlb: !isXray && !isThermal,
+                preferAlu: winProfile.material.toUpperCase().includes('ALU'),
+                activeClips,
+                isNightLed,
+                joineryMixers,
+                companionDisposers: joineryDisposers,
+              },
             );
             // Position opening in wall plane
             const groupHolder = new THREE.Group();
@@ -3527,7 +3539,7 @@ export function buildBuildingScene(
           ? -(W / 2 + (config.garageWidthM ?? 4.2) * 0.5)
           : W / 2 + (config.garageWidthM ?? 4.2) * 0.5
         : Math.min(W / 2 - 0.6, 1.5);
-      const carZ = -(L / 2 + facadeInsT + 3.45);
+      const carZ = -(L / 2 + facadeInsT + 3.05);
       const carGroundY = terrainElevationAt(
         carX,
         carZ,
@@ -4641,11 +4653,13 @@ export function buildBuildingScene(
     windParticles,
     stressPulses,
     waterBumpTextures,
+    joineryMixers,
     totalHeightM,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const t of waterBumpTextures) t.dispose();
+      for (const fn of joineryDisposers) fn();
       for (const fn of companionDisposers) fn();
     },
   };
@@ -4686,7 +4700,7 @@ function buildArchitecturalEnvironment(
   const extraSouth =
     (config.hasPool ? (config.poolWidthM ?? 4.0) + 5.2 : 0) +
     (config.hasLWing ? (config.lWingLengthM ?? 4.5) * 0.7 : 0);
-  const parcelZ = Math.min(halfT - 2.4, L / 2 + Math.max(5.4, extraSouth));
+  const parcelZ = Math.min(halfT - 2.4, L / 2 + Math.max(7.0, extraSouth));
   const roadZ = -(parcelZ + 2.4);
 
   const elev = (x: number, z: number) =>
@@ -5423,22 +5437,52 @@ function buildWindowAssembly(
   frameMat: THREE.Material,
   glassMat: THREE.Material,
   trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
+  glbOpts?: {
+    useGlb: boolean;
+    preferAlu: boolean;
+    activeClips: THREE.Plane[];
+    isNightLed: boolean;
+    joineryMixers: THREE.AnimationMixer[];
+    companionDisposers: (() => void)[];
+  },
 ): THREE.Group {
   const g = new THREE.Group();
   const fThick = 0.085;
   const fDepth = Math.max(0.11, wallT * 0.45);
   const zPos = wallT * 0.15;
 
-  // Perimeter frame bars
-  const topBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
-  topBar.position.set(0, height - fThick / 2, zPos);
-  const botBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
-  botBar.position.set(0, fThick / 2, zPos);
-  const leftBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
-  leftBar.position.set(-width / 2 + fThick / 2, height / 2, zPos);
-  const rightBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
-  rightBar.position.set(width / 2 - fThick / 2, height / 2, zPos);
-  g.add(topBar, botBar, leftBar, rightBar);
+  // Try mounting real Blender-exported animated GLB joinery (Feal TERMO 85 / PVC Deceuninck 76)
+  let usedBlenderGlb = false;
+  if (glbOpts?.useGlb && opening.kind !== 'entrance_door') {
+    const isDoorSized =
+      opening.kind === 'balcony_door' ||
+      opening.kind === 'sliding_wall' ||
+      (opening.sillHeightM <= 0.12 && height >= 1.85);
+    const kind: JoineryGlbKind = glbOpts.preferAlu || isDoorSized ? 'alu' : 'pvc';
+    const inst = instantiateJoineryGlb(kind, width, height, zPos, {
+      clippingPlanes: glbOpts.activeClips,
+      isNightLed: glbOpts.isNightLed,
+    });
+    if (inst) {
+      g.add(inst.group);
+      glbOpts.joineryMixers.push(inst.mixer);
+      glbOpts.companionDisposers.push(inst.dispose);
+      usedBlenderGlb = true;
+    }
+  }
+
+  if (!usedBlenderGlb) {
+    // Perimeter frame bars
+    const topBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
+    topBar.position.set(0, height - fThick / 2, zPos);
+    const botBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
+    botBar.position.set(0, fThick / 2, zPos);
+    const leftBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
+    leftBar.position.set(-width / 2 + fThick / 2, height / 2, zPos);
+    const rightBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
+    rightBar.position.set(width / 2 - fThick / 2, height / 2, zPos);
+    g.add(topBar, botBar, leftBar, rightBar);
+  }
 
   if (opening.kind === 'entrance_door') {
     const leaf = new THREE.Mesh(
@@ -5456,27 +5500,29 @@ function buildWindowAssembly(
     handle.position.set(width * 0.28, height * 0.5, zPos + 0.08);
     g.add(handle);
   } else {
-    // Center mullion for wide windows / sliding glass walls
-    if (width >= 1.55) {
-      const mullions = width >= 3.2 ? 2 : 1;
-      for (let m = 1; m <= mullions; m++) {
-        const mx = -width / 2 + (m * width) / (mullions + 1);
-        const mul = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(fThick * 0.85, height - fThick * 2, fDepth * 0.9)),
-          frameMat,
-        );
-        mul.position.set(mx, height / 2, zPos);
-        g.add(mul);
+    if (!usedBlenderGlb) {
+      // Center mullion for wide windows / sliding glass walls
+      if (width >= 1.55) {
+        const mullions = width >= 3.2 ? 2 : 1;
+        for (let m = 1; m <= mullions; m++) {
+          const mx = -width / 2 + (m * width) / (mullions + 1);
+          const mul = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(fThick * 0.85, height - fThick * 2, fDepth * 0.9)),
+            frameMat,
+          );
+          mul.position.set(mx, height / 2, zPos);
+          g.add(mul);
+        }
       }
-    }
 
-    // Glazing pane
-    const glass = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(width - fThick * 2, height - fThick * 2, 0.04)),
-      glassMat,
-    );
-    glass.position.set(0, height / 2, zPos);
-    g.add(glass);
+      // Glazing pane
+      const glass = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(width - fThick * 2, height - fThick * 2, 0.04)),
+        glassMat,
+      );
+      glass.position.set(0, height / 2, zPos);
+      g.add(glass);
+    }
 
     // Exterior aluminum window sill
     if (opening.sillHeightM > 0.1) {

@@ -828,7 +828,7 @@ export function computeParcelSubdivisionReport(
   const aptNetProfitEur = aptGrossRevEur - aptTotalInvEur;
   const aptRoiPct = Number(((aptNetProfitEur / Math.max(1, aptTotalInvEur)) * 100).toFixed(1));
 
-  const aptLegalPass = ppu.isBuildable && roadW >= 5.0 || subCfg.roadPlacement === 'none';
+  const aptLegalPass = ppu.isBuildable && (roadW >= 5.0 || subCfg.roadPlacement === 'none');
   const aptLegalNotes: string[] = [
     `Zgrada ${aptW}×${aptL} m (${aptFloors} et., ${totalAptUnits} stanova) koristi 100% čestice bez gubitka na interni put (${roadAreaM2} m² ušteđeno!).`,
     needsUndergroundGarage

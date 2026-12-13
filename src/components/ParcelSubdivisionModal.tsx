@@ -224,7 +224,12 @@ export const ParcelSubdivisionModal: React.FC<ParcelSubdivisionModalProps> = ({
       void handleMapClick(e.latlng.lat, e.latlng.lng);
     });
 
+    const resizeTimer = window.setTimeout(() => {
+      map.invalidateSize();
+    }, 160);
+
     return () => {
+      window.clearTimeout(resizeTimer);
       map.remove();
       mapRef.current = null;
       overlayLayerRef.current = null;

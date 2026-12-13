@@ -32,6 +32,7 @@ import { getCompassDirectionHr } from '../engine/geolocation';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
+import { preloadJoineryGlbs } from '../scene/joineryGlbLoader';
 import { createSkyEnvironmentRig, type SkyEnvironmentRig } from '../scene/skyEnvironment';
 import { computeSolarState, formatSolarHour } from '../scene/solar';
 import type {
@@ -238,14 +239,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     [inspection.sunHour, inspection.sunSeason, config.climateZone, config.siteLocation],
   );
 
+  const [joineryGlbReady, setJoineryGlbReady] = useState(false);
+  const [joineryAnimPlaying, setJoineryAnimPlaying] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    preloadJoineryGlbs().then((loaded) => {
+      if (active && loaded) setJoineryGlbReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const animStateRef = useRef({
     inspection,
     structural,
     config,
     timelapsePlaying,
     walkFloor,
+    joineryAnimPlaying,
   });
-  animStateRef.current = { inspection, structural, config, timelapsePlaying, walkFloor };
+  animStateRef.current = {
+    inspection,
+    structural,
+    config,
+    timelapsePlaying,
+    walkFloor,
+    joineryAnimPlaying,
+  };
 
   const isDarkStage =
     inspection.viewMode === 'xray_rebar' ||
@@ -775,6 +797,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             wt.offset.y = (wt.offset.y + dt * 0.021) % 1;
           });
         }
+
+        // Live Blender GLB Joinery Tilt & Turn Animation (Feal TERMO 85 + PVC Deceuninck 76)
+        if (animStateRef.current.joineryAnimPlaying && h.joineryMixers.length > 0) {
+          for (let i = 0; i < h.joineryMixers.length; i++) {
+            h.joineryMixers[i].update(dt);
+          }
+        }
       }
 
       if (skyRigRef.current) {
@@ -1001,6 +1030,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.walkthroughActive,
     inspection.nightMode,
     solar.interiorLampIntensity,
+    joineryGlbReady,
   ]);
 
   // Render Interactive 3D Ruler Markers & Dimension Line (Point A -> Point B + ΔY height helper)
@@ -2721,6 +2751,32 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           })}
 
           <div className={`w-px h-4 mx-0.5 sm:mx-1 shrink-0 ${hairlineSep}`} />
+
+          {/* BLENDER GLB JOINERY TILT & TURN ANIMATION TOGGLE */}
+          {joineryGlbReady && (
+            <button
+              onClick={() => {
+                setJoineryAnimPlaying((prev) => {
+                  const next = !prev;
+                  if (!next && handlesRef.current) {
+                    handlesRef.current.joineryMixers.forEach((m) => m.setTime(0));
+                  }
+                  return next;
+                });
+              }}
+              title="Animiraj Blender GLB stolariju (zaokretno + otklopno otvaranje prozora i Feal vrata)"
+              className={`px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                joineryAnimPlaying
+                  ? 'bg-[#B8502A] text-white font-semibold'
+                  : isDarkStage
+                    ? 'text-white/80 hover:bg-white/10'
+                    : 'text-[#141413] hover:bg-[#141413]/8'
+              }`}
+            >
+              {joineryAnimPlaying ? <Pause className="w-3.5 h-3.5" /> : <Columns2 className="w-3.5 h-3.5" />}
+              <span>Stolarija</span>
+            </button>
+          )}
 
           {/* FIRST-PERSON WALK-THROUGH BUTTON */}
           <button

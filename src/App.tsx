@@ -4,22 +4,28 @@ import {
   ArrowLeftRight,
   BookmarkPlus,
   Box,
+  Calculator,
   Calendar,
+  ChevronDown,
   Compass,
+  FileText,
   FolderOpen,
   Grid,
   Landmark,
   Layers,
-  Lock,
   MapPin,
   Moon,
+  Mountain,
   PanelLeft,
   Redo2,
+  Scale,
+  Scissors,
   Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
   Undo2,
+  Wrench,
   X,
 } from 'lucide-react';
 import { BankDossierModal } from './components/BankDossierModal';
@@ -148,6 +154,20 @@ export function App() {
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [showTaxCalc, setShowTaxCalc] = useState(false);
   const [showSubdivision, setShowSubdivision] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Close header Alati popover on outside click
+  useEffect(() => {
+    if (!toolsMenuOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [toolsMenuOpen]);
   const [layerExplorerState, setLayerExplorerState] = useState<{
     open: boolean;
     initialAssembly: LayerAssemblyType;
@@ -591,6 +611,10 @@ export function App() {
           handleUpdateInspection({ walkthroughActive: false });
           return;
         }
+        if (toolsMenuOpen) {
+          setToolsMenuOpen(false);
+          return;
+        }
         if (showCompare) setShowCompare(false);
         else if (showSubdivision) setShowSubdivision(false);
         else if (showTaxCalc) setShowTaxCalc(false);
@@ -689,6 +713,7 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    toolsMenuOpen,
     showCompare,
     showSubdivision,
     showTaxCalc,
@@ -721,14 +746,14 @@ export function App() {
   return (
     <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#EAE8E2] text-[#141413]">
       {/* ===================================================================== */}
-      {/* TOP ARCHITECTURAL HEADER (48px — Precision Hairline, Zero Clutter)    */}
+      {/* TOP ARCHITECTURAL HEADER (48px — Zero Overlap, Alati Studio Menu)     */}
       {/* ===================================================================== */}
-      <header className="h-12 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-2 bg-[#FCFBF8] border-b border-[#141413]/10 z-30 overflow-hidden">
-        {/* Left: Monogram, Wordmark & Preset Selector */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink">
+      <header className="h-12 shrink-0 px-3 sm:px-4 flex items-center justify-between gap-3 bg-[#FCFBF8] border-b border-[#141413]/10 z-30 relative">
+        {/* Left: Sidebar Toggle, Brand, Preset Selector, Projects & Undo/Redo */}
+        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
           <button
             onClick={() => setConfiguratorOpen((v) => !v)}
-            className={`hidden md:flex p-1.5 rounded-[4px] transition cursor-pointer ${
+            className={`hidden md:flex p-1.5 rounded-[4px] transition cursor-pointer shrink-0 ${
               configuratorOpen
                 ? 'bg-[#EFEDE8] text-[#141413]'
                 : 'text-[#53524D] hover:bg-[#EFEDE8] hover:text-[#141413]'
@@ -738,25 +763,24 @@ export function App() {
             <PanelLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Minimal geometric architectural monogram */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-              <path d="M2 15.5V6.2L9 2L16 6.2V15.5" stroke="#141413" strokeWidth="1.5" />
-              <path d="M2 15.5H16" stroke="#141413" strokeWidth="1.5" />
+              <path d="M2 15.5V6.2L9 2L16 6.2V15.5" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M2 15.5H16" stroke="currentColor" strokeWidth="1.5" />
               <path d="M9 2V15.5" stroke="#B8502A" strokeWidth="1.35" />
             </svg>
-            <span className="text-xs font-semibold tracking-[0.14em] uppercase text-[#141413]">
+            <span className="hidden sm:inline text-xs font-semibold tracking-[0.14em] uppercase text-[#141413]">
               STRUKTURA
             </span>
           </div>
 
-          <div className="w-px h-4 bg-[#141413]/12 hidden sm:block" />
+          <div className="w-px h-4 bg-[#141413]/12 hidden sm:block shrink-0" />
 
           <select
             aria-label="Predložak građevine"
             value={config.buildingType}
             onChange={(e) => handleSelectPreset(e.target.value as BuildingTypeId)}
-            className="text-xs font-medium text-[#141413] bg-transparent hover:bg-[#EFEDE8]/70 px-2 py-1 rounded-[4px] cursor-pointer truncate max-w-[140px] sm:max-w-[195px] transition"
+            className="text-xs font-medium text-[#141413] bg-transparent hover:bg-[#EFEDE8]/70 px-1.5 py-1 rounded-[4px] cursor-pointer truncate min-w-0 max-w-[130px] sm:max-w-[175px] transition"
           >
             {Object.values(BUILDING_PRESETS).map((pr) => (
               <option key={pr.id} value={pr.id}>
@@ -767,18 +791,18 @@ export function App() {
 
           <button
             onClick={() => setShowProjects(true)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] text-xs font-medium text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer shrink-0"
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded-[4px] text-xs font-medium text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer shrink-0"
             title="Spremi / učitaj projekte (tipka S)"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Projekti</span>
+            <span className="hidden lg:inline">Projekti</span>
             {savedProjects.length > 0 && (
               <span className="font-mono text-[10px] text-[#87857E]">{savedProjects.length}</span>
             )}
           </button>
 
-          {/* Compact Undo / Redo + Auto-Save Indicator */}
-          <div className="hidden sm:flex items-center gap-0.5 pl-1 border-l border-[#141413]/10 shrink-0">
+          {/* Compact Undo / Redo + Auto-Save Dot */}
+          <div className="hidden lg:flex items-center gap-0.5 pl-1.5 border-l border-[#141413]/10 shrink-0">
             <button
               type="button"
               onClick={handleUndo}
@@ -799,116 +823,15 @@ export function App() {
             </button>
             {autoSaveTick > 0 && (
               <span
-                className="hidden xl:inline-flex items-center gap-1 ml-1 text-[10px] font-mono text-[#7A7972]"
-                title="Automatsko čuvanje zadnjeg rada je aktivno — projekt ostaje sačuvan i nakon osvježavanja stranice"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#1B6B40]" />
-                <span>Auto</span>
-              </span>
+                className="w-2 h-2 rounded-full bg-[#1B6B40] ml-1 shrink-0"
+                title="Automatsko čuvanje zadnjeg rada je aktivno"
+              />
             )}
           </div>
         </div>
 
-        {/* Center: Horizontal Phase Progression Timeline (Only on ultra-wide 2xl+ screens so MacBook/laptop headers NEVER overlap!) */}
-        <nav
-          aria-label="Faze gradnje"
-          className="hidden 2xl:flex items-center h-full gap-0.5 shrink-0"
-        >
-          {PHASES.map((p) => {
-            const status = getPhaseStatus(p.id);
-            const locked = !canEnterPhase(p.id);
-            const active = p.id === currentPhase;
-            return (
-              <button
-                key={p.id}
-                disabled={locked}
-                onClick={() => {
-                  setCurrentPhase(p.id);
-                  setConfiguratorOpen(true);
-                }}
-                title={`Faza ${p.id}: ${p.title}`}
-                className={`relative h-full px-2 flex items-center gap-1 text-[11px] whitespace-nowrap shrink-0 transition border-b-2 ${
-                  locked
-                    ? 'border-transparent text-[#141413]/25 cursor-not-allowed'
-                    : active
-                      ? 'border-[#141413] text-[#141413] font-semibold cursor-pointer'
-                      : 'border-transparent text-[#6B6A64] hover:text-[#141413] cursor-pointer'
-                }`}
-              >
-                <span
-                  className={`font-mono text-[10px] ${
-                    active ? 'text-[#B8502A] font-semibold' : 'opacity-70'
-                  }`}
-                >
-                  0{p.id}
-                </span>
-                {active && <span>{p.shortTitle}</span>}
-                {locked ? (
-                  <Lock className="w-2.5 h-2.5 text-[#141413]/30" />
-                ) : status === 'error' ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#B42318]" />
-                ) : status === 'warning' ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#9A5807]" />
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Right: Mode Control + 2D Floorplan + Engineering Inspector Toggle */}
+        {/* Right: Primary Actions + Clean Organized "Alati" Studio Dropdown */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Restrained 3-way construction mode switch */}
-          <div className="hidden lg:flex items-center p-0.5 rounded-[4px] bg-[#EFEDE8] text-[11px]">
-            {(
-              [
-                ['guided_strict', 'Strogi'],
-                ['guided_free', 'Faze'],
-                ['sandbox', 'Sve'],
-              ] as [ConstructionMode, string][]
-            ).map(([mId, lbl]) => (
-              <button
-                key={mId}
-                onClick={() => setMode(mId)}
-                className={`px-2 py-1 rounded-[3px] font-medium transition cursor-pointer ${
-                  mode === mId
-                    ? 'bg-white text-[#141413] shadow-xs font-semibold'
-                    : 'text-[#53524D] hover:text-[#141413]'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={handleStartFromScratch}
-            className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-[4px] text-[11px] font-medium text-[#B8502A] hover:bg-[#B8502A]/8 transition cursor-pointer"
-            title="Pokreni strogu gradnju korak po korak od parcele i temelja"
-          >
-            Od temelja
-          </button>
-
-          <button
-            onClick={() => setShowOptimizer(true)}
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#B8502A]/35 bg-[#B8502A]/[0.06] hover:bg-[#B8502A]/[0.13] text-xs font-medium text-[#141413] transition cursor-pointer"
-            title="Pametni optimizator troškova, statike i ROI-a (tipka O)"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#B8502A]" />
-            <span className="hidden 2xl:inline">Optimizator</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setCompareInitialB(null);
-              setShowCompare(true);
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
-            title="Usporedi Varijantu A i Varijantu B (tipka C)"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5 text-[#B8502A]" />
-            <span className="hidden sm:inline">A / B</span>
-          </button>
-
           <button
             onClick={() => setShowSiteMap(true)}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-medium transition cursor-pointer ${
@@ -916,10 +839,10 @@ export function App() {
                 ? 'border-[#B8502A]/45 bg-[#B8502A]/[0.07] text-[#141413] hover:border-[#B8502A]'
                 : 'border-[#141413]/15 hover:border-[#141413]/40 text-[#141413]'
             }`}
-            title="Stvarna lokacija, katastarska čestica i 3D teren (tipka M)"
+            title="Stvarna lokacija, DGU katastarska čestica i 3D teren (tipka M)"
           >
             <MapPin className="w-3.5 h-3.5 text-[#B8502A]" />
-            <span className="hidden sm:inline max-w-[115px] truncate">
+            <span className="hidden md:inline max-w-[110px] truncate">
               {config.siteLocation
                 ? config.siteLocation.name.replace('Zadar — ', '')
                 : 'Lokacija'}
@@ -928,39 +851,205 @@ export function App() {
 
           <button
             onClick={() => setShowParcelAdvisor(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#B8502A]/45 bg-[#B8502A] hover:bg-[#9c4120] text-xs font-semibold text-white transition cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[#B8502A] hover:bg-[#9c4120] text-xs font-semibold text-white transition cursor-pointer"
             title="Automatski elaborat izvodljivosti čestice, radar zamki i 3 gotove 3D varijante (tipka I)"
           >
             <Compass className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Izvodljivost</span>
-          </button>
-
-          <button
-            onClick={() => setShowZadarPermits(true)}
-            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#B8502A] text-xs font-medium text-[#141413] transition cursor-pointer"
-            title="Brzi kalkulator komunalnih priključaka, HEP kW, geodeta i dozvola po općinama Zadarske županije (tipka D)"
-          >
-            <Landmark className="w-3.5 h-3.5 text-[#B8502A]" />
-            <span className="hidden xl:inline">Dozvole</span>
-          </button>
-
-          <button
-            onClick={() => setShowCashflow(true)}
-            className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
-            title="Gantogram gradnje i mjesečni Cash-Flow (tipka G)"
-          >
-            <Calendar className="w-3.5 h-3.5 text-[#B8502A]" />
-            <span>Cash-Flow</span>
+            <span className="hidden lg:inline">Izvodljivost</span>
           </button>
 
           <button
             onClick={() => setShowFloorplan(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413]/40 text-xs font-medium text-[#141413] transition cursor-pointer"
-            title="Interaktivni 2D tlocrt (tipka F)"
+            title="Interaktivni 2D/3D tlocrt (tipka F)"
           >
             <Grid className="w-3.5 h-3.5 text-[#53524D]" />
-            <span className="hidden sm:inline">2D Tlocrt</span>
+            <span className="hidden xl:inline">2D Tlocrt</span>
           </button>
+
+          {/* STUDIO TOOLS DROPDOWN ("Alati") — Keeps Header Spacious & Zero-Overlap on Every Screen! */}
+          <div ref={toolsMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setToolsMenuOpen((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border text-xs font-medium transition cursor-pointer ${
+                toolsMenuOpen
+                  ? 'border-[#B8502A] bg-[#B8502A]/10 text-[#141413]'
+                  : 'border-[#141413]/15 hover:border-[#141413]/40 text-[#141413]'
+              }`}
+              title="Svi inženjerski, katastarski i investitorski alati"
+            >
+              <Wrench className="w-3.5 h-3.5 text-[#B8502A]" />
+              <span className="hidden sm:inline">Alati</span>
+              <ChevronDown
+                className={`w-3 h-3 text-[#7A7972] transition-transform ${
+                  toolsMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {toolsMenuOpen && (
+              <div className="absolute right-0 top-[calc(100%+6px)] w-[310px] sm:w-[450px] rounded-[6px] bg-[#FCFBF8] border border-[#141413]/15 shadow-2xl p-3 z-50 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Column 1: Katastar, Porezi & Investicija */}
+                  <div className="space-y-1">
+                    <div className="px-2 pb-1 text-[9.5px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold">
+                      Katastar, Porezi &amp; Investicija
+                    </div>
+                    {[
+                      {
+                        label: 'Parcelacija & Okrupnjavanje',
+                        key: 'U',
+                        icon: <Scissors className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setShowSubdivision(true),
+                      },
+                      {
+                        label: 'Porezni kalkulator (d.o.o. / FO)',
+                        key: 'R',
+                        icon: <Calculator className="w-3.5 h-3.5 text-[#1B6B40]" />,
+                        onClick: () => setShowTaxCalc(true),
+                      },
+                      {
+                        label: 'Dozvole & priključci Zadar',
+                        key: 'D',
+                        icon: <Landmark className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setShowZadarPermits(true),
+                      },
+                      {
+                        label: 'Gantogram & Cash-Flow',
+                        key: 'G',
+                        icon: <Calendar className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setShowCashflow(true),
+                      },
+                      {
+                        label: 'Dossier za banku (2-str. PDF)',
+                        key: 'B',
+                        icon: <FileText className="w-3.5 h-3.5 text-[#1B6B40]" />,
+                        onClick: () => setShowBankDossier(true),
+                      },
+                      {
+                        label: 'Land Scout (usporedi 3 parcele)',
+                        key: 'L',
+                        icon: <Scale className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setShowLandScout(true),
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setToolsMenuOpen(false);
+                          item.onClick();
+                        }}
+                        className="w-full px-2 py-1.5 rounded-[4px] hover:bg-[#EFEDE8] text-left text-xs text-[#141413] flex items-center justify-between gap-2 transition cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 min-w-0 truncate">
+                          {item.icon}
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[#7A7972] shrink-0">
+                          {item.key}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Column 2: Inženjering, 3D & Projekti */}
+                  <div className="space-y-1">
+                    <div className="px-2 pb-1 text-[9.5px] font-mono uppercase tracking-[0.1em] text-[#7A7972] font-semibold">
+                      Inženjering, 3D &amp; Varijante
+                    </div>
+                    {[
+                      {
+                        label: 'Pametni Optimizator (-15% / ROI)',
+                        key: 'O',
+                        icon: <Sparkles className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setShowOptimizer(true),
+                      },
+                      {
+                        label: 'Usporedba Varijante A / B',
+                        key: 'C',
+                        icon: <ArrowLeftRight className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => {
+                          setCompareInitialB(null);
+                          setShowCompare(true);
+                        },
+                      },
+                      {
+                        label: 'Cut & Fill (Iskop krša & zidovi)',
+                        key: 'X',
+                        icon: <Mountain className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setShowCutAndFill(true),
+                      },
+                      {
+                        label: '3D Presjek slojeva (Layer Exp.)',
+                        key: 'K',
+                        icon: <Layers className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: () => setLayerExplorerState({ open: true, initialAssembly: 'wall' }),
+                      },
+                      {
+                        label: 'Spremljeni projekti & JSON',
+                        key: 'S',
+                        icon: <FolderOpen className="w-3.5 h-3.5 text-[#53524D]" />,
+                        onClick: () => setShowProjects(true),
+                      },
+                      {
+                        label: 'Gradnja od temelja (F0 → F8)',
+                        key: 'F0',
+                        icon: <Box className="w-3.5 h-3.5 text-[#B8502A]" />,
+                        onClick: handleStartFromScratch,
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setToolsMenuOpen(false);
+                          item.onClick();
+                        }}
+                        className="w-full px-2 py-1.5 rounded-[4px] hover:bg-[#EFEDE8] text-left text-xs text-[#141413] flex items-center justify-between gap-2 transition cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2 min-w-0 truncate">
+                          {item.icon}
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="font-mono text-[10px] text-[#7A7972] shrink-0">
+                          {item.key}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Construction Mode Switch cleanly inside menu */}
+                <div className="pt-2.5 border-t border-[#141413]/10 flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] text-[#53524D] font-medium">Način gradnje:</span>
+                  <div className="flex items-center p-0.5 rounded-[4px] bg-[#EFEDE8] text-[11px]">
+                    {(
+                      [
+                        ['guided_strict', 'Strogi'],
+                        ['guided_free', 'Faze'],
+                        ['sandbox', 'Sve'],
+                      ] as [ConstructionMode, string][]
+                    ).map(([mId, lbl]) => (
+                      <button
+                        key={mId}
+                        type="button"
+                        onClick={() => setMode(mId)}
+                        className={`px-2.5 py-1 rounded-[3px] font-medium transition cursor-pointer ${
+                          mode === mId
+                            ? 'bg-white text-[#141413] shadow-xs font-semibold'
+                            : 'text-[#53524D] hover:text-[#141413]'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
           <button
             onClick={() => setUiTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -984,7 +1073,7 @@ export function App() {
             title="Podijeli projekt javnim linkom ili QR kodom (tipka P)"
           >
             <Share2 className="w-3.5 h-3.5 text-[#D9825B]" />
-            <span className="hidden sm:inline">Podijeli</span>
+            <span className="hidden xl:inline">Podijeli</span>
           </button>
 
           <button

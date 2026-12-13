@@ -188,6 +188,7 @@ html[data-theme='dark'] body {
 }
 
 html[data-theme='dark'] .bg-\[\#FCFBF8\],
+html[data-theme='dark'] .bg-\[\#FAF9F6\],
 html[data-theme='dark'] .bg-white {
   background-color: #171a20 !important;
 }
@@ -198,6 +199,7 @@ html[data-theme='dark'] .bg-\[\#F5F4F0\] {
 }
 
 html[data-theme='dark'] .bg-\[\#EFEDE8\],
+html[data-theme='dark'] .bg-\[\#EFECE6\],
 html[data-theme='dark'] .bg-\[\#EAE8E2\],
 html[data-theme='dark'] .bg-\[\#E4E1D9\] {
   background-color: #262b35 !important;
@@ -218,12 +220,22 @@ html[data-theme='dark'] .text-\[\#7A7972\] {
   color: #8f8d85 !important;
 }
 
+html[data-theme='dark'] .text-\[\#14532d\] {
+  color: #4ade80 !important;
+}
+
+html[data-theme='dark'] .text-\[\#7c2d12\] {
+  color: #fdba74 !important;
+}
+
 html[data-theme='dark'] .border-\[\#141413\]\/10,
 html[data-theme='dark'] .border-\[\#141413\]\/12,
+html[data-theme='dark'] .border-\[\#141413\]\/14,
 html[data-theme='dark'] .border-\[\#141413\]\/15,
+html[data-theme='dark'] .border-\[\#141413\]\/18,
 html[data-theme='dark'] .border-\[\#141413\]\/20,
 html[data-theme='dark'] .border-\[\#141413\]\/8 {
-  border-color: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.13) !important;
 }
 
 html[data-theme='dark'] .divide-\[\#141413\]\/8 > :not(:last-child),
@@ -232,20 +244,18 @@ html[data-theme='dark'] .divide-\[\#141413\]\/10 > :not(:last-child) {
 }
 
 html[data-theme='dark'] .bg-\[\#141413\] {
-  background-color: #d9825b !important;
-  color: #141413 !important;
+  background-color: #0d1015 !important;
+  color: #f2f0ea !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
 }
 
-html[data-theme='dark'] .bg-\[\#141413\]:hover,
+html[data-theme='dark'] button.bg-\[\#141413\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#2b2a28\]:hover {
-  background-color: #e4946e !important;
-}
-
-html[data-theme='dark'] .bg-\[\#141413\] svg {
-  color: #141413 !important;
+  background-color: #242a34 !important;
 }
 
 html[data-theme='dark'] .hover\:bg-\[\#EFEDE8\]:hover,
+html[data-theme='dark'] .hover\:bg-\[\#EFECE6\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#141413\]\/6:hover,
 html[data-theme='dark'] .hover\:bg-\[\#141413\]\/8:hover {
   background-color: rgba(255, 255, 255, 0.08) !important;

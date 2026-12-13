@@ -1,0 +1,157 @@
+import * as THREE from 'three';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+export type JoineryGlbKind = 'pvc' | 'alu';
+
+export interface CachedJoineryGlb {
+  scene: THREE.Group;
+  animations: THREE.AnimationClip[];
+  nominalW: number;
+  nominalH: number;
+}
+
+const GLB_SPECS: Record<JoineryGlbKind, { url: string; nominalW: number; nominalH: number }> = {
+  pvc: {
+    url: '/models/pvc_prozor_deceuninck.glb',
+    nominalW: 1.2,
+    nominalH: 1.4,
+  },
+  alu: {
+    url: '/models/feal_termo85_balkonska.glb',
+    nominalW: 1.0,
+    nominalH: 2.3,
+  },
+};
+
+const cache: Partial<Record<JoineryGlbKind, CachedJoineryGlb>> = {};
+let preloadPromise: Promise<boolean> | null = null;
+
+function loadOne(loader: GLTFLoader, kind: JoineryGlbKind): Promise<void> {
+  const spec = GLB_SPECS[kind];
+  return new Promise((resolve) => {
+    loader.load(
+      spec.url,
+      (gltf: GLTF) => {
+        cache[kind] = {
+          scene: gltf.scene,
+          animations: gltf.animations ?? [],
+          nominalW: spec.nominalW,
+          nominalH: spec.nominalH,
+        };
+        resolve();
+      },
+      undefined,
+      (err) => {
+        console.warn(`[joineryGlbLoader] Failed to load ${spec.url}:`, err);
+        resolve();
+      },
+    );
+  });
+}
+
+/** Preload both Blender-exported GLB joinery models (PVC Deceuninck 76 & Feal TERMO 85). */
+export function preloadJoineryGlbs(): Promise<boolean> {
+  if (preloadPromise) return preloadPromise;
+  const loader = new GLTFLoader();
+  preloadPromise = Promise.all([loadOne(loader, 'pvc'), loadOne(loader, 'alu')]).then(
+    () => Boolean(cache.pvc || cache.alu),
+  );
+  return preloadPromise;
+}
+
+export function getCachedJoineryGlb(kind: JoineryGlbKind): CachedJoineryGlb | undefined {
+  return cache[kind];
+}
+
+export interface JoineryGlbInstance {
+  group: THREE.Group;
+  mixer: THREE.AnimationMixer;
+  dispose: () => void;
+}
+
+/**
+ * Instantiates a cloned, scaled, and animation-ready Blender GLB window/balcony door
+ * aligned with buildWindowAssembly's local space (X centered, Y = 0..height, +Z exterior).
+ */
+export function instantiateJoineryGlb(
+  kind: JoineryGlbKind,
+  targetWidthM: number,
+  targetHeightM: number,
+  zPos: number,
+  options?: {
+    clippingPlanes?: THREE.Plane[];
+    isNightLed?: boolean;
+  },
+): JoineryGlbInstance | null {
+  const entry = cache[kind];
+  if (!entry) return null;
+
+  const wrapper = new THREE.Group();
+  wrapper.name = kind === 'alu' ? 'Feal_TERMO85_GLB' : 'PVC_Deceuninck_GLB';
+
+  const clonedRoot = entry.scene.clone(true);
+  const clonedMaterials: THREE.Material[] = [];
+
+  clonedRoot.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    child.castShadow = true;
+    child.receiveShadow = true;
+
+    const processMat = (m: THREE.Material): THREE.Material => {
+      const mc = m.clone();
+      clonedMaterials.push(mc);
+      if (options?.clippingPlanes && options.clippingPlanes.length > 0) {
+        mc.clippingPlanes = options.clippingPlanes;
+      }
+      if (mc instanceof THREE.MeshStandardMaterial) {
+        const lname = (mc.name || '').toLowerCase();
+        if (lname.includes('staklo') || lname.includes('glass')) {
+          mc.transparent = true;
+          mc.opacity = options?.isNightLed ? 0.55 : 0.32;
+          mc.roughness = 0.05;
+          mc.metalness = 0.1;
+          mc.depthWrite = false;
+          if (options?.isNightLed) {
+            mc.emissive = new THREE.Color('#ffcf87');
+            mc.emissiveIntensity = 0.75;
+          }
+        }
+      }
+      return mc;
+    };
+
+    if (Array.isArray(child.material)) {
+      child.material = child.material.map(processMat);
+    } else if (child.material) {
+      child.material = processMat(child.material);
+    }
+  });
+
+  // Scale non-uniformly in X & Y to fit the wall opening cleanly while preserving authentic frame depth in Z
+  const sx = Math.max(0.4, targetWidthM / entry.nominalW);
+  const sy = Math.max(0.4, targetHeightM / entry.nominalH);
+  clonedRoot.scale.set(sx, sy, 1.0);
+  clonedRoot.position.set(0, 0, zPos);
+  wrapper.add(clonedRoot);
+
+  // Attach Three.js AnimationMixer playing all exported Blender tilt & turn tracks in sync
+  const mixer = new THREE.AnimationMixer(clonedRoot);
+  for (const clip of entry.animations) {
+    const action = mixer.clipAction(clip);
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.play();
+  }
+  mixer.setTime(0);
+
+  return {
+    group: wrapper,
+    mixer,
+    dispose: () => {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(clonedRoot);
+      for (const m of clonedMaterials) {
+        m.dispose();
+      }
+    },
+  };
+}
