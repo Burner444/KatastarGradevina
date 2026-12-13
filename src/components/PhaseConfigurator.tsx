@@ -64,6 +64,8 @@ import type {
   HvacSystemId,
   InteriorPlasterId,
   MasonryId,
+  MediterraneanFenceStyle,
+  MediterraneanGardenConfig,
   MortarId,
   PartitionWallId,
   RebarBarConfigId,
@@ -663,6 +665,106 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 </div>
               </div>
             </SpecGroup>
+
+            {(() => {
+              const mg: MediterraneanGardenConfig = config.mediterraneanGarden ?? {
+                enabled: config.climateZone === 'coastal',
+                fenceStyle: 'dry_stone_alu',
+                hasSlidingGate: true,
+                gateOpen: true,
+                hasOlivesAndLavender: true,
+                hasOutdoorShower: true,
+                hasSunLoungers: true,
+                hasSummerKitchen: true,
+              };
+              const patchMg = (p: Partial<MediterraneanGardenConfig>) =>
+                onUpdateConfig({ mediterraneanGarden: { ...mg, ...p } });
+              const fenceLabel =
+                mg.fenceStyle === 'dry_stone'
+                  ? 'Suhozid'
+                  : mg.fenceStyle === 'dry_stone_alu'
+                    ? 'Suhozid + ALU'
+                    : 'ALU';
+
+              return (
+                <SpecGroup
+                  title="Mediteranska 3D okućnica „ključ u ruke”"
+                  summary={mg.enabled ? `${fenceLabel} · Kapija · Masline` : 'Isključeno'}
+                  defaultOpen={mg.enabled}
+                >
+                  <div className="space-y-3 pt-2">
+                    <ToggleRow
+                      label="Mediteransko uređenje dvorišta (Zadar)"
+                      description="Zadarski suhozid, klizna kapija, masline, lavanda, vanjski tuš, ležaljke i kameni komin (uključeno u 3D + troškovnik)"
+                      checked={mg.enabled}
+                      onChange={(enabled) => patchMg({ enabled })}
+                    />
+
+                    {mg.enabled && (
+                      <div className="pl-3 border-l-2 border-[#B8502A]/40 space-y-3 pt-1">
+                        <SegmentedControl
+                          label="Ograda parcele (Zadarski stil)"
+                          options={[
+                            { value: 'dry_stone', label: 'Puni suhozid' },
+                            { value: 'dry_stone_alu', label: 'Suhozid + ALU' },
+                            { value: 'modern_alu', label: 'Moderna ALU' },
+                          ]}
+                          value={mg.fenceStyle}
+                          onChange={(v) => patchMg({ fenceStyle: v as MediterraneanFenceStyle })}
+                        />
+
+                        <ToggleRow
+                          label="Klizna kapija na daljinski + pješačka vrata"
+                          description="Antracit klizna kapija, kameni stupovi s rasvjetom, portafon i LED staza"
+                          checked={mg.hasSlidingGate}
+                          onChange={(hasSlidingGate) => patchMg({ hasSlidingGate })}
+                        />
+
+                        {mg.hasSlidingGate && (
+                          <SegmentedControl
+                            label="Položaj klizne kapije u 3D-u"
+                            options={[
+                              { value: 'open', label: 'Otvorena (30%)' },
+                              { value: 'closed', label: 'Zatvorena' },
+                            ]}
+                            value={mg.gateOpen !== false ? 'open' : 'closed'}
+                            onChange={(v) => patchMg({ gateOpen: v === 'open' })}
+                          />
+                        )}
+
+                        <ToggleRow
+                          label="Stare masline u kamenim žardinjerama & lavanda"
+                          description="Benkovačke žardinjere s bijelim oblutkom, rascvjetana lavanda i ružmarin"
+                          checked={mg.hasOlivesAndLavender}
+                          onChange={(hasOlivesAndLavender) => patchMg({ hasOlivesAndLavender })}
+                        />
+
+                        <ToggleRow
+                          label="Dalmatinski kameni komin / ljetna kuhinja"
+                          description="Benkovački kamen, granitna ploča, roštilj, sudoper i barske stolice"
+                          checked={mg.hasSummerKitchen}
+                          onChange={(hasSummerKitchen) => patchMg({ hasSummerKitchen })}
+                        />
+
+                        <ToggleRow
+                          label="Vanjski solarni tuš uz bazen"
+                          description="Inox kišni tuš na tikovini i bijelom oblutku"
+                          checked={mg.hasOutdoorShower}
+                          onChange={(hasOutdoorShower) => patchMg({ hasOutdoorShower })}
+                        />
+
+                        <ToggleRow
+                          label="Ležaljke, stolići i konzolni suncobrani"
+                          description="Resort sunčalište uz bazen (2–4 ležaljke + 1–2 suncobrana)"
+                          checked={mg.hasSunLoungers}
+                          onChange={(hasSunLoungers) => patchMg({ hasSunLoungers })}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </SpecGroup>
+              );
+            })()}
 
             <SpecGroup
               title="Teren i geotehnika (EC7)"

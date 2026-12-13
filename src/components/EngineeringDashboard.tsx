@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Box,
   Building2,
+  Calculator,
   Calendar,
   Camera,
   ChevronDown,
@@ -88,6 +89,7 @@ interface EngineeringDashboardProps {
   onOpenBankDossier?: () => void;
   onOpenCutAndFill?: () => void;
   onOpenParcelAdvisor?: () => void;
+  onOpenTaxCalculator?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -133,6 +135,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenBankDossier,
   onOpenCutAndFill,
   onOpenParcelAdvisor,
+  onOpenTaxCalculator,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -814,6 +817,18 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   </button>
                 )}
 
+                {onOpenTaxCalculator && (
+                  <button
+                    type="button"
+                    onClick={onOpenTaxCalculator}
+                    className="w-full py-2 px-2.5 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Usporedi neto novac koji ostaje investitoru u RH: d.o.o. u PDV-u vs. fizička osoba (tipka R)"
+                  >
+                    <Calculator className="w-3.5 h-3.5 text-[#D9825B]" />
+                    Porezni kalkulator RH (d.o.o. vs. Fizička osoba)
+                  </button>
+                )}
+
                 {onOpenCutAndFill && (
                   <button
                     type="button"
@@ -1067,6 +1082,20 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                       Elaborat čestice + 3 gotove 3D varijante
                     </span>
                     <span className="font-mono text-[10px] text-[#D9825B]">I</span>
+                  </button>
+                )}
+
+                {onOpenTaxCalculator && (
+                  <button
+                    type="button"
+                    onClick={onOpenTaxCalculator}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#1B6B40]/[0.08] hover:bg-[#1B6B40]/[0.15] border border-[#1B6B40]/30 text-[#14532d] text-xs font-semibold flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Calculator className="w-3.5 h-3.5 text-[#1B6B40]" />
+                      Porezni kalkulator RH (d.o.o. vs. Fizička osoba)
+                    </span>
+                    <span className="font-mono text-[10px] text-[#1B6B40]">R</span>
                   </button>
                 )}
 

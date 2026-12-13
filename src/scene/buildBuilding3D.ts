@@ -3111,110 +3111,272 @@ export function buildBuildingScene(
         poolGroup.add(rail);
       }
 
-      // 2 Resort Sun Loungers with reclined backrests, terracotta pillows & cantilever umbrella!
-      const loungerMat = makeMat({ color: '#f3efe8', roughness: 0.86 });
+      // 2–4 Designer Resort Sun Loungers, Teak Side Tables & Cantilever Umbrellas!
+      const mg = config.mediterraneanGarden;
+      const showLoungers = !mg || !mg.enabled || mg.hasSunLoungers;
+      const showShower = !mg || !mg.enabled || mg.hasOutdoorShower;
+      const showSummerKitchen = !mg || !mg.enabled || mg.hasSummerKitchen;
+
+      const loungerMat = makeMat({ color: '#f5f1ea', roughness: 0.86 });
       const towelMat = makeMat({ color: '#c0653e', roughness: 0.92 });
+      const teakMat = makeMat({ color: '#a5794d', roughness: 0.74 });
       const frameMat = makeMat({ color: '#2b3038', metalness: 0.68, roughness: 0.32, envMapIntensity: 1.2 });
-      for (const lx of [-1.45, 1.45]) {
-        const lz = -(pW / 2 + 0.82);
-        const legBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.7, 0.16, 1.68)), frameMat);
-        legBase.position.set(lx, 0.12, lz);
-        legBase.castShadow = true;
-        poolGroup.add(legBase);
 
-        const bed = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.74, 0.1, 1.32)), loungerMat);
-        bed.position.set(lx, 0.25, lz + 0.28);
-        bed.castShadow = true;
-        poolGroup.add(bed);
+      if (showLoungers) {
+        const loungerXs = pL >= 8.2 ? [-2.7, -1.15, 1.15, 2.7] : [-1.45, 1.45];
+        for (const lx of loungerXs) {
+          const lz = -(pW / 2 + 0.82);
+          const legBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.7, 0.16, 1.72)), frameMat);
+          legBase.position.set(lx, 0.12, lz);
+          legBase.castShadow = true;
+          poolGroup.add(legBase);
 
-        const backrest = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.74, 0.1, 0.65)), loungerMat);
-        backrest.position.set(lx, 0.42, lz - 0.62);
-        backrest.rotation.x = 0.56;
-        backrest.castShadow = true;
-        poolGroup.add(backrest);
+          const bed = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.74, 0.1, 1.32)), loungerMat);
+          bed.position.set(lx, 0.25, lz + 0.28);
+          bed.castShadow = true;
+          poolGroup.add(bed);
 
-        const pillow = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.09, 0.24)), towelMat);
-        pillow.position.set(lx, 0.52, lz - 0.72);
-        pillow.rotation.x = 0.56;
-        poolGroup.add(pillow);
+          const backrest = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.74, 0.1, 0.66)), loungerMat);
+          backrest.position.set(lx, 0.42, lz - 0.62);
+          backrest.rotation.x = 0.56;
+          backrest.castShadow = true;
+          poolGroup.add(backrest);
+
+          const pillow = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.46, 0.09, 0.24)), towelMat);
+          pillow.position.set(lx, 0.52, lz - 0.72);
+          pillow.rotation.x = 0.56;
+          poolGroup.add(pillow);
+        }
+
+        // Teak resort side tables between loungers
+        const tableXs = pL >= 8.2 ? [-1.92, 1.92] : [0];
+        for (const tx of tableXs) {
+          const tz = -(pW / 2 + 0.82);
+          const tblTop = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 14)), teakMat);
+          tblTop.position.set(tx, 0.42, tz);
+          tblTop.castShadow = true;
+          poolGroup.add(tblTop);
+          const tblLeg = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.03, 0.12, 0.4, 10)), frameMat);
+          tblLeg.position.set(tx, 0.2, tz);
+          poolGroup.add(tblLeg);
+        }
+
+        // Architectural Cantilever Sun Umbrella(s) beside loungers
+        const umbrellaXs = pL >= 8.2 ? [-3.65, 3.65] : [-3.05];
+        for (const umbX of umbrellaXs) {
+          const umbZ = -(pW / 2 + 0.86);
+          const umbBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.58, 0.1, 0.58)), frameMat);
+          umbBase.position.set(umbX, 0.07, umbZ);
+          poolGroup.add(umbBase);
+          const umbPole = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.036, 0.042, 2.58, 10)), frameMat);
+          umbPole.position.set(umbX, 1.34, umbZ);
+          umbPole.castShadow = true;
+          poolGroup.add(umbPole);
+          const canopyShift = umbX < 0 ? 0.72 : -0.72;
+          const umbArm = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.95, 0.045, 0.045)), frameMat);
+          umbArm.position.set(umbX + canopyShift * 0.5, 2.48, umbZ + 0.12);
+          poolGroup.add(umbArm);
+          const umbCanopy = new THREE.Mesh(
+            trackGeom(new THREE.ConeGeometry(1.78, 0.4, 8)),
+            makeMat({ color: '#efe9dd', roughness: 0.88 }),
+          );
+          umbCanopy.position.set(umbX + canopyShift, 2.55, umbZ + 0.22);
+          umbCanopy.castShadow = true;
+          poolGroup.add(umbCanopy);
+        }
       }
 
-      // Architectural Cantilever Sun Umbrella beside the loungers
-      const umbX = -3.05;
-      const umbZ = -(pW / 2 + 0.85);
-      const umbBase = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.55, 0.1, 0.55)), frameMat);
-      umbBase.position.set(umbX, 0.07, umbZ);
-      poolGroup.add(umbBase);
-      const umbPole = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.035, 0.04, 2.55, 10)), frameMat);
-      umbPole.position.set(umbX, 1.32, umbZ);
-      umbPole.castShadow = true;
-      poolGroup.add(umbPole);
-      const umbCanopy = new THREE.Mesh(
-        trackGeom(new THREE.ConeGeometry(1.75, 0.42, 8)),
-        makeMat({ color: '#ede7db', roughness: 0.88 }),
-      );
-      umbCanopy.position.set(umbX + 0.72, 2.55, umbZ + 0.2);
-      umbCanopy.castShadow = true;
-      poolGroup.add(umbCanopy);
+      // OUTDOOR SOLAR POOL SHOWER ON TEAK & WHITE PEBBLE DRAINAGE PAD
+      if (showShower) {
+        const shX = -(pL / 2 + 0.86);
+        const shZ = pW / 2 - 0.55;
+        const showerGroup = new THREE.Group();
+        showerGroup.position.set(shX, 0.02, shZ);
 
-      // MEDITERRANEAN SUMMER KITCHEN / BUILT-IN INOX BBQ & BAR STOOLS BESIDE POOL
-      const bbqGroup = new THREE.Group();
-      bbqGroup.position.set(pL / 2 + 0.82, 0.02, 0.15);
-
-      const bbqBody = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.76, 0.88, 2.25)),
-        matPlinth,
-      );
-      bbqBody.position.set(0, 0.44, 0);
-      bbqBody.castShadow = true;
-      bbqBody.receiveShadow = true;
-      bbqGroup.add(bbqBody);
-
-      const bbqCounter = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.84, 0.06, 2.34)),
-        makeMat({ color: '#272b30', roughness: 0.35, metalness: 0.2 }),
-      );
-      bbqCounter.position.set(0, 0.91, 0);
-      bbqCounter.castShadow = true;
-      bbqGroup.add(bbqCounter);
-
-      // Stainless steel grill hood + grate
-      const grillHood = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.56, 0.34, 0.78)),
-        inoxMat,
-      );
-      grillHood.position.set(0.04, 1.1, -0.45);
-      grillHood.castShadow = true;
-      bbqGroup.add(grillHood);
-
-      // Outdoor stainless sink basin + curved faucet
-      const sinkBasin = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.46, 0.03, 0.52)),
-        inoxMat,
-      );
-      sinkBasin.position.set(0, 0.945, 0.55);
-      bbqGroup.add(sinkBasin);
-      const faucet = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.015, 0.018, 0.28, 8)),
-        inoxMat,
-      );
-      faucet.position.set(0.24, 1.08, 0.55);
-      bbqGroup.add(faucet);
-
-      // 2 Outdoor bar stools facing summer kitchen
-      for (const bz of [-0.45, 0.45]) {
-        const sLeg = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.03, 0.14, 0.64, 8)), frameMat);
-        sLeg.position.set(-0.62, 0.32, bz);
-        bbqGroup.add(sLeg);
-        const sTop = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.17, 0.16, 0.06, 12)),
-          makeMat({ color: '#a5794d', roughness: 0.76 }),
+        // White Dalmatian pebble drainage frame + teak duckboard
+        const pebbleBase = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(1.05, 0.05, 1.05)),
+          makeMat({ color: '#ece9e2', roughness: 0.92 }),
         );
-        sTop.position.set(-0.62, 0.66, bz);
-        bbqGroup.add(sTop);
+        pebbleBase.position.set(0, 0.025, 0);
+        pebbleBase.receiveShadow = true;
+        showerGroup.add(pebbleBase);
+
+        const teakPad = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.84, 0.04, 0.84)),
+          teakMat,
+        );
+        teakPad.position.set(0, 0.06, 0);
+        teakPad.receiveShadow = true;
+        showerGroup.add(teakPad);
+
+        // Tall brushed anthracite/solar curved shower column (2.25 m)
+        const colMesh = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.065, 0.075, 2.22, 14)),
+          frameMat,
+        );
+        colMesh.position.set(-0.32, 1.15, 0);
+        colMesh.castShadow = true;
+        showerGroup.add(colMesh);
+
+        // Overhead rain shower arm & wide stainless disc head
+        const armMesh = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.42, 0.032, 0.032)),
+          inoxMat,
+        );
+        armMesh.position.set(-0.12, 2.2, 0);
+        showerGroup.add(armMesh);
+
+        const rainHead = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.025, 16)),
+          inoxMat,
+        );
+        rainHead.position.set(0.06, 2.15, 0);
+        showerGroup.add(rainHead);
+
+        // Mixer valve & lower foot-wash tap
+        const mixer = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 10)),
+          inoxMat,
+        );
+        mixer.rotation.z = Math.PI / 2;
+        mixer.position.set(-0.22, 1.12, 0);
+        showerGroup.add(mixer);
+
+        const footTap = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.015, 0.015, 0.1, 8)),
+          inoxMat,
+        );
+        footTap.rotation.z = Math.PI / 2;
+        footTap.position.set(-0.22, 0.42, 0);
+        showerGroup.add(footTap);
+
+        poolGroup.add(showerGroup);
       }
 
-      poolGroup.add(bbqGroup);
+      // DALMATIAN STONE SUMMER KITCHEN & AUTHENTIC KOMIN BBQ BESIDE POOL
+      if (showSummerKitchen) {
+        const stoneMat = makeMat({
+          map: getDryStoneWallTexture(1.6, 1.2),
+          color: '#ece6da',
+          roughness: 0.88,
+        });
+        const graniteMat = makeMat({ color: '#24282e', roughness: 0.28, metalness: 0.22 });
+        const terracottaCapMat = makeMat({ color: '#b55638', roughness: 0.78 });
+
+        const bbqGroup = new THREE.Group();
+        bbqGroup.position.set(pL / 2 + 0.88, 0.02, 0.1);
+
+        // Benkovac stone base counter body
+        const bbqBody = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.82, 0.88, 2.65)),
+          stoneMat,
+        );
+        bbqBody.position.set(0, 0.44, 0);
+        bbqBody.castShadow = true;
+        bbqBody.receiveShadow = true;
+        bbqGroup.add(bbqBody);
+
+        // Under-counter teak cabinet doors facing pool
+        for (const dz of [-0.62, 0.62]) {
+          const door = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.04, 0.62, 0.64)), teakMat);
+          door.position.set(-0.41, 0.42, dz);
+          bbqGroup.add(door);
+        }
+
+        // Polished dark granite countertop
+        const bbqCounter = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.92, 0.065, 2.75)),
+          graniteMat,
+        );
+        bbqCounter.position.set(0, 0.91, 0);
+        bbqCounter.castShadow = true;
+        bbqGroup.add(bbqCounter);
+
+        // Dalmatian Stone Komin Fireplace Hearth + Tapered Chimney Stack!
+        const kominZ = -0.68;
+        const hearthBack = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.18, 0.82, 1.04)), stoneMat);
+        hearthBack.position.set(0.32, 1.35, kominZ);
+        hearthBack.castShadow = true;
+        bbqGroup.add(hearthBack);
+        for (const side of [-0.46, 0.46]) {
+          const cheek = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.68, 0.82, 0.14)), stoneMat);
+          cheek.position.set(0.04, 1.35, kominZ + side);
+          cheek.castShadow = true;
+          bbqGroup.add(cheek);
+        }
+        // Tapered stone chimney hood & flue
+        const hood = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.24, 0.56, 0.68, 4)),
+          stoneMat,
+        );
+        hood.rotation.y = Math.PI / 4;
+        hood.position.set(0.08, 2.08, kominZ);
+        hood.castShadow = true;
+        bbqGroup.add(hood);
+
+        const flue = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.38, 0.62, 0.38)), stoneMat);
+        flue.position.set(0.08, 2.68, kominZ);
+        flue.castShadow = true;
+        bbqGroup.add(flue);
+
+        const kominCap = new THREE.Mesh(
+          trackGeom(new THREE.ConeGeometry(0.36, 0.16, 4)),
+          terracottaCapMat,
+        );
+        kominCap.rotation.y = Math.PI / 4;
+        kominCap.position.set(0.08, 3.06, kominZ);
+        bbqGroup.add(kominCap);
+
+        // Inox grill grate + glowing warm charcoal embers in Night LED mode!
+        const grillGrate = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.48, 0.03, 0.66)),
+          inoxMat,
+        );
+        grillGrate.position.set(0.02, 1.06, kominZ);
+        bbqGroup.add(grillGrate);
+
+        if (isNightLed) {
+          const embers = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.36, 0.05, 0.52)),
+            makeMat({ color: '#ff6a00', emissive: '#ff4d00', emissiveIntensity: 3.0 }),
+          );
+          embers.position.set(0.02, 0.97, kominZ);
+          bbqGroup.add(embers);
+          const fireLight = new THREE.PointLight('#ff8438', 1.8, 7, 1.8);
+          fireLight.position.set(-0.1, 1.25, kominZ);
+          bbqGroup.add(fireLight);
+        }
+
+        // Outdoor stainless sink basin + curved faucet
+        const sinkBasin = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.46, 0.03, 0.52)),
+          inoxMat,
+        );
+        sinkBasin.position.set(0, 0.945, 0.72);
+        bbqGroup.add(sinkBasin);
+        const faucet = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.015, 0.018, 0.3, 8)),
+          inoxMat,
+        );
+        faucet.position.set(0.24, 1.09, 0.72);
+        bbqGroup.add(faucet);
+
+        // 3 Outdoor teak bar stools facing summer kitchen
+        for (const bz of [-0.62, 0.06, 0.74]) {
+          const sLeg = new THREE.Mesh(trackGeom(new THREE.CylinderGeometry(0.03, 0.14, 0.64, 8)), frameMat);
+          sLeg.position.set(-0.68, 0.32, bz);
+          bbqGroup.add(sLeg);
+          const sTop = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.18, 0.17, 0.06, 12)),
+            teakMat,
+          );
+          sTop.position.set(-0.68, 0.66, bz);
+          bbqGroup.add(sTop);
+        }
+
+        poolGroup.add(bbqGroup);
+      }
 
       buildingRig.add(poolGroup);
     }
@@ -4458,6 +4620,7 @@ export function buildBuildingScene(
       W,
       L,
       visiblePhase,
+      isNightLed,
       trackGeom,
       trackMat,
     );
@@ -4500,10 +4663,23 @@ function buildArchitecturalEnvironment(
   W: number,
   L: number,
   visiblePhase: number,
+  isNightLed: boolean,
   trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
 ): THREE.Group {
   const env = new THREE.Group();
+  const mg = config.mediterraneanGarden;
+  const gardenActive = mg ? mg.enabled : config.climateZone === 'coastal';
+  const fenceStyle = mg?.enabled
+    ? mg.fenceStyle
+    : config.climateZone === 'coastal'
+      ? 'dry_stone_alu'
+      : 'modern_alu';
+  const hasSlidingGate = mg ? mg.enabled && mg.hasSlidingGate : true;
+  const gateOpen = mg?.gateOpen !== false;
+  const hasOlivesAndLavender = mg ? mg.enabled && mg.hasOlivesAndLavender : config.climateZone === 'coastal';
+  const showStandaloneKomin = Boolean(mg?.enabled && mg.hasSummerKitchen && !config.hasPool && visiblePhase >= 7);
+
   const terrainSize = Math.max(W, L) * 3.1;
   const halfT = terrainSize / 2;
   const parcelX = Math.min(halfT - 1.4, W / 2 + (config.hasGarage ? (config.garageWidthM ?? 4.2) + 3.2 : 5.8));
@@ -4624,8 +4800,15 @@ function buildArchitecturalEnvironment(
     }
   }
 
-  // 3. Modern Anthracite Architectural Fence + Concrete Plinth (terrain-stepped bays)
+  // 3. Perimeter Wall (Zadarski Benkovac Dry-Stone Suhozid / Suhozid+ALU / Modern ALU) + Motorized Sliding Entrance Gate!
   if (visiblePhase >= 7) {
+    const matStoneCap = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: 0.7 }),
+    );
+    const matModernPlinth = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#b7b3aa', roughness: 0.88 }),
+    );
+
     const addFenceRun = (
       ax: number,
       az: number,
@@ -4648,50 +4831,315 @@ function buildArchitecturalEnvironment(
         const bayLen = totalLen / bayCount;
         const groundY = elev(mx, mz);
 
-        // Low concrete plinth wall grounded into slope
-        const plinth = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(bayLen + 0.04, 0.85, 0.16)),
-          matFencePlinth,
-        );
-        plinth.position.set(mx, groundY - 0.12, mz);
-        plinth.rotation.y = angle;
-        plinth.castShadow = true;
-        plinth.receiveShadow = true;
-        env.add(plinth);
+        if (fenceStyle === 'dry_stone') {
+          // Authentic full-height Dalmatian Benkovac dry-stone suhozid (1.35 m tall, 0.36 m thick + limestone coping!)
+          const wallBody = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(bayLen + 0.05, 1.55, 0.36)),
+            matFencePlinth,
+          );
+          wallBody.position.set(mx, groundY + 0.56, mz);
+          wallBody.rotation.y = angle;
+          wallBody.castShadow = true;
+          wallBody.receiveShadow = true;
+          env.add(wallBody);
 
-        // 4 horizontal anthracite ALU slats above plinth
-        for (let s = 0; s < 4; s++) {
-          const slat = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(bayLen - 0.06, 0.11, 0.04)),
+          const capSlab = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(bayLen + 0.06, 0.08, 0.42)),
+            matStoneCap,
+          );
+          capSlab.position.set(mx, groundY + 1.36, mz);
+          capSlab.rotation.y = angle;
+          capSlab.castShadow = true;
+          capSlab.receiveShadow = true;
+          env.add(capSlab);
+        } else {
+          // Low Benkovac stone or architectural concrete plinth grounded into slope
+          const plinthH = fenceStyle === 'dry_stone_alu' ? 1.0 : 0.85;
+          const plinthT = fenceStyle === 'dry_stone_alu' ? 0.26 : 0.16;
+          const plinth = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(bayLen + 0.04, plinthH, plinthT)),
+            fenceStyle === 'dry_stone_alu' ? matFencePlinth : matModernPlinth,
+          );
+          plinth.position.set(mx, groundY + (fenceStyle === 'dry_stone_alu' ? 0.14 : -0.12), mz);
+          plinth.rotation.y = angle;
+          plinth.castShadow = true;
+          plinth.receiveShadow = true;
+          env.add(plinth);
+
+          if (fenceStyle === 'dry_stone_alu') {
+            const cap = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(bayLen + 0.05, 0.055, 0.3)),
+              matStoneCap,
+            );
+            cap.position.set(mx, groundY + 0.66, mz);
+            cap.rotation.y = angle;
+            env.add(cap);
+          }
+
+          // 4 horizontal anthracite ALU slats above plinth
+          const slatBaseY = fenceStyle === 'dry_stone_alu' ? 0.78 : 0.44;
+          for (let s = 0; s < 4; s++) {
+            const slat = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(bayLen - 0.06, 0.11, 0.04)),
+              matFenceMetal,
+            );
+            slat.position.set(mx, groundY + slatBaseY + s * 0.17, mz);
+            slat.rotation.y = angle;
+            slat.castShadow = true;
+            env.add(slat);
+          }
+
+          // Steel post at bay start
+          const px = ax + (bx - ax) * t0;
+          const pz = az + (bz - az) * t0;
+          const postY = elev(px, pz);
+          const post = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(0.08, 1.45, 0.08)),
             matFenceMetal,
           );
-          slat.position.set(mx, groundY + 0.44 + s * 0.19, mz);
-          slat.rotation.y = angle;
-          slat.castShadow = true;
-          env.add(slat);
+          post.position.set(px, postY + 0.7, pz);
+          post.castShadow = true;
+          env.add(post);
         }
-
-        // Steel post at bay start
-        const px = ax + (bx - ax) * t0;
-        const pz = az + (bz - az) * t0;
-        const postY = elev(px, pz);
-        const post = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(0.08, 1.35, 0.08)),
-          matFenceMetal,
-        );
-        post.position.set(px, postY + 0.52, pz);
-        post.castShadow = true;
-        env.add(post);
       }
     };
 
-    // North street fence (with open driveway entrance gate in center!)
-    addFenceRun(-parcelX, -parcelZ, parcelX, -parcelZ, { from: 0.36, to: 0.64 });
+    // North street fence (with driveway + pedestrian gate opening in center!)
+    addFenceRun(-parcelX, -parcelZ, parcelX, -parcelZ, { from: 0.35, to: 0.65 });
     // South garden fence
     addFenceRun(-parcelX, parcelZ, parcelX, parcelZ);
     // West & East perimeter fences
     addFenceRun(-parcelX, -parcelZ, -parcelX, parcelZ);
     addFenceRun(parcelX, -parcelZ, parcelX, parcelZ);
+
+    // MOTORIZED SLIDING DRIVEWAY GATE + BENKOVAC STONE ENTRANCE PIERS + VIDEO INTERCOM + PEDESTRIAN GATE
+    if (hasSlidingGate) {
+      const gapHalfW = parcelX * 0.28;
+      const gateZ = -parcelZ;
+      const pierMat = fenceStyle === 'modern_alu' ? matModernPlinth : matFencePlinth;
+      const pierXs = [-gapHalfW, gapHalfW, gapHalfW - 1.25];
+      const matLampGlow = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#fff4d6',
+          emissive: '#ffae42',
+          emissiveIntensity: isNightLed ? 2.6 : 0.35,
+          roughness: 0.25,
+        }),
+      );
+      const matBeacon = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#f59e0b',
+          emissive: '#f59e0b',
+          emissiveIntensity: isNightLed ? 2.2 : 0.7,
+          roughness: 0.3,
+        }),
+      );
+
+      // Stone entrance piers with warm architectural pillar lanterns
+      pierXs.forEach((px, pIdx) => {
+        const py = elev(px, gateZ);
+        const pSize = pIdx === 2 ? 0.38 : 0.52;
+        const pier = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(pSize, 1.85, pSize)),
+          pierMat,
+        );
+        pier.position.set(px, py + 0.78, gateZ);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        env.add(pier);
+
+        const pCap = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(pSize + 0.08, 0.08, pSize + 0.08)),
+          matStoneCap,
+        );
+        pCap.position.set(px, py + 1.73, gateZ);
+        env.add(pCap);
+
+        // Warm pillar top lantern
+        const lantern = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.18, 0.22, 0.18)),
+          matLampGlow,
+        );
+        lantern.position.set(px, py + 1.88, gateZ);
+        env.add(lantern);
+      });
+
+      // Brushed inox video-intercom & house number plaque on right pedestrian pier
+      const icX = gapHalfW;
+      const icY = elev(icX, gateZ);
+      const intercom = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.16, 0.28, 0.04)),
+        trackMat(new THREE.MeshStandardMaterial({ color: '#cfd6df', metalness: 0.85, roughness: 0.22 })),
+      );
+      intercom.position.set(icX, icY + 1.28, gateZ - 0.28);
+      env.add(intercom);
+
+      // Sliding steel ground rail across driveway opening
+      const driveGateLeft = -gapHalfW + 0.26;
+      const driveGateRight = gapHalfW - 1.44;
+      const gateW = Math.max(3.2, driveGateRight - driveGateLeft);
+      const gateCenterX = (driveGateLeft + driveGateRight) / 2;
+      const gateGroundY = elev(gateCenterX, gateZ);
+
+      const trackRail = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(gateW * 1.85, 0.04, 0.09)),
+        trackMat(new THREE.MeshStandardMaterial({ color: '#9ca3af', metalness: 0.8, roughness: 0.3 })),
+      );
+      trackRail.position.set(gateCenterX - gateW * 0.32, gateGroundY + 0.03, gateZ + 0.16);
+      env.add(trackRail);
+
+      // Motorized sliding anthracite ALU gate leaf (shifts left 32% when gateOpen is true!)
+      const leafOffsetX = gateOpen ? -gateW * 0.34 : 0;
+      const leafGroup = new THREE.Group();
+      leafGroup.position.set(gateCenterX + leafOffsetX, gateGroundY + 0.08, gateZ + 0.16);
+
+      // Perimeter welded frame of sliding gate
+      const gH = 1.44;
+      const topF = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(gateW, 0.07, 0.07)), matFenceMetal);
+      topF.position.set(0, gH, 0);
+      const botF = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(gateW, 0.09, 0.08)), matFenceMetal);
+      botF.position.set(0, 0.05, 0);
+      const leftF = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.08, gH, 0.07)), matFenceMetal);
+      leftF.position.set(-gateW / 2 + 0.04, gH / 2, 0);
+      const rightF = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(0.08, gH, 0.07)), matFenceMetal);
+      rightF.position.set(gateW / 2 - 0.04, gH / 2, 0);
+      leafGroup.add(topF, botF, leftF, rightF);
+
+      for (let s = 0; s < 6; s++) {
+        const slat = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(gateW - 0.12, 0.14, 0.035)),
+          matFenceMetal,
+        );
+        slat.position.set(0, 0.22 + s * 0.2, 0);
+        slat.castShadow = true;
+        leafGroup.add(slat);
+      }
+      env.add(leafGroup);
+
+      // BFT/Hörmann electric gate drive motor housing + amber safety beacon on left pier!
+      const motorY = elev(-gapHalfW, gateZ);
+      const motorBox = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.32, 0.38, 0.26)),
+        matFenceMetal,
+      );
+      motorBox.position.set(-gapHalfW - 0.38, motorY + 0.22, gateZ + 0.36);
+      motorBox.castShadow = true;
+      env.add(motorBox);
+
+      const beacon = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.05, 0.06, 0.14, 10)),
+        matBeacon,
+      );
+      beacon.position.set(-gapHalfW, motorY + 1.84, gateZ + 0.18);
+      env.add(beacon);
+
+      // Separate Pedestrian Wicket Gate (between right pier and inner pier)
+      const pedX = gapHalfW - 0.62;
+      const pedY = elev(pedX, gateZ);
+      const pedLeaf = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.92, 1.38, 0.05)),
+        matFenceMetal,
+      );
+      pedLeaf.position.set(pedX, pedY + 0.78, gateZ);
+      pedLeaf.castShadow = true;
+      env.add(pedLeaf);
+
+      // Warm Garden LED Path Bollards lining driveway (glowing in Night LED mode!)
+      const bollardZs = [gateZ + 1.6, gateZ + 3.8, -(L / 2 + 1.8)];
+      for (const bz of bollardZs) {
+        if (bz >= -(L / 2 + 0.9) || bz <= gateZ + 0.6) continue;
+        for (const bx of [-2.45, 2.45]) {
+          const by = elev(bx, bz);
+          const bPost = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.055, 0.06, 0.68, 10)),
+            matFenceMetal,
+          );
+          bPost.position.set(bx, by + 0.34, bz);
+          bPost.castShadow = true;
+          env.add(bPost);
+          const bLens = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10)),
+            matLampGlow,
+          );
+          bLens.position.set(bx, by + 0.58, bz);
+          env.add(bLens);
+        }
+      }
+
+      // 2 Mediterranean Terracotta Urn Planters with mini olive/lavender flanking entrance piers
+      const matTerracotta = trackMat(
+        new THREE.MeshStandardMaterial({ color: '#b96444', roughness: 0.82 }),
+      );
+      for (const ux of [-gapHalfW - 0.75, gapHalfW + 0.75]) {
+        const uy = elev(ux, gateZ - 0.45);
+        const urn = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.28, 0.18, 0.52, 12)),
+          matTerracotta,
+        );
+        urn.position.set(ux, uy + 0.26, gateZ - 0.45);
+        urn.castShadow = true;
+        env.add(urn);
+        const crown = new THREE.Mesh(
+          trackGeom(new THREE.DodecahedronGeometry(0.32, 1)),
+          matLavender,
+        );
+        crown.position.set(ux, uy + 0.62, gateZ - 0.45);
+        crown.castShadow = true;
+        env.add(crown);
+      }
+    }
+
+    // STANDALONE DALMATIAN STONE KOMIN / SUMMER KITCHEN PATIO (when Mediterranean garden is ON without a pool!)
+    if (showStandaloneKomin) {
+      const kx = W / 2 + 2.6;
+      const kz = L / 2 + 1.8;
+      if (Math.abs(kx) < parcelX - 1.2 && Math.abs(kz) < parcelZ - 1.2) {
+        const ky = elev(kx, kz);
+        const kGroup = new THREE.Group();
+        kGroup.position.set(kx, ky, kz);
+
+        const pad = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(3.2, 0.14, 2.8)),
+          matPaving,
+        );
+        pad.position.set(0, 0.05, 0);
+        pad.receiveShadow = true;
+        kGroup.add(pad);
+
+        const base = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(2.3, 0.88, 0.84)),
+          matFencePlinth,
+        );
+        base.position.set(0, 0.52, -0.5);
+        base.castShadow = true;
+        kGroup.add(base);
+
+        const counter = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(2.4, 0.06, 0.92)),
+          trackMat(new THREE.MeshStandardMaterial({ color: '#24282e', roughness: 0.3 })),
+        );
+        counter.position.set(0, 0.99, -0.5);
+        kGroup.add(counter);
+
+        const hood = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.22, 0.54, 0.72, 4)),
+          matFencePlinth,
+        );
+        hood.rotation.y = Math.PI / 4;
+        hood.position.set(-0.45, 1.98, -0.5);
+        hood.castShadow = true;
+        kGroup.add(hood);
+
+        const flue = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.36, 0.6, 0.36)),
+          matFencePlinth,
+        );
+        flue.position.set(-0.45, 2.58, -0.5);
+        kGroup.add(flue);
+
+        env.add(kGroup);
+      }
+    }
   }
 
   // 4. Climate-Adapted Architectural Trees & Perimeter Hedges (Always ground-anchored!)
@@ -4736,8 +5184,28 @@ function buildArchitecturalEnvironment(
     const tree = new THREE.Group();
     tree.position.set(tx, ty, tz);
 
-    if (config.climateZone === 'coastal') {
+    if (hasOlivesAndLavender || config.climateZone === 'coastal') {
       if (i % 2 === 0) {
+        // Raised Benkovac stone circular planter with white Dalmatian gravel around inside-parcel ancient olive trees!
+        if (i < 4 && gardenActive) {
+          const planterWall = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(1.02 * sc, 1.08 * sc, 0.36, 14)),
+            matFencePlinth,
+          );
+          planterWall.position.set(0, 0.16, 0);
+          planterWall.castShadow = true;
+          planterWall.receiveShadow = true;
+          tree.add(planterWall);
+
+          const gravelDisc = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.92 * sc, 0.92 * sc, 0.06, 14)),
+            trackMat(new THREE.MeshStandardMaterial({ color: '#edeae1', roughness: 0.94 })),
+          );
+          gravelDisc.position.set(0, 0.34, 0);
+          gravelDisc.receiveShadow = true;
+          tree.add(gravelDisc);
+        }
+
         // Sculptural Mediterranean Olive Tree (gnarled angled trunk + layered silver-green canopy!)
         const trunk1 = new THREE.Mesh(
           trackGeom(new THREE.CylinderGeometry(0.11 * sc, 0.22 * sc, 1.55 * sc, 8)),
@@ -4877,6 +5345,14 @@ function buildArchitecturalEnvironment(
       [-W / 2 - 1.6, -L * 0.25],
       [-W / 2 - 1.6, L * 0.25],
       [W / 2 + 1.6, L * 0.2],
+      ...(hasOlivesAndLavender
+        ? ([
+            [-3.1, -L / 2 - 1.4],
+            [3.1, -L / 2 - 1.4],
+            [-W * 0.22, -L / 2 - 1.3],
+            [W * 0.22, -L / 2 - 1.3],
+          ] as [number, number][])
+        : []),
     ];
     for (const [hx, hz] of hedgeSpots) {
       const hy = elev(hx, hz);
@@ -4898,13 +5374,13 @@ function buildArchitecturalEnvironment(
         bush.receiveShadow = true;
         shrubGroup.add(bush);
 
-        if (config.climateZone === 'coastal') {
+        if (hasOlivesAndLavender || config.climateZone === 'coastal') {
           const bloom = new THREE.Mesh(
-            trackGeom(new THREE.DodecahedronGeometry(0.16, 0)),
+            trackGeom(new THREE.DodecahedronGeometry(0.18, 0)),
             matLavender,
           );
           bloom.position.set(ox, oy + 0.26, oz);
-          bloom.scale.set(1.2, 0.65, 1.1);
+          bloom.scale.set(1.25, 0.7, 1.15);
           shrubGroup.add(bloom);
         }
       });

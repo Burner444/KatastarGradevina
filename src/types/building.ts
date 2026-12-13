@@ -376,6 +376,27 @@ export interface SolarEvConfig {
   includeFzoeuSubsidy: boolean;
 }
 
+export type MediterraneanFenceStyle = 'dry_stone' | 'dry_stone_alu' | 'modern_alu';
+
+export interface MediterraneanGardenConfig {
+  /** Turnkey Dalmatian / Zadar Mediterranean exterior landscaping */
+  enabled: boolean;
+  /** Perimeter wall style: full Benkovac dry-stone suhozid, suhozid + anthracite ALU slats, or modern ALU */
+  fenceStyle: MediterraneanFenceStyle;
+  /** Motorized anthracite sliding driveway gate + Benkovac stone intercom pillar + pedestrian wicket gate */
+  hasSlidingGate: boolean;
+  /** Visual open/closed position of the sliding driveway gate (true = 30% open welcoming angle) */
+  gateOpen?: boolean;
+  /** Ancient sculptural olive trees in stone planters + flowering lavender & rosemary borders */
+  hasOlivesAndLavender: boolean;
+  /** Outdoor brushed inox / solar rain shower on stone & teak pad beside pool */
+  hasOutdoorShower: boolean;
+  /** Resort sun loungers, teak side tables & dual architectural cantilever umbrellas */
+  hasSunLoungers: boolean;
+  /** Dalmatian stone summer kitchen / komin BBQ with granite counter, sink & bar stools */
+  hasSummerKitchen: boolean;
+}
+
 export interface BuildingConfig {
   projectName: string;
   buildingType: BuildingTypeId;
@@ -405,6 +426,7 @@ export interface BuildingConfig {
   poolWidthM?: number; // 3.0..5.0
   hasPergola?: boolean;
   hasChimney?: boolean;
+  mediterraneanGarden?: MediterraneanGardenConfig;
   terrainSlopeDeg: number; // 0..30 deg
   slopeDirection: SlopeDirection;
   soilClass: SoilClassId;

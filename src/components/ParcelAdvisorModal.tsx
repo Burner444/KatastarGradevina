@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  Calculator,
   CheckCircle2,
   Compass,
   FileText,
@@ -37,6 +38,7 @@ interface ParcelAdvisorModalProps {
   onApplyVariant: (variantConfig: BuildingConfig, zone: ZadarZoneId) => void;
   onCompareVariant: (label: string, variantConfig: BuildingConfig) => void;
   onOpenSiteMap: () => void;
+  onOpenTaxCalculator?: () => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
   onClose: () => void;
 }
@@ -112,6 +114,7 @@ export const ParcelAdvisorModal: React.FC<ParcelAdvisorModalProps> = ({
   onApplyVariant,
   onCompareVariant,
   onOpenSiteMap,
+  onOpenTaxCalculator,
   onCaptureRenderPng,
   onClose,
 }) => {
@@ -628,6 +631,19 @@ export const ParcelAdvisorModal: React.FC<ParcelAdvisorModalProps> = ({
             Informativni elaborat temeljen na ISPU PPU/GUP pravilima, DGU katastru, DEM terenu i zadarskim cijenama gradnje 2025/26.
           </div>
           <div className="flex items-center gap-2 ml-auto">
+            {onOpenTaxCalculator && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenTaxCalculator();
+                }}
+                className="px-3 py-2 rounded-[4px] border border-[#1B6B40]/35 bg-[#1B6B40]/[0.08] hover:bg-[#1B6B40]/[0.15] text-[#14532d] text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Calculator className="w-3.5 h-3.5 text-[#1B6B40]" />
+                <span>Porez: d.o.o. vs FO</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportPdf}

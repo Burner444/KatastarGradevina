@@ -26,6 +26,7 @@ import { BankDossierModal } from './components/BankDossierModal';
 import { CashflowModal } from './components/CashflowModal';
 import { CompareVariantsModal } from './components/CompareVariantsModal';
 import { ComplexStudioModal } from './components/ComplexStudioModal';
+import { CroatianTaxModal } from './components/CroatianTaxModal';
 import { CutAndFillModal } from './components/CutAndFillModal';
 import { EngineeringDashboard } from './components/EngineeringDashboard';
 import { FieldArModal } from './components/FieldArModal';
@@ -144,6 +145,7 @@ export function App() {
   const [showBankDossier, setShowBankDossier] = useState(false);
   const [showCutAndFill, setShowCutAndFill] = useState(false);
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
+  const [showTaxCalc, setShowTaxCalc] = useState(false);
   const [layerExplorerState, setLayerExplorerState] = useState<{
     open: boolean;
     initialAssembly: LayerAssemblyType;
@@ -588,6 +590,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showTaxCalc) setShowTaxCalc(false);
         else if (showParcelAdvisor) setShowParcelAdvisor(false);
         else if (showCutAndFill) setShowCutAndFill(false);
         else if (showBankDossier) setShowBankDossier(false);
@@ -654,6 +657,8 @@ export function App() {
         setShowCutAndFill((v) => !v);
       } else if (e.key.toLowerCase() === 'i') {
         setShowParcelAdvisor((v) => !v);
+      } else if (e.key.toLowerCase() === 'r') {
+        setShowTaxCalc((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -680,6 +685,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showTaxCalc,
     showParcelAdvisor,
     showCutAndFill,
     showBankDossier,
@@ -1177,6 +1183,7 @@ export function App() {
               onOpenBankDossier={() => setShowBankDossier(true)}
               onOpenCutAndFill={() => setShowCutAndFill(true)}
               onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
+              onOpenTaxCalculator={() => setShowTaxCalc(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -1288,6 +1295,7 @@ export function App() {
                 onOpenBankDossier={() => setShowBankDossier(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
+                onOpenTaxCalculator={() => setShowTaxCalc(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -1426,10 +1434,22 @@ export function App() {
             setShowCompare(true);
           }}
           onOpenSiteMap={() => setShowSiteMap(true)}
+          onOpenTaxCalculator={() => setShowTaxCalc(true)}
           onCaptureRenderPng={(upscale) =>
             viewportActionsRef.current?.captureRenderPng(upscale) ?? null
           }
           onClose={() => setShowParcelAdvisor(false)}
+        />
+      )}
+
+      {/* CROATIAN REAL ESTATE TAX CALCULATOR (d.o.o. vs. Fizička osoba) */}
+      {showTaxCalc && (
+        <CroatianTaxModal
+          config={config}
+          bom={bom}
+          investor={investor}
+          zadarZone={zadarZone}
+          onClose={() => setShowTaxCalc(false)}
         />
       )}
 

@@ -539,6 +539,93 @@ export function computeBom(
     );
   }
 
+  // Turnkey Mediterranean 3D Garden & Exterior (Zadarski suhozid, klizna kapija, komin, tuš, masline & lavanda)
+  if (config.mediterraneanGarden?.enabled) {
+    const mg = config.mediterraneanGarden;
+    const estParcelPerimM = Math.round(
+      config.siteLocation
+        ? 2 * (config.siteLocation.parcelWidthM + config.siteLocation.parcelDepthM)
+        : 2 * (config.widthM + 12 + config.lengthM + 12),
+    );
+    const fenceUnitPrice =
+      mg.fenceStyle === 'dry_stone'
+        ? 245
+        : mg.fenceStyle === 'dry_stone_alu'
+          ? 285
+          : 210;
+    const fenceName =
+      mg.fenceStyle === 'dry_stone'
+        ? 'Zadarski suhozid od benkovačkog kamena (h=1.35 m) s kamenom kapom'
+        : mg.fenceStyle === 'dry_stone_alu'
+          ? 'Ogradni zid: benkovački suhozid + antracit ALU letvice RAL 7016'
+          : 'Moderna ogradna konstrukcija (AB parapet + antracit ALU letvice)';
+
+    add(
+      '8.12',
+      8,
+      fenceName,
+      'Benkovački kamen / ALU RAL 7016 (Zadar)',
+      `Opseg parcele ~${estParcelPerimM} m'`,
+      estParcelPerimM,
+      "m'",
+      fenceUnitPrice,
+      estParcelPerimM * 0.45,
+    );
+
+    if (mg.hasSlidingGate) {
+      add(
+        '8.13',
+        8,
+        'Motorizirana klizna kapija (4.5 m) na daljinski + pješačka vrata + kameni stup s portafonom',
+        'BFT / Hormann motor + ALU RAL 7016',
+        'Vodlica, fotostanice, bljeskalica, video-portafon',
+        1,
+        'kpl',
+        5600,
+        0.35,
+      );
+    }
+
+    if (mg.hasSummerKitchen || mg.hasOutdoorShower || mg.hasSunLoungers) {
+      const equipCost =
+        (mg.hasSummerKitchen ? 7800 : 0) +
+        (mg.hasOutdoorShower ? 1450 : 0) +
+        (mg.hasSunLoungers ? 3400 : 0);
+      const parts = [
+        mg.hasSummerKitchen ? 'dalmatinski kameni komin/ljetna kuhinja' : null,
+        mg.hasOutdoorShower ? 'vanjski solarni inox tuš' : null,
+        mg.hasSunLoungers ? 'ležaljke & 2 konzolna suncobrana' : null,
+      ]
+        .filter(Boolean)
+        .join(' + ');
+      add(
+        '8.14',
+        8,
+        `Oprema okućnice i bazena (${parts})`,
+        'Benkovački kamen, granit, Inox 316, tikovina',
+        'Ključ u ruke s ugradnjom i vodoinstalacijom',
+        1,
+        'kpl',
+        equipCost,
+        2.1,
+      );
+    }
+
+    if (mg.hasOlivesAndLavender) {
+      add(
+        '8.15',
+        8,
+        'Mediteranska hortikultura: stare masline u kamenim žardinjerama, lavanda, ružmarin + navodnjavanje',
+        'Rasadnik Zadar + RainBird automatsko navodnjavanje',
+        'Stare masline, gredice lavande/ružmarina, bijeli oblutak, LED staza',
+        1,
+        'kpl',
+        6400,
+        1.8,
+      );
+    }
+  }
+
   // --- PHASE 5: ROOF ---
   const roofSlopeFactor = config.roofShape === 'flat' ? 1.03 : 1 / Math.cos((config.roofPitchDeg * Math.PI) / 180);
   const roofAreaM2 = (config.widthM + 1.0) * (config.lengthM + 1.0) * roofSlopeFactor;
