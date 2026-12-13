@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
 import { getCompassDirectionHr } from '../engine/geolocation';
+import type { InvestorFeasibilityReport } from '../engine/investor';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
@@ -111,6 +112,7 @@ interface Viewport3DProps {
   structural: StructuralReport;
   physics: PhysicsReport;
   bom: BomReport;
+  investor?: InvestorFeasibilityReport;
   visiblePhase: number;
   inspection: InspectionSettings;
   timelapsePlaying: boolean;
@@ -124,6 +126,7 @@ interface Viewport3DProps {
   onChangeTimelapseSpeed: (speed: number) => void;
   onScrubTimelapsePhase: (phase: number) => void;
   onOpenSiteMap?: () => void;
+  onOpenParcelAdvisor?: () => void;
   onOpenFieldAr?: () => void;
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onRegisterExportActions?: (actions: ViewportExportActions) => void;
@@ -134,6 +137,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   structural,
   physics,
   bom,
+  investor,
   visiblePhase,
   inspection,
   timelapsePlaying,
@@ -147,6 +151,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onChangeTimelapseSpeed,
   onScrubTimelapsePhase,
   onOpenSiteMap,
+  onOpenParcelAdvisor,
   onOpenFieldAr,
   onOpenLayerExplorer,
   onRegisterExportActions,
@@ -1553,18 +1558,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         />
       )}
 
-      {/* TOP-RIGHT LEVEL-1 PRIMARY TELEMETRY STRIP */}
+      {/* TOP-RIGHT PORSCHE CONFIGURATOR TELEMETRY, PRICE & ROI BAR */}
       <div
-        className={`absolute top-3.5 right-3.5 z-10 hidden md:flex items-center rounded-md px-1 py-1 ${dockClass}`}
+        className={`absolute top-3.5 right-3.5 z-10 hidden md:flex items-center rounded-[7px] px-1.5 py-1.5 gap-0.5 ${dockClass}`}
       >
         <button
           onClick={() => onOpenInspectorTab('statics')}
-          className={`px-3 py-1 text-left rounded transition cursor-pointer ${
+          className={`px-2.5 py-1 text-left rounded-[5px] transition cursor-pointer ${
             isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
           }`}
           title="Otvori proračun statike i seizmike (E)"
         >
-          <div className={`text-[9px] uppercase tracking-[0.09em] font-medium ${mutedText}`}>
+          <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
             Statika
           </div>
           <div className="flex items-center gap-1.5 mt-0.5 text-xs font-semibold tabular-nums">
@@ -1574,7 +1579,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   ? 'bg-[#B42318]'
                   : warningCount > 0
                     ? 'bg-[#9A5807]'
-                    : 'bg-[#1B6B40]'
+                    : 'bg-emerald-500'
               }`}
             />
             <span
@@ -1597,22 +1602,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         </button>
 
-        <div className={`w-px h-6 ${hairlineSep}`} />
+        <div className={`w-px h-7 ${hairlineSep}`} />
 
         <button
           onClick={() => onOpenInspectorTab('physics')}
-          className={`px-3 py-1 text-left rounded transition cursor-pointer ${
+          className={`px-2.5 py-1 text-left rounded-[5px] transition cursor-pointer ${
             isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
           }`}
-          title="Otvori fiziku zgrade i presjek zida"
+          title="Otvori fiziku zgrade i akustiku"
         >
-          <div className={`text-[9px] uppercase tracking-[0.09em] font-medium ${mutedText}`}>
-            Energija
+          <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
+            Energija · dB
           </div>
-          <div className="mt-0.5 text-xs font-semibold font-mono flex items-center gap-1.5">
+          <div className="mt-0.5 text-xs font-display font-semibold flex items-center gap-1.5">
             <span>{physics.energyClass}</span>
             <span
-              className={`text-[10px] font-sans font-medium ${
+              className={`text-[10px] font-mono ${
                 physics.nzebPass
                   ? isDarkStage
                     ? 'text-emerald-400'
@@ -1620,49 +1625,82 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   : 'text-[#B42318]'
               }`}
             >
-              {physics.nzebPass ? 'nZEB' : 'NE'}
+              nZEB
             </span>
+            <span className={`text-[10px] font-mono ${mutedText}`}>{physics.facadeRwDb}dB</span>
           </div>
         </button>
 
-        <div className={`w-px h-6 ${hairlineSep}`} />
+        {investor && (
+          <>
+            <div className={`w-px h-7 hidden xl:block ${hairlineSep}`} />
+            <button
+              onClick={() => onOpenInspectorTab('investor')}
+              className={`hidden xl:block px-2.5 py-1 text-left rounded-[5px] transition cursor-pointer ${
+                isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
+              }`}
+              title="Otvori Investitorski elaborat & ROI"
+            >
+              <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
+                Neto dobit · ROI
+              </div>
+              <div className="mt-0.5 text-xs font-display font-bold flex items-center gap-1.5">
+                <span
+                  className={
+                    investor.netProfitEur >= 0
+                      ? isDarkStage
+                        ? 'text-emerald-400'
+                        : 'text-[#1B6B40]'
+                      : 'text-[#B42318]'
+                  }
+                >
+                  {investor.netProfitEur >= 0 ? '+' : ''}
+                  {Math.round(investor.netProfitEur / 1000).toLocaleString('hr-HR')}k €
+                </span>
+                <span className="font-mono text-[10.5px] opacity-85">
+                  {investor.roiPct.toFixed(1)}%
+                </span>
+              </div>
+            </button>
+          </>
+        )}
 
-        <button
-          onClick={() => onOpenInspectorTab('physics')}
-          className={`px-3 py-1 text-left rounded transition cursor-pointer ${
-            isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
-          }`}
-          title="Zvučna izolacija fasade"
-        >
-          <div className={`text-[9px] uppercase tracking-[0.09em] font-medium ${mutedText}`}>
-            Akustika
-          </div>
-          <div className="mt-0.5 text-xs font-semibold font-mono">{physics.facadeRwDb} dB</div>
-        </button>
-
-        <div className={`w-px h-6 ${hairlineSep}`} />
+        <div className={`w-px h-7 ${hairlineSep}`} />
 
         <button
           onClick={() => onOpenInspectorTab('bom')}
-          className={`px-3 py-1 text-left rounded transition cursor-pointer ${
+          className={`px-3 py-1 text-left rounded-[5px] transition cursor-pointer ${
             isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/5'
           }`}
-          title="Otvori troškovnik i izvoz"
+          title="Otvori zadarski troškovnik i izvoz (E)"
         >
-          <div className={`text-[9px] uppercase tracking-[0.09em] font-medium ${mutedText}`}>
-            Procjena (s PDV)
+          <div className={`text-[9px] font-mono uppercase tracking-[0.1em] ${mutedText}`}>
+            Ukupna cijena (s PDV)
           </div>
-          <div className="mt-0.5 text-xs font-semibold font-mono">
-            {bom.grandTotalEur.toLocaleString('hr-HR')} €
-            <span className={`ml-1.5 text-[10px] font-normal ${mutedText}`}>
+          <div className="mt-0.5 flex items-baseline gap-1.5">
+            <span className="font-display text-[14px] font-bold tracking-tight">
+              {bom.grandTotalEur.toLocaleString('hr-HR')} €
+            </span>
+            <span className={`text-[10px] font-mono ${mutedText}`}>
               {bom.costPerM2GrossEur} €/m²
             </span>
           </div>
         </button>
+
+        {onOpenParcelAdvisor && (
+          <button
+            type="button"
+            onClick={onOpenParcelAdvisor}
+            className="hidden 2xl:flex items-center gap-1.5 ml-1 px-3 py-2 rounded-[5px] bg-[#D4522E] hover:bg-[#E5633E] text-white text-[11px] font-display font-semibold uppercase tracking-[0.06em] transition cursor-pointer shadow-xs"
+            title="Automatski elaborat izvodljivosti čestice i 3 gotove 3D varijante (I)"
+          >
+            <span>Izvodljivost &amp; PDF</span>
+          </button>
+        )}
       </div>
 
       {/* LIVE FPS & GPU PERFORMANCE PILL + QUALITY SWITCHER (Eko / Standard / Ultra 4K) */}
-      <div className="absolute top-3 right-3 md:top-[64px] md:right-3.5 z-10 flex flex-col items-end gap-1.5">
+      <div className="absolute top-3 right-3 md:top-[70px] md:right-3.5 z-10 flex flex-col items-end gap-1.5">
         <button
           type="button"
           onClick={() => setOpenPopover((p) => (p === 'quality' ? 'none' : 'quality'))}
@@ -2739,7 +2777,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   active
                     ? isDarkStage
                       ? 'bg-white text-[#141413] font-semibold'
-                      : 'bg-[#141413] text-[#F6F5F1] font-medium'
+                      : 'porsche-primary-btn bg-[#141413] text-[#F6F5F1] font-semibold'
                     : isDarkStage
                       ? 'text-white/75 hover:text-white hover:bg-white/10'
                       : 'text-[#53524D] hover:text-[#141413] hover:bg-[#141413]/6'

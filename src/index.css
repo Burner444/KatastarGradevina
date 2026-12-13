@@ -1,26 +1,26 @@
 @import "tailwindcss";
 
 :root {
-  /* Atelier Monograph — Warm Architectural Surfaces */
-  --surface-studio: #eae8e3;
-  --surface-canvas: #f6f5f1;
-  --surface-sheet: rgba(252, 251, 248, 0.94);
+  /* Light Studio Mode (Porsche Showroom Light) */
+  --surface-studio: #e7e7e9;
+  --surface-canvas: #f5f5f7;
+  --surface-sheet: rgba(255, 255, 255, 0.94);
   --surface-elevated: #ffffff;
-  --surface-subtle: #eeece6;
-  --surface-hover: #e7e4dc;
+  --surface-subtle: #eeeeef;
+  --surface-hover: #e5e5e8;
 
-  /* Architectural Ink Scale */
-  --ink-primary: #141413;
-  --ink-secondary: #53524d;
-  --ink-tertiary: #87857e;
+  /* Precision Ink Scale */
+  --ink-primary: #111216;
+  --ink-secondary: #4e525c;
+  --ink-tertiary: #7c818d;
 
   /* Technical Hairlines */
-  --hairline: rgba(20, 20, 19, 0.1);
-  --hairline-strong: rgba(20, 20, 19, 0.22);
+  --hairline: rgba(17, 18, 22, 0.1);
+  --hairline-strong: rgba(17, 18, 22, 0.24);
 
-  /* Brand & Semantic Accents (Restrained, High-Contrast) */
-  --accent-obsidian: #141413;
-  --accent-copper: #b8502a;
+  /* Brand & Semantic Accents */
+  --accent-obsidian: #111216;
+  --accent-copper: #c84b2a;
   --status-pass: #1b6b40;
   --status-warn: #9a5807;
   --status-error: #b42318;
@@ -38,6 +38,12 @@
     color-scheme: light;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    letter-spacing: -0.008em;
+  }
+
+  .font-display {
+    font-family: 'Outfit', 'Inter', -apple-system, sans-serif;
+    letter-spacing: -0.015em;
   }
 
   .font-mono {
@@ -50,7 +56,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Precision Architectural Scrollbar */
+/* Precision Automotive Scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -59,11 +65,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(20, 20, 19, 0.18);
+  background: rgba(20, 20, 19, 0.2);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(20, 20, 19, 0.35);
+  background: rgba(20, 20, 19, 0.38);
 }
 
 /* Hide horizontal scrollbar on clean tracks */
@@ -75,12 +81,12 @@
   scrollbar-width: none;
 }
 
-/* Precision Industrial Range Slider */
+/* Precision Porsche-Grade Range Slider */
 input[type='range'] {
   -webkit-appearance: none;
   appearance: none;
   height: 2px;
-  background: rgba(20, 20, 19, 0.16);
+  background: rgba(20, 20, 19, 0.18);
   border-radius: 1px;
   outline: none;
   cursor: pointer;
@@ -88,205 +94,270 @@ input[type='range'] {
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
-  background: #141413;
-  border: 2px solid #fcfbf8;
-  box-shadow: 0 1px 4px rgba(20, 20, 19, 0.28);
-  transition: transform 160ms var(--ease-architectural), background-color 160ms ease;
+  background: #111216;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  transition: transform 160ms var(--ease-architectural), background-color 160ms ease, box-shadow 160ms ease;
 }
 input[type='range']::-webkit-slider-thumb:hover {
-  transform: scale(1.16);
-  background: #b8502a;
+  transform: scale(1.18);
+  background: #d4522e;
+  box-shadow: 0 0 0 4px rgba(212, 82, 46, 0.22);
 }
 input[type='range']:disabled {
   opacity: 0.32;
   cursor: not-allowed;
 }
 
-/* Dark studio variant slider (used inside dark X-Ray / Thermal floating bars) */
+/* Dark studio variant slider */
 input[type='range'].slider-dark {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.22);
 }
 input[type='range'].slider-dark::-webkit-slider-thumb {
   background: #ffffff;
-  border: 2px solid #141413;
+  border: 2px solid #0e1014;
 }
 
-/* Subtle elevation for spatial floating docks */
+/* Spatial floating docks */
 .spatial-dock {
-  background: rgba(252, 251, 248, 0.88);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border: 1px solid rgba(20, 20, 19, 0.1);
-  box-shadow: 0 14px 36px -14px rgba(20, 20, 19, 0.18), 0 1px 2px rgba(20, 20, 19, 0.05);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(17, 18, 22, 0.1);
+  box-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.22), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 .spatial-dock-dark {
-  background: rgba(18, 20, 24, 0.86);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background: rgba(14, 16, 20, 0.86);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 20px 48px -14px rgba(0, 0, 0, 0.65);
 }
 
-/* Custom minimal checkbox */
+/* Porsche Precision Toggle Switch */
 .arch-toggle {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 34px;
-  height: 19px;
+  width: 36px;
+  height: 20px;
   border-radius: 999px;
-  background: rgba(20, 20, 19, 0.16);
+  background: rgba(17, 18, 22, 0.18);
   transition: background-color 200ms var(--ease-architectural);
   flex-shrink: 0;
 }
 .arch-toggle[data-checked='true'] {
-  background: #141413;
+  background: #111216;
 }
 .arch-toggle-thumb {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: #ffffff;
   transform: translateX(2px);
   transition: transform 200ms var(--ease-architectural);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
 }
 .arch-toggle[data-checked='true'] .arch-toggle-thumb {
-  transform: translateX(17px);
+  transform: translateX(18px);
 }
 .arch-toggle-dark {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.2);
 }
 .arch-toggle-dark[data-checked='true'] {
   background: #ffffff;
 }
 .arch-toggle-dark[data-checked='true'] .arch-toggle-thumb {
-  background: #141413;
+  background: #0e1014;
 }
 
 /* Focus visibility for keyboard accessibility */
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  outline: 2px solid #b8502a;
+  outline: 2px solid #d4522e;
   outline-offset: 2px;
 }
 
 /* ========================================================================= */
-/* ARCHITECTURAL DARK STUDIO UI THEME (html[data-theme='dark'])             */
-/* Preserves 3D WebGL canvas & imagery untouched while transforming UI chrome*/
+/* PORSCHE CONFIGURATOR — PRECISION OBSIDIAN DARK THEME (DEFAULT FLAGSHIP)   */
+/* Matte Carbon Chrome (#0E1014 / #14171E), Metallic Hairlines & Crisp White */
 /* ========================================================================= */
 html[data-theme='dark'],
 html[data-theme='dark'] body {
   color-scheme: dark;
-  background-color: #111317;
-  color: #f2f0ea;
+  background-color: #0b0c10;
+  color: #f4f5f7;
 }
 
+/* Primary chrome & drawer surfaces */
 html[data-theme='dark'] .bg-\[\#FCFBF8\],
 html[data-theme='dark'] .bg-\[\#FAF9F6\],
 html[data-theme='dark'] .bg-white {
-  background-color: #171a20 !important;
+  background-color: #12151b !important;
 }
 
+/* Secondary nested card & swatch surfaces */
 html[data-theme='dark'] .bg-\[\#F6F5F1\],
 html[data-theme='dark'] .bg-\[\#F5F4F0\] {
-  background-color: #1e222a !important;
+  background-color: #191d26 !important;
 }
 
+/* Elevated pill, rail & hover surfaces */
 html[data-theme='dark'] .bg-\[\#EFEDE8\],
 html[data-theme='dark'] .bg-\[\#EFECE6\],
 html[data-theme='dark'] .bg-\[\#EAE8E2\],
 html[data-theme='dark'] .bg-\[\#E4E1D9\] {
-  background-color: #262b35 !important;
+  background-color: #212632 !important;
 }
 
+/* Crisp Porsche Typography Contrast */
 html[data-theme='dark'] .text-\[\#141413\],
 html[data-theme='dark'] .text-\[\#2A2927\] {
-  color: #f2f0ea !important;
+  color: #f4f5f7 !important;
 }
 
 html[data-theme='dark'] .text-\[\#53524D\],
 html[data-theme='dark'] .text-\[\#6B6A64\] {
-  color: #b5b2a8 !important;
+  color: #a3a8b4 !important;
 }
 
 html[data-theme='dark'] .text-\[\#87857E\],
 html[data-theme='dark'] .text-\[\#7A7972\] {
-  color: #8f8d85 !important;
+  color: #777d8b !important;
 }
 
-html[data-theme='dark'] .text-\[\#14532d\] {
-  color: #4ade80 !important;
+html[data-theme='dark'] .text-\[\#14532d\],
+html[data-theme='dark'] .text-\[\#1B6B40\] {
+  color: #34d399 !important;
 }
 
-html[data-theme='dark'] .text-\[\#7c2d12\] {
-  color: #fdba74 !important;
+html[data-theme='dark'] .text-\[\#7c2d12\],
+html[data-theme='dark'] .text-\[\#9A5807\] {
+  color: #fbbf24 !important;
 }
 
+html[data-theme='dark'] .text-\[\#B42318\] {
+  color: #f87171 !important;
+}
+
+html[data-theme='dark'] .text-\[\#B8502A\] {
+  color: #e66843 !important;
+}
+
+html[data-theme='dark'] .text-\[\#0369a1\] {
+  color: #38bdf8 !important;
+}
+
+/* Metallic Silver Hairlines */
+html[data-theme='dark'] .border-\[\#141413\],
+html[data-theme='dark'] .border-\[\#141413\]\/6,
+html[data-theme='dark'] .border-\[\#141413\]\/8,
 html[data-theme='dark'] .border-\[\#141413\]\/10,
 html[data-theme='dark'] .border-\[\#141413\]\/12,
 html[data-theme='dark'] .border-\[\#141413\]\/14,
 html[data-theme='dark'] .border-\[\#141413\]\/15,
 html[data-theme='dark'] .border-\[\#141413\]\/18,
 html[data-theme='dark'] .border-\[\#141413\]\/20,
-html[data-theme='dark'] .border-\[\#141413\]\/8 {
-  border-color: rgba(255, 255, 255, 0.13) !important;
+html[data-theme='dark'] .border-\[\#141413\]\/25 {
+  border-color: rgba(255, 255, 255, 0.11) !important;
+}
+
+html[data-theme='dark'] .hover\:border-\[\#141413\]\/40:hover,
+html[data-theme='dark'] .hover\:border-\[\#141413\]\/45:hover {
+  border-color: rgba(255, 255, 255, 0.34) !important;
 }
 
 html[data-theme='dark'] .divide-\[\#141413\]\/8 > :not(:last-child),
 html[data-theme='dark'] .divide-\[\#141413\]\/10 > :not(:last-child) {
-  border-color: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
+/* Obsidian Hero Banners & Primary Action Buttons */
 html[data-theme='dark'] .bg-\[\#141413\] {
-  background-color: #0d1015 !important;
-  color: #f2f0ea !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
+  background-color: #090b0f !important;
+  color: #f4f5f7 !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+/* Signature Porsche Active Swatch & Crisp White Primary Buttons */
+html[data-theme='dark'] .porsche-primary-btn {
+  background-color: #f5f6f8 !important;
+  color: #0b0c10 !important;
+  border-color: #f5f6f8 !important;
+}
+html[data-theme='dark'] .porsche-primary-btn:hover {
+  background-color: #ffffff !important;
+  box-shadow: 0 6px 20px rgba(255, 255, 255, 0.18);
 }
 
 html[data-theme='dark'] button.bg-\[\#141413\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#2b2a28\]:hover {
-  background-color: #242a34 !important;
+  background-color: #202531 !important;
 }
 
 html[data-theme='dark'] .hover\:bg-\[\#EFEDE8\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#EFECE6\]:hover,
+html[data-theme='dark'] .hover\:bg-\[\#E4E1D9\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#141413\]\/6:hover,
 html[data-theme='dark'] .hover\:bg-\[\#141413\]\/8:hover {
   background-color: rgba(255, 255, 255, 0.08) !important;
 }
 
+/* Porsche Floating Glass Dock in Obsidian Mode */
 html[data-theme='dark'] .spatial-dock {
-  background: rgba(20, 23, 29, 0.88);
-  border-color: rgba(255, 255, 255, 0.13);
-  color: #f2f0ea;
-  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.55);
+  background: rgba(14, 16, 20, 0.88);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f4f5f7;
+  box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Form controls in Obsidian Dark Mode */
+html[data-theme='dark'] input[type='text'],
+html[data-theme='dark'] input[type='number'],
+html[data-theme='dark'] select,
+html[data-theme='dark'] textarea {
+  color: #f4f5f7;
+}
+html[data-theme='dark'] select option {
+  background-color: #14171f;
+  color: #f4f5f7;
 }
 
 html[data-theme='dark'] input[type='range'] {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 html[data-theme='dark'] input[type='range']::-webkit-slider-thumb {
-  background: #f2f0ea;
-  border-color: #171a20;
+  background: #ffffff;
+  border-color: #12151b;
 }
 
 html[data-theme='dark'] .arch-toggle {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.18);
 }
 
 html[data-theme='dark'] .arch-toggle[data-checked='true'] {
-  background: #d9825b;
+  background: #d4522e;
 }
 
 html[data-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.18);
+}
+html[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+/* Signature Porsche Swatch Hover Lift */
+.porsche-swatch {
+  transition: transform 180ms var(--ease-architectural), border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+.porsche-swatch:hover {
+  transform: translateY(-1px);
 }
 
 @media print {

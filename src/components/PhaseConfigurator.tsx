@@ -128,20 +128,22 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[#FCFBF8] text-[#141413]">
-      {/* EDITORIAL PHASE HEADER */}
+      {/* PORSCHE CONFIGURATOR PHASE HEADER */}
       <div className="px-6 pt-5 pb-4 border-b border-[#141413]/10">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#B8502A] font-semibold">
+          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#D4522E] font-semibold">
             Faza 0{currentPhaseInfo.id} / 08
           </span>
           {currentPhaseIssues.length === 0 ? (
-            <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#1B6B40]">
+            <span className="px-2 py-0.5 rounded-[3px] bg-[#1B6B40]/12 text-[10px] font-mono uppercase tracking-[0.08em] text-[#1B6B40] font-semibold">
               Norma OK
             </span>
           ) : (
             <span
-              className={`text-[10px] font-mono uppercase tracking-[0.08em] font-semibold ${
-                currentPhaseErrors.length > 0 ? 'text-[#B42318]' : 'text-[#9A5807]'
+              className={`px-2 py-0.5 rounded-[3px] text-[10px] font-mono uppercase tracking-[0.08em] font-semibold ${
+                currentPhaseErrors.length > 0
+                  ? 'bg-[#B42318]/12 text-[#B42318]'
+                  : 'bg-[#9A5807]/12 text-[#9A5807]'
               }`}
             >
               {currentPhaseErrors.length > 0
@@ -151,12 +153,20 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
           )}
         </div>
 
-        <h2 className="mt-1.5 text-[17px] font-semibold tracking-[-0.02em] text-[#141413] leading-snug">
+        <h2 className="mt-2 font-display text-[19px] font-semibold uppercase tracking-[0.02em] text-[#141413] leading-snug">
           {currentPhaseInfo.title}
         </h2>
         <p className="mt-1 text-xs text-[#53524D] leading-relaxed">
           {currentPhaseInfo.description}
         </p>
+
+        {/* Precision Phase Progress Bar */}
+        <div className="mt-3.5 h-[2px] w-full bg-[#141413]/10 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-[#D4522E] transition-all duration-300"
+            style={{ width: `${Math.round(((currentPhaseInfo.id + 1) / 9) * 100)}%` }}
+          />
+        </div>
 
         {/* Contextual Validation Strip — ONLY rendered when an actual issue exists */}
         {currentPhaseIssues.length > 0 && (
@@ -1653,7 +1663,7 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
         )}
       </div>
 
-      {/* STICKY ARCHITECTURAL FOOTER */}
+      {/* STICKY PORSCHE CONFIGURATOR FOOTER */}
       <div className="px-6 py-3.5 border-t border-[#141413]/10 bg-[#FCFBF8] flex items-center justify-between gap-3">
         <button
           disabled={activePhase === 0}
@@ -1667,9 +1677,9 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
           <button
             disabled={!canAdvance}
             onClick={() => onChangePhase(activePhase + 1)}
-            className={`px-4 py-2 rounded-[4px] text-xs font-medium flex items-center gap-2 transition ${
+            className={`px-4 py-2 rounded-[5px] text-xs font-display font-semibold uppercase tracking-[0.05em] flex items-center gap-2 transition ${
               canAdvance
-                ? 'bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] cursor-pointer'
+                ? 'porsche-primary-btn bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] cursor-pointer'
                 : 'bg-[#B42318]/10 text-[#B42318] border border-[#B42318]/30 cursor-not-allowed'
             }`}
           >
@@ -1719,13 +1729,13 @@ const SpecGroup: React.FC<{
 }> = ({ title, summary, defaultOpen = true, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section>
+    <section className="pt-1">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between py-1 text-left cursor-pointer group"
+        className="w-full flex items-center justify-between py-1.5 text-left cursor-pointer group border-b border-[#141413]/8 mb-2"
       >
-        <span className="text-[11px] uppercase tracking-[0.09em] font-semibold text-[#141413]">
+        <span className="font-display text-[11.5px] uppercase tracking-[0.11em] font-semibold text-[#141413]">
           {title}
         </span>
         <span className="flex items-center gap-2">
@@ -1768,28 +1778,31 @@ const SpecOptionRow: React.FC<{
   <button
     type="button"
     onClick={onClick}
-    className={`w-full text-left py-2.5 pl-3 pr-2 transition-colors cursor-pointer flex items-start justify-between gap-3 border-l-2 ${
+    className={`porsche-swatch w-full text-left py-2.5 px-3 mb-1.5 rounded-[6px] cursor-pointer flex items-start justify-between gap-3 border ${
       selected
         ? danger
-          ? 'border-l-[#B42318] bg-[#B42318]/[0.06]'
-          : 'border-l-[#141413] bg-[#EFEDE8]/80'
-        : 'border-l-transparent hover:bg-[#EFEDE8]/45'
+          ? 'border-[#B42318] bg-[#B42318]/[0.08] ring-1 ring-[#B42318]/40'
+          : 'border-[#D4522E] bg-[#F6F5F1] ring-1 ring-[#D4522E]/35 shadow-sm'
+        : 'border-[#141413]/10 bg-transparent hover:bg-[#F6F5F1] hover:border-[#141413]/25'
     }`}
   >
     <div className="flex items-start gap-2.5 min-w-0">
       {swatchHex && (
         <span
-          className="w-3.5 h-3.5 mt-0.5 rounded-[2px] border border-black/15 shrink-0"
+          className="w-5 h-5 mt-0.5 rounded-[4px] border border-white/20 shadow-inner shrink-0"
           style={{ backgroundColor: swatchHex }}
         />
       )}
       <div className="min-w-0">
         <div
-          className={`text-[12.5px] leading-snug ${
+          className={`font-display text-[13px] leading-snug flex items-center gap-1.5 ${
             selected ? 'font-semibold text-[#141413]' : 'font-medium text-[#2A2927]'
           } ${danger ? 'text-[#B42318]' : ''}`}
         >
-          {title}
+          {selected && !danger && (
+            <span className="w-1.5 h-1.5 rounded-full bg-[#D4522E] shrink-0" />
+          )}
+          <span>{title}</span>
         </div>
         {subtitle && (
           <div className="text-[11px] text-[#6B6A64] mt-0.5 leading-snug">{subtitle}</div>
@@ -1799,7 +1812,7 @@ const SpecOptionRow: React.FC<{
     {(rightPrimary || rightSecondary) && (
       <div className="text-right shrink-0 font-mono leading-tight">
         {rightPrimary && (
-          <div className={`text-[11px] font-medium ${selected ? 'text-[#141413]' : 'text-[#53524D]'}`}>
+          <div className={`text-[11px] font-semibold ${selected ? 'text-[#141413]' : 'text-[#53524D]'}`}>
             {rightPrimary}
           </div>
         )}
@@ -1861,9 +1874,9 @@ const ThicknessStrip: React.FC<{
             key={opt}
             type="button"
             onClick={() => onChange(opt)}
-            className={`px-2.5 py-1 rounded-[3px] text-[11px] font-mono transition cursor-pointer border ${
+            className={`px-2.5 py-1.5 rounded-[4px] text-[11px] font-mono transition cursor-pointer border ${
               active
-                ? 'bg-[#141413] text-[#F6F5F1] border-[#141413] font-semibold'
+                ? 'porsche-primary-btn bg-[#141413] text-[#F6F5F1] border-[#141413] font-semibold'
                 : 'bg-transparent text-[#53524D] border-[#141413]/12 hover:border-[#141413]/40'
             }`}
           >
@@ -1921,9 +1934,9 @@ const NumericSegmented: React.FC<{
             key={opt.value}
             type="button"
             onClick={() => onChange(opt.value)}
-            className={`py-1.5 px-2 rounded-[3px] text-center transition cursor-pointer border ${
+            className={`py-1.5 px-2 rounded-[4px] text-center transition cursor-pointer border ${
               active
-                ? 'bg-[#141413] text-[#F6F5F1] border-[#141413]'
+                ? 'porsche-primary-btn bg-[#141413] text-[#F6F5F1] border-[#141413]'
                 : 'bg-transparent text-[#141413] border-[#141413]/12 hover:border-[#141413]/35'
             }`}
           >

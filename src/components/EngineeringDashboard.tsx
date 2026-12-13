@@ -198,30 +198,30 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[#FCFBF8] text-[#141413]">
-      {/* DRAWER HEADER */}
+      {/* PORSCHE PRECISION DRAWER HEADER */}
       <div className="px-6 pt-5 pb-0 border-b border-[#141413]/10">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E]">
+            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#D4522E] font-semibold">
               Inženjerski elaborat uživo
             </div>
-            <h2 className="text-base font-semibold tracking-[-0.02em] text-[#141413] mt-0.5">
-              Tehnički nadzor &amp; specifikacija
+            <h2 className="font-display text-[17px] uppercase tracking-[0.03em] font-semibold text-[#141413] mt-0.5">
+              Tehnički nadzor &amp; troškovnik
             </h2>
           </div>
           {onClose && (
             <button
               onClick={onClose}
               title="Zatvori inspektor (Esc)"
-              className="p-1.5 -mr-1.5 rounded-[4px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer"
+              className="p-1.5 -mr-1.5 rounded-[5px] text-[#53524D] hover:text-[#141413] hover:bg-[#EFEDE8] transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           )}
         </div>
 
-        {/* CLEAN UNDERLINED TABS */}
-        <div className="flex items-center gap-4 mt-4 -mb-px text-xs overflow-x-auto no-scrollbar">
+        {/* CLEAN UNDERLINED PORSCHE TABS */}
+        <div className="flex items-center gap-4 mt-4 -mb-px text-[11px] font-display uppercase tracking-[0.08em] overflow-x-auto no-scrollbar">
           {(
             [
               ['statics', 'Statika', structuralIssues.filter((c) => c.status === 'error').length],
@@ -235,9 +235,9 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
               <button
                 key={id}
                 onClick={() => onChangeTab(id)}
-                className={`pb-2.5 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                className={`pb-2.5 border-b-2 transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                   active
-                    ? 'border-[#141413] text-[#141413] font-semibold'
+                    ? 'border-[#D4522E] text-[#141413] font-semibold'
                     : 'border-transparent text-[#6B6A64] hover:text-[#141413] font-medium'
                 }`}
               >
