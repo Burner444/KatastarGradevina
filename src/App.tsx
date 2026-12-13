@@ -5,6 +5,7 @@ import {
   BookmarkPlus,
   Box,
   Calendar,
+  Compass,
   FolderOpen,
   Grid,
   Landmark,
@@ -32,6 +33,7 @@ import { FloorplanEditorModal } from './components/FloorplanEditorModal';
 import { LandScoutModal } from './components/LandScoutModal';
 import { LayerExplorerModal } from './components/LayerExplorerModal';
 import { OptimizerModal } from './components/OptimizerModal';
+import { ParcelAdvisorModal } from './components/ParcelAdvisorModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
 import { ProjectsModal } from './components/ProjectsModal';
 import { ShareProjectModal } from './components/ShareProjectModal';
@@ -141,6 +143,7 @@ export function App() {
   const [showZadarPermits, setShowZadarPermits] = useState(false);
   const [showBankDossier, setShowBankDossier] = useState(false);
   const [showCutAndFill, setShowCutAndFill] = useState(false);
+  const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [layerExplorerState, setLayerExplorerState] = useState<{
     open: boolean;
     initialAssembly: LayerAssemblyType;
@@ -585,6 +588,7 @@ export function App() {
           return;
         }
         if (showCompare) setShowCompare(false);
+        else if (showParcelAdvisor) setShowParcelAdvisor(false);
         else if (showCutAndFill) setShowCutAndFill(false);
         else if (showBankDossier) setShowBankDossier(false);
         else if (layerExplorerState.open) setLayerExplorerState((s) => ({ ...s, open: false }));
@@ -648,6 +652,8 @@ export function App() {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'x') {
         setShowCutAndFill((v) => !v);
+      } else if (e.key.toLowerCase() === 'i') {
+        setShowParcelAdvisor((v) => !v);
       } else if (e.key.toLowerCase() === 'e') {
         setInspectorOpen((v) => !v);
       } else if (e.key.toLowerCase() === 'c') {
@@ -674,6 +680,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     showCompare,
+    showParcelAdvisor,
     showCutAndFill,
     showBankDossier,
     layerExplorerState.open,
@@ -905,6 +912,15 @@ export function App() {
                 ? config.siteLocation.name.replace('Zadar — ', '')
                 : 'Lokacija'}
             </span>
+          </button>
+
+          <button
+            onClick={() => setShowParcelAdvisor(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#B8502A]/45 bg-[#B8502A] hover:bg-[#9c4120] text-xs font-semibold text-white transition cursor-pointer"
+            title="Automatski elaborat izvodljivosti čestice, radar zamki i 3 gotove 3D varijante (tipka I)"
+          >
+            <Compass className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Izvodljivost</span>
           </button>
 
           <button
@@ -1160,6 +1176,7 @@ export function App() {
               }
               onOpenBankDossier={() => setShowBankDossier(true)}
               onOpenCutAndFill={() => setShowCutAndFill(true)}
+              onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
               onChangeTab={setInspectorTab}
               onJumpToPhase={(p) => {
                 setCurrentPhase(p);
@@ -1270,6 +1287,7 @@ export function App() {
                 }
                 onOpenBankDossier={() => setShowBankDossier(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
+                onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
                 onChangeTab={setInspectorTab}
                 onJumpToPhase={(p) => {
                   setCurrentPhase(p);
@@ -1369,7 +1387,49 @@ export function App() {
             handleUpdateConfig(patch);
           }}
           onClearSite={() => handleUpdateConfig({ siteLocation: undefined })}
+          onOpenParcelAdvisor={(site: SiteLocationConfig, opts) => {
+            const patch: Partial<BuildingConfig> = {
+              siteLocation: site,
+            };
+            if (opts.syncSlope) {
+              patch.terrainSlopeDeg = Math.round(site.realSlopeDeg);
+            }
+            if (opts.syncZoneAndClimate) {
+              patch.climateZone = 'coastal';
+              patch.seismicZone = 'dalmatia';
+              setZadarZone(site.detectedZadarZone);
+            }
+            handleUpdateConfig(patch);
+            setShowSiteMap(false);
+            setShowParcelAdvisor(true);
+          }}
           onClose={() => setShowSiteMap(false)}
+        />
+      )}
+
+      {/* AUTOMATIC PARCEL FEASIBILITY ADVISOR & 3 READY-TO-LOAD 3D VARIANTS */}
+      {showParcelAdvisor && (
+        <ParcelAdvisorModal
+          config={config}
+          zadarZone={zadarZone}
+          onApplyVariant={(variantCfg, zone) => {
+            setZadarZone(zone);
+            setConfig(structuredClone(variantCfg));
+            setActiveSavedId(null);
+            setCurrentPhase(8);
+            setShowParcelAdvisor(false);
+            setMobilePane('viewport');
+          }}
+          onCompareVariant={(label, variantCfg) => {
+            setCompareInitialB({ label, config: structuredClone(variantCfg) });
+            setShowParcelAdvisor(false);
+            setShowCompare(true);
+          }}
+          onOpenSiteMap={() => setShowSiteMap(true)}
+          onCaptureRenderPng={(upscale) =>
+            viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+          }
+          onClose={() => setShowParcelAdvisor(false)}
         />
       )}
 

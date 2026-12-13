@@ -70,6 +70,10 @@ interface SiteLocationModalProps {
     },
   ) => void;
   onClearSite: () => void;
+  onOpenParcelAdvisor?: (
+    site: SiteLocationConfig,
+    options: { syncSlope: boolean; syncZoneAndClimate: boolean },
+  ) => void;
   onClose: () => void;
 }
 
@@ -150,6 +154,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
   config,
   onApplySite,
   onClearSite,
+  onOpenParcelAdvisor,
   onClose,
 }) => {
   const [draft, setDraft] = useState<SiteLocationConfig>(() => buildInitialSite(config));
@@ -1528,6 +1533,22 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
                   {ZADAR_ZONES[draft.detectedZadarZone].name.split('(')[0].trim()}
                 </span>
               </div>
+
+              {onOpenParcelAdvisor && (
+                <button
+                  type="button"
+                  onClick={() => onOpenParcelAdvisor(draft, { syncSlope, syncZoneAndClimate })}
+                  className="w-full py-2 px-3 rounded-[5px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-[11px] font-semibold flex items-center justify-between gap-2 transition cursor-pointer shadow-xs"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#D9825B] shrink-0" />
+                    <span>Automatski Elaborat izvodljivosti + 3 gotove 3D varijante</span>
+                  </span>
+                  <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded-[3px] bg-[#B8502A] text-white shrink-0">
+                    1-KLIK
+                  </span>
+                </button>
+              )}
             </section>
 
             {/* 1b. OFFICIAL PPU / GUP ZADAR & COUNTY SPATIAL PLANNING GIS ZONE */}
@@ -2271,6 +2292,19 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
             >
               Odustani
             </button>
+            {onOpenParcelAdvisor && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenParcelAdvisor(draft, { syncSlope, syncZoneAndClimate });
+                }}
+                className="px-3.5 py-2 rounded-[4px] bg-[#B8502A] hover:bg-[#9c4120] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                title="Generiraj automatski elaborat izvodljivosti, radar skrivenih zamki i 3 gotove 3D varijante za ovu česticu"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Elaborat &amp; 3 varijante</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

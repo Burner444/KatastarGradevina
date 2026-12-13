@@ -87,6 +87,7 @@ interface EngineeringDashboardProps {
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onOpenBankDossier?: () => void;
   onOpenCutAndFill?: () => void;
+  onOpenParcelAdvisor?: () => void;
   onChangeTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
   onCaptureRenderPng?: (upscale?: number) => string | null;
@@ -131,6 +132,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenLayerExplorer,
   onOpenBankDossier,
   onOpenCutAndFill,
+  onOpenParcelAdvisor,
   onChangeTab,
   onJumpToPhase,
   onCaptureRenderPng,
@@ -1054,6 +1056,20 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
 
                 {/* Action buttons: Smart Optimizer + Gantt & Cash-Flow Studio + Complex + PDF Investor Feasibility */}
               <div className="space-y-2">
+                {onOpenParcelAdvisor && (
+                  <button
+                    type="button"
+                    onClick={onOpenParcelAdvisor}
+                    className="w-full py-2.5 px-3 rounded-[4px] bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] text-xs font-semibold flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#D9825B]" />
+                      Elaborat čestice + 3 gotove 3D varijante
+                    </span>
+                    <span className="font-mono text-[10px] text-[#D9825B]">I</span>
+                  </button>
+                )}
+
                 {onOpenOptimizer && (
                   <button
                     type="button"
