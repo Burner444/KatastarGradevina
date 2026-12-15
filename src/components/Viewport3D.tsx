@@ -26,6 +26,7 @@ import {
   RotateCcw,
   Ruler,
   Smartphone,
+  Sparkles,
   Sun,
   Sunset,
   TrendingUp,
@@ -113,6 +114,7 @@ export interface ViewportExportActions {
   captureRenderPng: (upscale?: number) => string | null;
   exportGlb: () => Promise<void>;
   setDollhouseCut?: (mode: DollhouseCutMode) => void;
+  getCameraPose?: () => { pos: [number, number, number]; target: [number, number, number] } | null;
 }
 
 interface Viewport3DProps {
@@ -136,6 +138,7 @@ interface Viewport3DProps {
   onOpenSiteMap?: () => void;
   onOpenParcelAdvisor?: () => void;
   onOpenFieldAr?: () => void;
+  onOpenPhotoStudio?: () => void;
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onRegisterExportActions?: (actions: ViewportExportActions) => void;
 }
@@ -161,6 +164,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onOpenSiteMap,
   onOpenParcelAdvisor,
   onOpenFieldAr,
+  onOpenPhotoStudio,
   onOpenLayerExplorer,
   onRegisterExportActions,
 }) => {
@@ -319,6 +323,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       },
       setDollhouseCut: (mode: DollhouseCutMode) => {
         handleSelectDollhouse(mode);
+      },
+      getCameraPose: () => {
+        const cam = cameraRef.current;
+        const ctrl = controlsRef.current;
+        if (!cam || !ctrl) return null;
+        return {
+          pos: [cam.position.x, cam.position.y, cam.position.z],
+          target: [ctrl.target.x, ctrl.target.y, ctrl.target.z],
+        };
       },
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2868,6 +2881,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <Footprints className="w-3.5 h-3.5" />
             <span>Šetnja</span>
           </button>
+
+          {/* PHOTO STUDIO 4K PATH-TRACING & BLENDER CYCLES BUTTON */}
+          {onOpenPhotoStudio && (
+            <button
+              onClick={() => {
+                setOpenPopover('none');
+                onOpenPhotoStudio();
+              }}
+              title="Photo Studio 4K · Path-Tracing & Blender Cycles render za naslovnicu prospekta (tipka Q)"
+              className={`px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+                isDarkStage
+                  ? 'bg-[#D4522E]/30 text-white hover:bg-[#D4522E] border border-[#D4522E]/55'
+                  : 'bg-[#D4522E]/12 text-[#B8421E] hover:bg-[#D4522E] hover:text-white border border-[#D4522E]/35'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>4K</span>
+            </button>
+          )}
 
           {/* FIELD AR CAMERA MODE BUTTON (Mobile On-Site 1:1 + Upper Floor View) */}
           {onOpenFieldAr && (

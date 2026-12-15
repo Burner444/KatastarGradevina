@@ -7,6 +7,7 @@ import {
   Box,
   Calculator,
   Calendar,
+  Camera,
   ChevronDown,
   FileText,
   FolderOpen,
@@ -82,6 +83,9 @@ const ParcelAdvisorModal = lazy(() =>
 );
 const ParcelSubdivisionModal = lazy(() =>
   import('./components/ParcelSubdivisionModal').then((m) => ({ default: m.ParcelSubdivisionModal })),
+);
+const PhotoStudio4KModal = lazy(() =>
+  import('./components/PhotoStudio4KModal').then((m) => ({ default: m.PhotoStudio4KModal })),
 );
 const ProjectsModal = lazy(() =>
   import('./components/ProjectsModal').then((m) => ({ default: m.ProjectsModal })),
@@ -206,6 +210,8 @@ export function App() {
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [showTaxCalc, setShowTaxCalc] = useState(false);
   const [showSubdivision, setShowSubdivision] = useState(false);
+  const [showPhotoStudio, setShowPhotoStudio] = useState(false);
+  const [studioCoverPng, setStudioCoverPng] = useState<string | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -689,6 +695,7 @@ export function App() {
         }
         if (showCompare) setShowCompare(false);
         else if (showSubdivision) setShowSubdivision(false);
+        else if (showPhotoStudio) setShowPhotoStudio(false);
         else if (showTaxCalc) setShowTaxCalc(false);
         else if (showParcelAdvisor) setShowParcelAdvisor(false);
         else if (showCutAndFill) setShowCutAndFill(false);
@@ -753,6 +760,8 @@ export function App() {
         setShowBankDossier((v) => !v);
       } else if (e.key.toLowerCase() === 'h') {
         setShowFinancing((v) => !v);
+      } else if (e.key.toLowerCase() === 'q') {
+        setShowPhotoStudio((v) => !v);
       } else if (e.key.toLowerCase() === 'k') {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'x') {
@@ -792,6 +801,7 @@ export function App() {
     toolsMenuOpen,
     showCompare,
     showSubdivision,
+    showPhotoStudio,
     showTaxCalc,
     showParcelAdvisor,
     showCutAndFill,
@@ -1093,6 +1103,12 @@ export function App() {
                     </div>
                     {[
                       {
+                        label: 'Photo Studio 4K (Path-Tracing)',
+                        key: 'Q',
+                        icon: <Camera className="w-3.5 h-3.5 text-[#D4522E]" />,
+                        onClick: () => setShowPhotoStudio(true),
+                      },
+                      {
                         label: 'Pametni Optimizator (-15% / ROI)',
                         key: 'O',
                         icon: <Sparkles className="w-3.5 h-3.5 text-[#B8502A]" />,
@@ -1354,6 +1370,7 @@ export function App() {
             onOpenSiteMap={() => setShowSiteMap(true)}
             onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
             onOpenFieldAr={() => setShowFieldAr(true)}
+            onOpenPhotoStudio={() => setShowPhotoStudio(true)}
             onOpenLayerExplorer={(assembly = 'wall') =>
               setLayerExplorerState({ open: true, initialAssembly: assembly })
             }
@@ -1416,7 +1433,7 @@ export function App() {
                   setConfiguratorOpen(true);
                 }}
                 onCaptureRenderPng={(upscale) =>
-                  viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+                  studioCoverPng ?? viewportActionsRef.current?.captureRenderPng(upscale) ?? null
                 }
                 onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
                 onClose={() => setInspectorOpen(false)}
@@ -1557,7 +1574,7 @@ export function App() {
                   setMobilePane('materials');
                 }}
                 onCaptureRenderPng={(upscale) =>
-                  viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+                  studioCoverPng ?? viewportActionsRef.current?.captureRenderPng(upscale) ?? null
                 }
                 onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
               />
@@ -1682,6 +1699,7 @@ export function App() {
             });
             setMobilePane('viewport');
           }}
+          onOpenPhotoStudio={() => setShowPhotoStudio(true)}
           onSelectPreset={handleSelectPreset}
           onSetAtmosphere={(atmo) => {
             if (atmo === 'night') {
@@ -1822,7 +1840,7 @@ export function App() {
           onOpenSiteMap={() => setShowSiteMap(true)}
           onOpenTaxCalculator={() => setShowTaxCalc(true)}
           onCaptureRenderPng={(upscale) =>
-            viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+            studioCoverPng ?? viewportActionsRef.current?.captureRenderPng(upscale) ?? null
           }
           onClose={() => setShowParcelAdvisor(false)}
         />
@@ -1908,7 +1926,7 @@ export function App() {
           investor={investor}
           zadarZone={zadarZone}
           onCaptureRenderPng={(upscale) =>
-            viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+            studioCoverPng ?? viewportActionsRef.current?.captureRenderPng(upscale) ?? null
           }
           onClose={() => setShowBankDossier(false)}
         />
@@ -1921,6 +1939,20 @@ export function App() {
           zadarZone={zadarZone}
           onSyncBomZone={(zone) => setZadarZone(zone)}
           onClose={() => setShowZadarPermits(false)}
+        />
+      )}
+
+      {/* PHOTO STUDIO 4K — PROGRESSIVE GPU PATH-TRACING & BLENDER CYCLES */}
+      {showPhotoStudio && (
+        <PhotoStudio4KModal
+          config={config}
+          structural={structural}
+          physics={physics}
+          inspection={inspection}
+          currentCameraPose={viewportActionsRef.current?.getCameraPose?.() ?? null}
+          activeCoverPng={studioCoverPng}
+          onSetPdfCoverPng={setStudioCoverPng}
+          onClose={() => setShowPhotoStudio(false)}
         />
       )}
 
@@ -2071,7 +2103,7 @@ export function App() {
             handleUpdateConfig(patch);
           }}
           onCaptureRenderPng={(upscale) =>
-            viewportActionsRef.current?.captureRenderPng(upscale) ?? null
+            studioCoverPng ?? viewportActionsRef.current?.captureRenderPng(upscale) ?? null
           }
           onClose={() => setShowComplex(false)}
         />

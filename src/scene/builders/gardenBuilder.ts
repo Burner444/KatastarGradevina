@@ -397,6 +397,10 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         trackGeom(new THREE.BoxGeometry(pL - 0.04, 0.44, pW - 0.04)),
         waterMat,
       );
+      waterMesh.userData.isPoolWater = true;
+      waterMesh.userData.poolW = pL - 0.04;
+      waterMesh.userData.poolD = pW - 0.04;
+      waterMesh.userData.topOffsetY = 0.225;
       if (isNightLed) {
         const poolLedLight = new THREE.PointLight('#22e8f6', 3.8, 16, 1.5);
         poolLedLight.position.set(0, 0.45, 0);

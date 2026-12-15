@@ -5,6 +5,7 @@ import {
   Building2,
   Calculator,
   Calendar,
+  Camera,
   Compass,
   CornerDownLeft,
   FileText,
@@ -61,6 +62,7 @@ interface CommandPaletteModalProps {
   onOpenShare: () => void;
   onOpenInspector: () => void;
   onOpenXrayMep: () => void;
+  onOpenPhotoStudio: () => void;
   onSelectPreset: (typeId: BuildingTypeId) => void;
   onSetAtmosphere: (mode: 'day' | 'golden' | 'night') => void;
   onStartWalkthrough: () => void;
@@ -88,6 +90,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenShare,
   onOpenInspector,
   onOpenXrayMep,
+  onOpenPhotoStudio,
   onSelectPreset,
   onSetAtmosphere,
   onStartWalkthrough,
@@ -212,6 +215,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: 'cut fill iskop krs kamen potporni zid kubici',
         icon: <Mountain className="w-4 h-4 text-[#D4522E]" />,
         run: onOpenCutAndFill,
+      },
+      {
+        id: 'photo-studio-4k',
+        group: 'Inženjering & 3D',
+        label: 'Photo Studio 4K · Path-Tracing & Blender Cycles',
+        subtitle: 'Studijska 4K fotografija s ogledalnim refleksijama bazena, stakla i mekim sjenama za PDF naslovnicu',
+        shortcut: 'Q',
+        keywords: 'photo studio 4k render path tracing blender cycles refleksije voda bazen staklo prospekt naslovnica',
+        icon: <Camera className="w-4 h-4 text-[#D4522E]" />,
+        run: onOpenPhotoStudio,
       },
       {
         id: 'xray-mep',
