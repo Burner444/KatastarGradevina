@@ -60,6 +60,7 @@ interface CommandPaletteModalProps {
   onOpenProjects: () => void;
   onOpenShare: () => void;
   onOpenInspector: () => void;
+  onOpenXrayMep: () => void;
   onSelectPreset: (typeId: BuildingTypeId) => void;
   onSetAtmosphere: (mode: 'day' | 'golden' | 'night') => void;
   onStartWalkthrough: () => void;
@@ -86,6 +87,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenProjects,
   onOpenShare,
   onOpenInspector,
+  onOpenXrayMep,
   onSelectPreset,
   onSetAtmosphere,
   onStartWalkthrough,
@@ -210,6 +212,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: 'cut fill iskop krs kamen potporni zid kubici',
         icon: <Mountain className="w-4 h-4 text-[#D4522E]" />,
         run: onOpenCutAndFill,
+      },
+      {
+        id: 'xray-mep',
+        group: 'Inženjering & 3D',
+        label: '3D X-Ray Instalacije & Armatura (Podno, DT, Voda, Bio-jama, Solar)',
+        subtitle: 'PEX-a petlje po sobama, vodovod, kanalizacija DN110/160, bio-pročišćivač i baterija',
+        shortcut: '3',
+        keywords: 'xray armatura mep instalacije podno grijanje dizalica topline vodovod odvodnja kanalizacija bio jama solar baterija',
+        icon: <Layers className="w-4 h-4 text-sky-400" />,
+        run: onOpenXrayMep,
       },
       {
         id: 'layers',

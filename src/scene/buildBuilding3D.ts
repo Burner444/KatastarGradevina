@@ -58,6 +58,7 @@ import {
 } from './textures';
 import { uValueToThermalColor } from './thermalColors';
 import { instantiateJoineryGlb, type JoineryGlbKind } from './joineryGlbLoader';
+import { buildXrayMepSystems, type XrayMepMetrics } from './buildXrayMep3D';
 
 export interface BuiltSceneHandles {
   root: THREE.Group;
@@ -72,6 +73,14 @@ export interface BuiltSceneHandles {
   stressPulses: THREE.Mesh[];
   waterBumpTextures: THREE.CanvasTexture[];
   joineryMixers: THREE.AnimationMixer[];
+  xrayLayerGroups?: {
+    rebar?: THREE.Object3D;
+    heating?: THREE.Object3D;
+    water?: THREE.Object3D;
+    drainage?: THREE.Object3D;
+    solar?: THREE.Object3D;
+  };
+  xrayMepMetrics?: XrayMepMetrics;
   totalHeightM: number;
   dispose: () => void;
 }
@@ -1807,26 +1816,7 @@ export function buildBuildingScene(
       floorPlate.receiveShadow = true;
       fGroup.add(floorPlate);
 
-      // Radiant underfloor heating loops visible in X-Ray / Section!
-      if (isXray || inspection.viewMode === 'section') {
-        const pipeMat = trackMat(
-          new THREE.MeshStandardMaterial({
-            color: '#ef4444',
-            emissive: '#dc2626',
-            emissiveIntensity: 0.4,
-            clippingPlanes: activeClips,
-          }),
-        );
-        for (let pz = -L / 2 + 1.0; pz <= L / 2 - 1.0; pz += 0.9) {
-          const pipe = new THREE.Mesh(
-            trackGeom(new THREE.CylinderGeometry(0.015, 0.015, W - 1.6, 6)),
-            pipeMat,
-          );
-          pipe.rotation.z = Math.PI / 2;
-          pipe.position.set(0, 0.075, pz);
-          fGroup.add(pipe);
-        }
-      }
+      // (Room-by-room PEX-a underfloor heating loops are built cleanly in buildXrayMepSystems!)
 
       // Interior ceiling liner, warm dusk lamps & minimalist architectural scale furniture
       if (!isXray && !isThermal) {
@@ -4497,6 +4487,7 @@ export function buildBuildingScene(
   // =========================================================================
   // BUILD INSTANCED REBAR MESH (All B500B steel bars in 1 GPU draw call!)
   // =========================================================================
+  let rebarMeshObj: THREE.Object3D | undefined;
   if (rebarTransforms.length > 0 && (isXray || inspection.viewMode === 'section' || visiblePhase <= 4)) {
     const unitBox = trackGeom(new THREE.BoxGeometry(1, 1, 1));
     const instancedRebar = new THREE.InstancedMesh(unitBox, matRebar, rebarTransforms.length);
@@ -4509,7 +4500,54 @@ export function buildBuildingScene(
       instancedRebar.setMatrixAt(i, dummy.matrix);
     }
     instancedRebar.instanceMatrix.needsUpdate = true;
+    instancedRebar.visible = isXray ? (inspection.xrayLayers?.rebar ?? true) : true;
     buildingRig.add(instancedRebar);
+    rebarMeshObj = instancedRebar;
+  }
+
+  // =========================================================================
+  // 3D X-RAY MEP INSTALLATIONS (Podno grijanje, Dizalica topline, Voda, Odvodnja / Bio-jama, Solar -> Baterija -> EV)
+  // =========================================================================
+  let xrayLayerGroups: BuiltSceneHandles['xrayLayerGroups'];
+  let xrayMepMetrics: XrayMepMetrics | undefined;
+  if (isXray || inspection.viewMode === 'section') {
+    const mep = buildXrayMepSystems({
+      config,
+      W,
+      L,
+      wallT,
+      slabT,
+      floorH,
+      storyStep,
+      raftT,
+      basementH,
+      facadeInsT,
+      eaveY,
+      ridgeY: eaveY + roofRidgeRise,
+      visiblePhase,
+      isXray,
+      isSection: inspection.viewMode === 'section',
+      xrayLayers: inspection.xrayLayers,
+      activeClips,
+      terrainYAt: (x, z) =>
+        terrainElevationAt(x, z, config.terrainSlopeDeg, config.slopeDirection, config.siteLocation),
+      trackGeom,
+      trackMat,
+    });
+    buildingRig.add(mep.heatingGroup);
+    buildingRig.add(mep.waterGroup);
+    buildingRig.add(mep.drainageGroup);
+    buildingRig.add(mep.solarGroup);
+    xrayMepMetrics = mep.metrics;
+    xrayLayerGroups = {
+      rebar: rebarMeshObj,
+      heating: mep.heatingGroup,
+      water: mep.waterGroup,
+      drainage: mep.drainageGroup,
+      solar: mep.solarGroup,
+    };
+  } else if (rebarMeshObj) {
+    xrayLayerGroups = { rebar: rebarMeshObj };
   }
 
   // =========================================================================
@@ -4766,6 +4804,8 @@ export function buildBuildingScene(
     stressPulses,
     waterBumpTextures,
     joineryMixers,
+    xrayLayerGroups,
+    xrayMepMetrics,
     totalHeightM,
     dispose: () => {
       for (const g of geometries) g.dispose();

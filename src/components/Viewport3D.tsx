@@ -39,6 +39,7 @@ import type { InvestorFeasibilityReport } from '../engine/investor';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
+import type { XrayMepMetrics } from '../scene/buildXrayMep3D';
 import { preloadJoineryGlbs } from '../scene/joineryGlbLoader';
 import { createSkyEnvironmentRig, type SkyEnvironmentRig } from '../scene/skyEnvironment';
 import { computeSolarState, formatSolarHour } from '../scene/solar';
@@ -52,6 +53,7 @@ import type {
   SolarSeason,
   StructuralReport,
   ViewMode,
+  XrayLayerVisibility,
 } from '../types/building';
 import { PART_META, PartQuickInspector } from './PartQuickInspector';
 
@@ -211,6 +213,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   });
   const [liveFps, setLiveFps] = useState<number>(60);
   const [gpuLabel, setGpuLabel] = useState<string>('WebGL GPU');
+  const [xrayMepMetrics, setXrayMepMetrics] = useState<XrayMepMetrics | null>(null);
   renderQualityRef.current = renderQuality;
 
   // 2. Interactive 3D Dollhouse Floor / Roof Cut ('all' | 'no_roof' | floorIndex 0..floors-1)
@@ -1061,6 +1064,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     scene.add(built.root);
     handlesRef.current = built;
+    setXrayMepMetrics(built.xrayMepMetrics ?? null);
     applyDollhouseVisibility(built, dollhouseCutRef.current);
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
@@ -1081,6 +1085,26 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     solar.interiorLampIntensity,
     joineryGlbReady,
   ]);
+
+  // Zero-rebuild 0ms toggle of individual 3D X-Ray Structural & MEP layers!
+  useEffect(() => {
+    const groups = handlesRef.current?.xrayLayerGroups;
+    if (!groups) return;
+    const isXrayMode = inspection.viewMode === 'xray_rebar';
+    const isSecMode = inspection.viewMode === 'section';
+    const xl: XrayLayerVisibility = {
+      rebar: inspection.xrayLayers?.rebar ?? true,
+      heating: inspection.xrayLayers?.heating ?? true,
+      water: inspection.xrayLayers?.water ?? true,
+      drainage: inspection.xrayLayers?.drainage ?? true,
+      solar: inspection.xrayLayers?.solar ?? true,
+    };
+    if (groups.rebar) groups.rebar.visible = isXrayMode ? xl.rebar : true;
+    if (groups.heating) groups.heating.visible = isXrayMode ? xl.heating : isSecMode;
+    if (groups.water) groups.water.visible = isXrayMode && xl.water;
+    if (groups.drainage) groups.drainage.visible = isXrayMode && xl.drainage;
+    if (groups.solar) groups.solar.visible = isXrayMode && xl.solar;
+  }, [inspection.viewMode, inspection.xrayLayers]);
 
   // Render Interactive 3D Ruler Markers & Dimension Line (Point A -> Point B + ΔY height helper)
   useEffect(() => {
@@ -1409,7 +1433,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const rightLabels: Record<'thermal' | 'xray_rebar' | 'night', string> = {
       thermal: 'Termovizija',
-      xray_rebar: 'Armatura (X-Ray)',
+      xray_rebar: 'X-Ray Armatura & Instalacije',
       night: 'Noć LED (21:30)',
     };
 
@@ -1461,7 +1485,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const viewModes: { id: ViewMode; label: string; keyHint: string }[] = [
     { id: 'realistic', label: 'Realistično', keyHint: '1' },
     { id: 'section', label: 'Presjek', keyHint: '2' },
-    { id: 'xray_rebar', label: 'Armatura', keyHint: '3' },
+    { id: 'xray_rebar', label: 'X-Ray MEP', keyHint: '3' },
     { id: 'thermal', label: 'Termovizija', keyHint: '4' },
     { id: 'simulation', label: 'Simulacija', keyHint: '5' },
   ];
@@ -2543,19 +2567,150 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'xray_rebar' && (
-          <div className={`rounded-md px-4 py-2 flex items-center gap-4 text-[11px] ${dockClass}`}>
-            <span className="flex items-center gap-1.5 text-white/90">
-              <span className="w-2 h-2 rounded-full bg-[#e07838]" />
-              Armatura B500B (mreže, šipke, serklaži)
-            </span>
-            <span className="w-px h-3 bg-white/15" />
-            <span className="flex items-center gap-1.5 text-white/75">
-              <span className="w-2 h-2 rounded-full bg-red-500" />
-              Podno grijanje
-            </span>
-          </div>
-        )}
+        {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'xray_rebar' && (() => {
+          const xl: XrayLayerVisibility = {
+            rebar: inspection.xrayLayers?.rebar ?? true,
+            heating: inspection.xrayLayers?.heating ?? true,
+            water: inspection.xrayLayers?.water ?? true,
+            drainage: inspection.xrayLayers?.drainage ?? true,
+            solar: inspection.xrayLayers?.solar ?? true,
+          };
+          const toggleLayer = (key: keyof XrayLayerVisibility) =>
+            onUpdateInspection({
+              xrayLayers: { ...xl, [key]: !xl[key] },
+            });
+          const setPreset = (next: XrayLayerVisibility) =>
+            onUpdateInspection({ xrayLayers: next });
+
+          const layerItems: {
+            key: keyof XrayLayerVisibility;
+            label: string;
+            color: string;
+            meta?: string;
+          }[] = [
+            {
+              key: 'rebar',
+              label: 'Armatura B500B',
+              color: '#e07838',
+            },
+            {
+              key: 'heating',
+              label: 'Podno & DT',
+              color: '#ef4444',
+              meta: xrayMepMetrics ? `${xrayMepMetrics.totalPexMeters} m · ${xrayMepMetrics.heatPumpKw} kW` : undefined,
+            },
+            {
+              key: 'water',
+              label: 'Vodovod',
+              color: '#0ea5e9',
+              meta: xrayMepMetrics ? `${xrayMepMetrics.waterPipeMeters} m` : undefined,
+            },
+            {
+              key: 'drainage',
+              label: 'Odvodnja & Bio-jama',
+              color: '#eab308',
+              meta: xrayMepMetrics ? `Bio ${xrayMepMetrics.bioTankVolumeM3} m³` : undefined,
+            },
+            {
+              key: 'solar',
+              label: 'Solar → Baterija → EV',
+              color: '#22c55e',
+              meta: xrayMepMetrics
+                ? `${xrayMepMetrics.solarKw} kWp · ${xrayMepMetrics.batteryKwh} kWh`
+                : undefined,
+            },
+          ];
+
+          return (
+            <div className={`rounded-md px-3.5 py-2.5 w-[min(94vw,680px)] space-y-2 text-[11px] ${dockClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {layerItems.map((item) => {
+                    const active = xl[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => toggleLayer(item.key)}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border text-[10.5px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-white/14 border-white/25 text-white'
+                            : 'bg-white/[0.03] border-white/10 text-white/40 hover:text-white/70'
+                        }`}
+                        title={`Uključi / isključi 3D sloj: ${item.label}`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0 transition-opacity"
+                          style={{
+                            backgroundColor: item.color,
+                            opacity: active ? 1 : 0.3,
+                          }}
+                        />
+                        <span>{item.label}</span>
+                        {item.meta && active && (
+                          <span className="hidden sm:inline font-mono text-[9.5px] text-white/60">
+                            ({item.meta})
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick X-Ray Layer Presets */}
+                <div className="flex items-center gap-1 text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreset({ rebar: true, heating: true, water: true, drainage: true, solar: true })
+                    }
+                    className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
+                  >
+                    Sve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreset({ rebar: false, heating: true, water: true, drainage: true, solar: true })
+                    }
+                    className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-emerald-300 cursor-pointer"
+                    title="Sakrij armaturu i prikaži samo 3D instalacije"
+                  >
+                    Samo MEP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreset({ rebar: true, heating: false, water: false, drainage: false, solar: false })
+                    }
+                    className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-amber-300 cursor-pointer"
+                    title="Prikaži samo armaturu B500B"
+                  >
+                    Samo B500B
+                  </button>
+                </div>
+              </div>
+
+              {xrayMepMetrics && (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-1.5 border-t border-white/10 text-[10px] font-mono text-white/65">
+                  <span>
+                    PEX-a: <strong className="text-white/90">~{xrayMepMetrics.totalPexMeters} m</strong> ({xrayMepMetrics.heatingLoopsCount} krugova)
+                  </span>
+                  <span>
+                    Dizalica topline: <strong className="text-white/90">{xrayMepMetrics.heatPumpKw} kW</strong> + PTV 200L
+                  </span>
+                  <span>
+                    Bio-jama: <strong className="text-white/90">{xrayMepMetrics.bioTankVolumeM3} m³</strong> (DN110/160)
+                  </span>
+                  <span>
+                    Solar/Bat: <strong className="text-emerald-300">{xrayMepMetrics.solarKw} kWp / {xrayMepMetrics.batteryKwh} kWh</strong>
+                    {xrayMepMetrics.hasEvWallbox ? ' + EV 11kW' : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'simulation' && (
           <div className={`rounded-md px-4 py-2.5 w-[min(92vw,520px)] space-y-2 text-xs ${dockClass}`}>
@@ -3104,7 +3259,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               [
                 ['night', 'Dan vs. Noć LED'],
                 ['thermal', 'Realistično vs. Termovizija'],
-                ['xray_rebar', 'Realistično vs. Armatura'],
+                ['xray_rebar', 'Realistično vs. X-Ray MEP'],
               ] as const
             ).map(([pId, pLbl]) => (
               <button

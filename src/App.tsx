@@ -394,6 +394,13 @@ export function App() {
     showTerrain: true,
     showEnvironment: true,
     showFurniture: true,
+    xrayLayers: {
+      rebar: true,
+      heating: true,
+      water: true,
+      drainage: true,
+      solar: true,
+    },
   });
 
   const structural = useMemo(() => evaluateStructure(config), [config]);
@@ -1661,6 +1668,20 @@ export function App() {
           onOpenProjects={() => setShowProjects(true)}
           onOpenShare={() => setShowShareModal(true)}
           onOpenInspector={() => setInspectorOpen(true)}
+          onOpenXrayMep={() => {
+            setCurrentPhase(8);
+            handleUpdateInspection({
+              viewMode: 'xray_rebar',
+              xrayLayers: {
+                rebar: true,
+                heating: true,
+                water: true,
+                drainage: true,
+                solar: true,
+              },
+            });
+            setMobilePane('viewport');
+          }}
           onSelectPreset={handleSelectPreset}
           onSetAtmosphere={(atmo) => {
             if (atmo === 'night') {

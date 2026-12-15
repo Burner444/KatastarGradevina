@@ -635,6 +635,14 @@ export type PickablePartId =
 
 export type SolarSeason = 'summer' | 'equinox' | 'winter';
 
+export interface XrayLayerVisibility {
+  rebar: boolean;
+  heating: boolean;
+  water: boolean;
+  drainage: boolean;
+  solar: boolean;
+}
+
 export interface InspectionSettings {
   viewMode: ViewMode;
   sectionYRatio: number; // 0..1 (horizontal cut height)
@@ -655,4 +663,6 @@ export interface InspectionSettings {
   showEnvironment: boolean;
   /** Toggle 3D interior furniture & staircase visibility (great for First-Person walkthrough!) */
   showFurniture?: boolean;
+  /** Individual X-Ray structural & MEP installation layer toggles */
+  xrayLayers?: XrayLayerVisibility;
 }
