@@ -9,6 +9,7 @@ import {
   Calendar,
   Camera,
   ChevronDown,
+  ClipboardCheck,
   FileText,
   Film,
   FolderOpen,
@@ -59,6 +60,9 @@ const CroatianTaxModal = lazy(() =>
 );
 const CutAndFillModal = lazy(() =>
   import('./components/CutAndFillModal').then((m) => ({ default: m.CutAndFillModal })),
+);
+const EDozvolaRoadmapModal = lazy(() =>
+  import('./components/EDozvolaRoadmapModal').then((m) => ({ default: m.EDozvolaRoadmapModal })),
 );
 const EngineeringDashboard = lazy(() =>
   import('./components/EngineeringDashboard').then((m) => ({ default: m.EngineeringDashboard })),
@@ -209,6 +213,7 @@ export function App() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [showFieldAr, setShowFieldAr] = useState(false);
   const [showZadarPermits, setShowZadarPermits] = useState(false);
+  const [showEDozvolaRoadmap, setShowEDozvolaRoadmap] = useState(false);
   const [showBankDossier, setShowBankDossier] = useState(false);
   const [showFinancing, setShowFinancing] = useState(false);
   const [showCostInflation, setShowCostInflation] = useState(false);
@@ -711,6 +716,7 @@ export function App() {
         else if (showBankDossier) setShowBankDossier(false);
         else if (layerExplorerState.open) setLayerExplorerState((s) => ({ ...s, open: false }));
         else if (showZadarPermits) setShowZadarPermits(false);
+        else if (showEDozvolaRoadmap) setShowEDozvolaRoadmap(false);
         else if (showFieldAr) setShowFieldAr(false);
         else if (showShareModal) setShowShareModal(false);
         else if (showSolarRoi) setShowSolarRoi(false);
@@ -773,6 +779,8 @@ export function App() {
         setShowPhotoStudio((v) => !v);
       } else if (e.key.toLowerCase() === 'y') {
         setShowCostInflation((v) => !v);
+      } else if (e.key.toLowerCase() === 'j') {
+        setShowEDozvolaRoadmap((v) => !v);
       } else if (e.key.toLowerCase() === 'k') {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'x') {
@@ -821,6 +829,7 @@ export function App() {
     showBankDossier,
     layerExplorerState.open,
     showZadarPermits,
+    showEDozvolaRoadmap,
     showFieldAr,
     showShareModal,
     showSolarRoi,
@@ -1062,6 +1071,12 @@ export function App() {
                         key: 'D',
                         icon: <Landmark className="w-3.5 h-3.5 text-[#B8502A]" />,
                         onClick: () => setShowZadarPermits(true),
+                      },
+                      {
+                        label: 'eDozvola Roadmap (Dokumenti)',
+                        key: 'J',
+                        icon: <ClipboardCheck className="w-3.5 h-3.5 text-[#D4522E]" />,
+                        onClick: () => setShowEDozvolaRoadmap(true),
                       },
                       {
                         label: 'Gantogram & Cash-Flow',
@@ -1447,6 +1462,7 @@ export function App() {
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenZadarPermits={() => setShowZadarPermits(true)}
+                onOpenEDozvolaRoadmap={() => setShowEDozvolaRoadmap(true)}
                 onOpenLayerExplorer={(assembly = 'wall') =>
                   setLayerExplorerState({ open: true, initialAssembly: assembly })
                 }
@@ -1590,6 +1606,7 @@ export function App() {
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenZadarPermits={() => setShowZadarPermits(true)}
+                onOpenEDozvolaRoadmap={() => setShowEDozvolaRoadmap(true)}
                 onOpenLayerExplorer={(assembly = 'wall') =>
                   setLayerExplorerState({ open: true, initialAssembly: assembly })
                 }
@@ -1700,6 +1717,7 @@ export function App() {
           onOpenSubdivision={() => setShowSubdivision(true)}
           onOpenTaxCalculator={() => setShowTaxCalc(true)}
           onOpenZadarPermits={() => setShowZadarPermits(true)}
+          onOpenEDozvolaRoadmap={() => setShowEDozvolaRoadmap(true)}
           onOpenCashflow={() => setShowCashflow(true)}
           onOpenFinancing={() => setShowFinancing(true)}
           onOpenCostInflation={() => setShowCostInflation(true)}
@@ -2000,7 +2018,18 @@ export function App() {
           config={config}
           zadarZone={zadarZone}
           onSyncBomZone={(zone) => setZadarZone(zone)}
+          onOpenEDozvolaRoadmap={() => setShowEDozvolaRoadmap(true)}
           onClose={() => setShowZadarPermits(false)}
+        />
+      )}
+
+      {/* eDOZVOLA ROADMAP — PARCEL-SPECIFIC PERMIT DOCUMENTS & TIMELINE CHECKLIST */}
+      {showEDozvolaRoadmap && (
+        <EDozvolaRoadmapModal
+          config={config}
+          zadarZone={zadarZone}
+          onOpenZadarPermits={() => setShowZadarPermits(true)}
+          onClose={() => setShowEDozvolaRoadmap(false)}
         />
       )}
 

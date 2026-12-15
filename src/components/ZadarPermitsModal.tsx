@@ -28,6 +28,7 @@ interface ZadarPermitsModalProps {
   config: BuildingConfig;
   zadarZone: ZadarZoneId;
   onSyncBomZone: (zone: ZadarZoneId) => void;
+  onOpenEDozvolaRoadmap?: () => void;
   onClose: () => void;
 }
 
@@ -43,6 +44,7 @@ export const ZadarPermitsModal: React.FC<ZadarPermitsModalProps> = ({
   config,
   zadarZone,
   onSyncBomZone,
+  onOpenEDozvolaRoadmap,
   onClose,
 }) => {
   const initialMuniId = useMemo(
@@ -137,13 +139,29 @@ export const ZadarPermitsModal: React.FC<ZadarPermitsModalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-[4px] flex items-center justify-center text-[#53524D] hover:text-[#141413] hover:bg-[#141413]/5 transition cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenEDozvolaRoadmap && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenEDozvolaRoadmap();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#D4522E]/40 bg-[#D4522E]/10 hover:bg-[#D4522E]/18 text-[#141413] text-xs font-medium transition cursor-pointer"
+                title="Otvori korak-po-korak eDozvola Roadmap checklist i rokove u tjednima"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#D4522E]" />
+                <span className="hidden sm:inline">eDozvola Roadmap</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-8 h-8 rounded-[4px] flex items-center justify-center text-[#53524D] hover:text-[#141413] hover:bg-[#141413]/5 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* BODY */}

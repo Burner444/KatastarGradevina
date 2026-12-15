@@ -88,6 +88,7 @@ interface EngineeringDashboardProps {
   onOpenOptimizer?: () => void;
   onOpenSolarRoi?: () => void;
   onOpenZadarPermits?: () => void;
+  onOpenEDozvolaRoadmap?: () => void;
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onOpenBankDossier?: () => void;
   onOpenFinancing?: () => void;
@@ -137,6 +138,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenOptimizer,
   onOpenSolarRoi,
   onOpenZadarPermits,
+  onOpenEDozvolaRoadmap,
   onOpenLayerExplorer,
   onOpenBankDossier,
   onOpenFinancing,
@@ -811,6 +813,18 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   >
                     <Landmark className="w-3.5 h-3.5 text-[#B8502A]" />
                     Kalkulator dozvola &amp; priključaka (Zadar i općine ZŽ)
+                  </button>
+                )}
+
+                {onOpenEDozvolaRoadmap && (
+                  <button
+                    type="button"
+                    onClick={onOpenEDozvolaRoadmap}
+                    className="w-full py-2 px-2.5 rounded-[4px] bg-[#F6F5F1] hover:bg-[#EFECE6] border border-[#141413]/15 hover:border-[#D4522E] text-[#141413] text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Interaktivni korak-po-korak eDozvola checklist s rokovima u tjednima za tvoju parcelu"
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 text-[#D4522E]" />
+                    eDozvola Roadmap · Lista dokumenata i rokova [J]
                   </button>
                 )}
 

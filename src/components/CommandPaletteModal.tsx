@@ -6,6 +6,7 @@ import {
   Calculator,
   Calendar,
   Camera,
+  ClipboardCheck,
   Compass,
   CornerDownLeft,
   FileText,
@@ -49,6 +50,7 @@ interface CommandPaletteModalProps {
   onOpenSubdivision: () => void;
   onOpenTaxCalculator: () => void;
   onOpenZadarPermits: () => void;
+  onOpenEDozvolaRoadmap: () => void;
   onOpenCashflow: () => void;
   onOpenFinancing: () => void;
   onOpenCostInflation: () => void;
@@ -80,6 +82,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenSubdivision,
   onOpenTaxCalculator,
   onOpenZadarPermits,
+  onOpenEDozvolaRoadmap,
   onOpenCashflow,
   onOpenFinancing,
   onOpenCostInflation,
@@ -163,6 +166,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: 'dozvole komunalni doprinos hep prikljucak vodovod zadar bibinje nin',
         icon: <Landmark className="w-4 h-4 text-[#D4522E]" />,
         run: onOpenZadarPermits,
+      },
+      {
+        id: 'edozvola-roadmap',
+        group: 'Katastar & Investicija',
+        label: 'eDozvola Roadmap — Lista dokumenata i rokova do dozvole',
+        subtitle: 'Geodet, eKonferencija (HEP/Vodovod/ZOP <100m), glavni projekt, prijava gradilišta',
+        shortcut: 'J',
+        keywords: 'edozvola roadmap checklist dokumenti rokovi tjedni geodet posebni uvjeti hep vodovod zop glavni projekt prijava gradilista',
+        icon: <ClipboardCheck className="w-4 h-4 text-[#D4522E]" />,
+        run: onOpenEDozvolaRoadmap,
       },
       {
         id: 'cashflow',
