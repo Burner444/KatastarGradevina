@@ -38,6 +38,7 @@ import { PHASES } from '../data/materials';
 import { getCompassDirectionHr } from '../engine/geolocation';
 import type { InvestorFeasibilityReport } from '../engine/investor';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
+import { computeSunHoursHeatmap } from '../engine/sunHoursHeatmap';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
 import type { XrayMepMetrics } from '../scene/buildXrayMep3D';
@@ -248,6 +249,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         : null,
     [config, inspection.sunSeason],
   );
+  const sunHeatmapReport = useMemo(
+    () =>
+      inspection.showSunHeatmap
+        ? computeSunHoursHeatmap(config, inspection.sunSeason)
+        : null,
+    [config, inspection.showSunHeatmap, inspection.sunSeason],
+  );
+  const sunHeatmapDepKey = inspection.showSunHeatmap ? inspection.sunSeason : 'off';
 
   const solar = useMemo(
     () =>
@@ -1095,6 +1104,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.showFurniture,
     inspection.walkthroughActive,
     inspection.nightMode,
+    sunHeatmapDepKey,
     solar.interiorLampIntensity,
     joineryGlbReady,
   ]);
@@ -2725,6 +2735,82 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           );
         })()}
 
+        {/* 3D SUN-HOURS HEATMAP HUD OVERLAY (POOL & TERRACE SOLAR HOURS — JULY VS DECEMBER) */}
+        {!inspection.walkthroughActive &&
+          openPopover === 'none' &&
+          inspection.viewMode !== 'xray_rebar' &&
+          inspection.viewMode !== 'thermal' &&
+          inspection.showSunHeatmap &&
+          sunHeatmapReport && (
+            <div className={`rounded-md px-3.5 py-2.5 w-[min(94vw,640px)] space-y-2 text-[11px] ${dockClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>Sun-Hours Heatmap · Bazen &amp; Terasa ({sunHeatmapReport.seasonLabel})</span>
+                </div>
+                <div className="flex items-center gap-1 font-mono text-[10px]">
+                  {(
+                    [
+                      { id: 'summer', label: 'Srpanj (Ljeto)' },
+                      { id: 'winter', label: 'Prosinac (Zima)' },
+                    ] as const
+                  ).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => onUpdateInspection({ sunSeason: s.id })}
+                      className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                        inspection.sunSeason === s.id
+                          ? 'bg-[#D4522E] text-white font-semibold'
+                          : isDarkStage
+                            ? 'bg-white/10 text-white/75 hover:bg-white/20'
+                            : 'bg-[#141413]/8 text-[#53524D] hover:bg-[#141413]/15'
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => onUpdateInspection({ showSunHeatmap: false })}
+                    className="ml-1 px-1.5 py-0.5 rounded opacity-65 hover:opacity-100 cursor-pointer"
+                    title="Sakrij Sun-Hours Heatmap"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-[10px] font-mono">
+                <span className="opacity-70 shrink-0">0h sjena</span>
+                <div
+                  className="h-2 flex-1 rounded-full"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, #1e3a8a 0%, #06b6d4 28%, #eab308 55%, #f97316 80%, #ef4444 100%)',
+                  }}
+                />
+                <span className="opacity-70 shrink-0">{sunHeatmapReport.maxPossibleHours}h sunce</span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[10.5px] font-mono pt-1 border-t border-current/10">
+                <span>
+                  Bazen: <strong className="text-amber-400">{sunHeatmapReport.poolAvgHours} h/dan</strong>
+                </span>
+                <span>
+                  Terasa: <strong>{sunHeatmapReport.terraceAvgHours} h/dan</strong>
+                </span>
+                <span>
+                  Osunčano ≥{inspection.sunSeason === 'winter' ? '3h' : '6h'}:{' '}
+                  <strong className="text-emerald-400">{sunHeatmapReport.wellSunlitPct}%</strong>
+                </span>
+                <span>
+                  Sjena susjeda: <strong>-{sunHeatmapReport.neighborShadowLossHours} h</strong>
+                </span>
+              </div>
+            </div>
+          )}
+
         {!inspection.walkthroughActive && openPopover === 'none' && inspection.viewMode === 'simulation' && (
           <div className={`rounded-md px-4 py-2.5 w-[min(92vw,520px)] space-y-2 text-xs ${dockClass}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2880,6 +2966,32 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           >
             <Footprints className="w-3.5 h-3.5" />
             <span>Šetnja</span>
+          </button>
+
+          {/* 3D SUN-HOURS HEATMAP TOGGLE (POOL & TERRACE) */}
+          <button
+            type="button"
+            onClick={() => {
+              setOpenPopover('none');
+              onUpdateInspection({
+                showSunHeatmap: !inspection.showSunHeatmap,
+                viewMode:
+                  inspection.viewMode === 'xray_rebar' || inspection.viewMode === 'thermal'
+                    ? 'realistic'
+                    : inspection.viewMode,
+              });
+            }}
+            title="Sun-Hours Heatmap na 3D bazenu i terasi (sati direktnog sunca u srpnju i prosincu)"
+            className={`px-2 py-1.5 rounded-full text-[11px] sm:text-xs font-medium flex items-center gap-1 transition cursor-pointer whitespace-nowrap shrink-0 ${
+              inspection.showSunHeatmap
+                ? 'bg-amber-500 text-[#141413] font-semibold'
+                : isDarkStage
+                  ? 'text-white/80 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Sunce</span>
           </button>
 
           {/* PHOTO STUDIO 4K PATH-TRACING & BLENDER CYCLES BUTTON */}

@@ -10,6 +10,7 @@ import {
   Camera,
   ChevronDown,
   FileText,
+  Film,
   FolderOpen,
   Grid,
   Landmark,
@@ -23,6 +24,7 @@ import {
   Scissors,
   Search,
   Share2,
+  ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -48,6 +50,9 @@ const CompareVariantsModal = lazy(() =>
 );
 const ComplexStudioModal = lazy(() =>
   import('./components/ComplexStudioModal').then((m) => ({ default: m.ComplexStudioModal })),
+);
+const CostInflationModal = lazy(() =>
+  import('./components/CostInflationModal').then((m) => ({ default: m.CostInflationModal })),
 );
 const CroatianTaxModal = lazy(() =>
   import('./components/CroatianTaxModal').then((m) => ({ default: m.CroatianTaxModal })),
@@ -206,11 +211,13 @@ export function App() {
   const [showZadarPermits, setShowZadarPermits] = useState(false);
   const [showBankDossier, setShowBankDossier] = useState(false);
   const [showFinancing, setShowFinancing] = useState(false);
+  const [showCostInflation, setShowCostInflation] = useState(false);
   const [showCutAndFill, setShowCutAndFill] = useState(false);
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [showTaxCalc, setShowTaxCalc] = useState(false);
   const [showSubdivision, setShowSubdivision] = useState(false);
   const [showPhotoStudio, setShowPhotoStudio] = useState(false);
+  const [photoStudioTab, setPhotoStudioTab] = useState<'gpu_pathtracer' | 'video_tour' | 'blender_cycles'>('gpu_pathtracer');
   const [studioCoverPng, setStudioCoverPng] = useState<string | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -700,6 +707,7 @@ export function App() {
         else if (showParcelAdvisor) setShowParcelAdvisor(false);
         else if (showCutAndFill) setShowCutAndFill(false);
         else if (showFinancing) setShowFinancing(false);
+        else if (showCostInflation) setShowCostInflation(false);
         else if (showBankDossier) setShowBankDossier(false);
         else if (layerExplorerState.open) setLayerExplorerState((s) => ({ ...s, open: false }));
         else if (showZadarPermits) setShowZadarPermits(false);
@@ -761,7 +769,10 @@ export function App() {
       } else if (e.key.toLowerCase() === 'h') {
         setShowFinancing((v) => !v);
       } else if (e.key.toLowerCase() === 'q') {
+        setPhotoStudioTab('gpu_pathtracer');
         setShowPhotoStudio((v) => !v);
+      } else if (e.key.toLowerCase() === 'y') {
+        setShowCostInflation((v) => !v);
       } else if (e.key.toLowerCase() === 'k') {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'x') {
@@ -806,6 +817,7 @@ export function App() {
     showParcelAdvisor,
     showCutAndFill,
     showFinancing,
+    showCostInflation,
     showBankDossier,
     layerExplorerState.open,
     showZadarPermits,
@@ -1064,6 +1076,12 @@ export function App() {
                         onClick: () => setShowFinancing(true),
                       },
                       {
+                        label: 'Cjenovni alarmi & Inflacija',
+                        key: 'Y',
+                        icon: <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />,
+                        onClick: () => setShowCostInflation(true),
+                      },
+                      {
                         label: 'Dossier za banku (2-str. PDF)',
                         key: 'B',
                         icon: <FileText className="w-3.5 h-3.5 text-[#1B6B40]" />,
@@ -1106,7 +1124,19 @@ export function App() {
                         label: 'Photo Studio 4K (Path-Tracing)',
                         key: 'Q',
                         icon: <Camera className="w-3.5 h-3.5 text-[#D4522E]" />,
-                        onClick: () => setShowPhotoStudio(true),
+                        onClick: () => {
+                          setPhotoStudioTab('gpu_pathtracer');
+                          setShowPhotoStudio(true);
+                        },
+                      },
+                      {
+                        label: '3D Video Obilazak (Reels / MP4)',
+                        key: '360°',
+                        icon: <Film className="w-3.5 h-3.5 text-[#D4522E]" />,
+                        onClick: () => {
+                          setPhotoStudioTab('video_tour');
+                          setShowPhotoStudio(true);
+                        },
                       },
                       {
                         label: 'Pametni Optimizator (-15% / ROI)',
@@ -1422,6 +1452,7 @@ export function App() {
                 }
                 onOpenBankDossier={() => setShowBankDossier(true)}
                 onOpenFinancing={() => setShowFinancing(true)}
+                onOpenCostInflation={() => setShowCostInflation(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
                 onOpenTaxCalculator={() => setShowTaxCalc(true)}
@@ -1564,6 +1595,7 @@ export function App() {
                 }
                 onOpenBankDossier={() => setShowBankDossier(true)}
                 onOpenFinancing={() => setShowFinancing(true)}
+                onOpenCostInflation={() => setShowCostInflation(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
                 onOpenTaxCalculator={() => setShowTaxCalc(true)}
@@ -1670,6 +1702,7 @@ export function App() {
           onOpenZadarPermits={() => setShowZadarPermits(true)}
           onOpenCashflow={() => setShowCashflow(true)}
           onOpenFinancing={() => setShowFinancing(true)}
+          onOpenCostInflation={() => setShowCostInflation(true)}
           onOpenBankDossier={() => setShowBankDossier(true)}
           onOpenLandScout={() => setShowLandScout(true)}
           onOpenOptimizer={() => setShowOptimizer(true)}
@@ -1699,7 +1732,22 @@ export function App() {
             });
             setMobilePane('viewport');
           }}
-          onOpenPhotoStudio={() => setShowPhotoStudio(true)}
+          onOpenPhotoStudio={() => {
+            setPhotoStudioTab('gpu_pathtracer');
+            setShowPhotoStudio(true);
+          }}
+          onOpenVideoTour={() => {
+            setPhotoStudioTab('video_tour');
+            setShowPhotoStudio(true);
+          }}
+          onToggleSunHeatmap={() => {
+            setCurrentPhase(8);
+            handleUpdateInspection({
+              showSunHeatmap: !inspection.showSunHeatmap,
+              viewMode: 'realistic',
+            });
+            setMobilePane('viewport');
+          }}
           onSelectPreset={handleSelectPreset}
           onSetAtmosphere={(atmo) => {
             if (atmo === 'night') {
@@ -1867,7 +1915,21 @@ export function App() {
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
           onOpenFinancing={() => setShowFinancing(true)}
+          onOpenCostInflation={() => setShowCostInflation(true)}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* COST INFLATION & BREAK-EVEN PRICE ALARMS MODAL */}
+      {showCostInflation && (
+        <CostInflationModal
+          config={config}
+          bom={bom}
+          investor={investor}
+          zadarZone={zadarZone}
+          cashflowAssumptions={cashflowAssumptions}
+          onApplyInflationToBom={(overrides) => setPriceOverrides(overrides)}
+          onClose={() => setShowCostInflation(false)}
         />
       )}
 
@@ -1942,13 +2004,14 @@ export function App() {
         />
       )}
 
-      {/* PHOTO STUDIO 4K — PROGRESSIVE GPU PATH-TRACING & BLENDER CYCLES */}
+      {/* PHOTO STUDIO 4K — PROGRESSIVE GPU PATH-TRACING, 3D VIDEO & BLENDER CYCLES */}
       {showPhotoStudio && (
         <PhotoStudio4KModal
           config={config}
           structural={structural}
           physics={physics}
           inspection={inspection}
+          initialTab={photoStudioTab}
           currentCameraPose={viewportActionsRef.current?.getCameraPose?.() ?? null}
           activeCoverPng={studioCoverPng}
           onSetPdfCoverPng={setStudioCoverPng}

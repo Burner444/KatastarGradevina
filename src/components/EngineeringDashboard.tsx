@@ -17,6 +17,7 @@ import {
   Mountain,
   Scale,
   Scissors,
+  ShieldAlert,
   Sparkles,
   Sun,
   TrendingUp,
@@ -90,6 +91,7 @@ interface EngineeringDashboardProps {
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onOpenBankDossier?: () => void;
   onOpenFinancing?: () => void;
+  onOpenCostInflation?: () => void;
   onOpenCutAndFill?: () => void;
   onOpenParcelAdvisor?: () => void;
   onOpenTaxCalculator?: () => void;
@@ -138,6 +140,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenLayerExplorer,
   onOpenBankDossier,
   onOpenFinancing,
+  onOpenCostInflation,
   onOpenCutAndFill,
   onOpenParcelAdvisor,
   onOpenTaxCalculator,
@@ -820,6 +823,18 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   >
                     <Banknote className="w-3.5 h-3.5 text-[#D4522E]" />
                     Financiranje: Gotovina vs. Stambeni vs. Projektni kredit
+                  </button>
+                )}
+
+                {onOpenCostInflation && (
+                  <button
+                    type="button"
+                    onClick={onOpenCostInflation}
+                    className="w-full py-2 px-2.5 rounded-[4px] bg-amber-500/[0.10] hover:bg-amber-500/[0.18] border border-amber-500/35 text-[#141413] text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Cjenovni alarmi i indeks inflacije materijala (-10% do +25%) s točkom pucanja profita"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                    Cjenovni alarmi &amp; Inflacija materijala (Break-Even)
                   </button>
                 )}
 

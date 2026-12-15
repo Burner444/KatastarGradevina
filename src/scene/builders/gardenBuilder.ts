@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { BuildingConfig } from "../../types/building";
+import { computeSunHoursHeatmap, createSunHoursHeatmapTexture } from "../../engine/sunHoursHeatmap";
 import {
   createWaterRippleBumpTexture,
   getAsphaltTexture,
@@ -19,6 +20,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
     root,
     buildingRig,
     waterBumpTextures,
+    staticDisposableTextures,
     isXray,
     isThermal,
     isNightLed,
@@ -1336,6 +1338,54 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
     }
   }
 
+  // =========================================================================
+  // 3D SUN-HOURS HEATMAP OVERLAY ON POOL & SOUTH TERRACE TILES
+  // =========================================================================
+  if (inspection.showSunHeatmap && !isXray && !isThermal) {
+    const heatRep = computeSunHoursHeatmap(config, inspection.sunSeason);
+    const heatTex = createSunHoursHeatmapTexture(heatRep);
+    staticDisposableTextures.push(heatTex);
+
+    const hmW = Math.max(1.5, heatRep.bounds.maxX - heatRep.bounds.minX);
+    const hmD = Math.max(1.5, heatRep.bounds.maxZ - heatRep.bounds.minZ);
+    const hmCx = (heatRep.bounds.minX + heatRep.bounds.maxX) / 2;
+    const hmCz = (heatRep.bounds.minZ + heatRep.bounds.maxZ) / 2;
+    const hmGroundY = terrainElevationAt(
+      hmCx,
+      hmCz,
+      config.terrainSlopeDeg,
+      config.slopeDirection,
+      config.siteLocation,
+    );
+    const hmY = Math.max(0.06, hmGroundY + 0.14);
+
+    const hmMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: heatTex,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const hmPlane = new THREE.Mesh(trackGeom(new THREE.PlaneGeometry(hmW, hmD)), hmMat);
+    hmPlane.rotation.x = -Math.PI / 2;
+    hmPlane.position.set(hmCx, hmY, hmCz);
+    hmPlane.renderOrder = 25;
+    buildingRig.add(hmPlane);
+
+    // Crisp luminous perimeter frame around measured pool+terrace heatmap zone
+    const framePts = [
+      new THREE.Vector3(heatRep.bounds.minX, hmY + 0.02, heatRep.bounds.minZ),
+      new THREE.Vector3(heatRep.bounds.maxX, hmY + 0.02, heatRep.bounds.minZ),
+      new THREE.Vector3(heatRep.bounds.maxX, hmY + 0.02, heatRep.bounds.maxZ),
+      new THREE.Vector3(heatRep.bounds.minX, hmY + 0.02, heatRep.bounds.maxZ),
+      new THREE.Vector3(heatRep.bounds.minX, hmY + 0.02, heatRep.bounds.minZ),
+    ];
+    const frameGeo = trackGeom(new THREE.BufferGeometry().setFromPoints(framePts));
+    const frameMat = trackMat(new THREE.LineBasicMaterial({ color: '#f97316' }));
+    buildingRig.add(new THREE.Line(frameGeo, frameMat));
+  }
 
   // =========================================================================
   // ARCHITECTURAL SITE ENVIRONMENT (ACCESS ROAD, DRIVEWAY, FENCE, TREES)

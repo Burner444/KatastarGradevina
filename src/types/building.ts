@@ -665,4 +665,6 @@ export interface InspectionSettings {
   showFurniture?: boolean;
   /** Individual X-Ray structural & MEP installation layer toggles */
   xrayLayers?: XrayLayerVisibility;
+  /** Toggle 3D Sun-Hours Heatmap overlay on the pool & terrace tiles (July vs. December) */
+  showSunHeatmap?: boolean;
 }

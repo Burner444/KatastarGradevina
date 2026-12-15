@@ -9,6 +9,7 @@ import {
   Compass,
   CornerDownLeft,
   FileText,
+  Film,
   FolderOpen,
   Footprints,
   Grid,
@@ -21,6 +22,7 @@ import {
   Scissors,
   Search,
   Share2,
+  ShieldAlert,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -49,6 +51,7 @@ interface CommandPaletteModalProps {
   onOpenZadarPermits: () => void;
   onOpenCashflow: () => void;
   onOpenFinancing: () => void;
+  onOpenCostInflation: () => void;
   onOpenBankDossier: () => void;
   onOpenLandScout: () => void;
   onOpenOptimizer: () => void;
@@ -63,6 +66,8 @@ interface CommandPaletteModalProps {
   onOpenInspector: () => void;
   onOpenXrayMep: () => void;
   onOpenPhotoStudio: () => void;
+  onOpenVideoTour: () => void;
+  onToggleSunHeatmap: () => void;
   onSelectPreset: (typeId: BuildingTypeId) => void;
   onSetAtmosphere: (mode: 'day' | 'golden' | 'night') => void;
   onStartWalkthrough: () => void;
@@ -77,6 +82,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenZadarPermits,
   onOpenCashflow,
   onOpenFinancing,
+  onOpenCostInflation,
   onOpenBankDossier,
   onOpenLandScout,
   onOpenOptimizer,
@@ -91,6 +97,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenInspector,
   onOpenXrayMep,
   onOpenPhotoStudio,
+  onOpenVideoTour,
+  onToggleSunHeatmap,
   onSelectPreset,
   onSetAtmosphere,
   onStartWalkthrough,
@@ -177,6 +185,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         run: onOpenFinancing,
       },
       {
+        id: 'cost-inflation',
+        group: 'Katastar & Investicija',
+        label: 'Cjenovni alarmi & Indeks inflacije materijala (-10% / +25%)',
+        subtitle: 'Osjetljivost betona, B500B, stolarije i ruku + točka pucanja profita (Break-Even)',
+        shortcut: 'Y',
+        keywords: 'inflacija cjenovni alarmi poskupljenje beton zeljezo break even tocka pucanja troskovnik',
+        icon: <ShieldAlert className="w-4 h-4 text-amber-400" />,
+        run: onOpenCostInflation,
+      },
+      {
         id: 'bank',
         group: 'Katastar & Investicija',
         label: 'Dossier za banku (2-stranični PDF za kredit)',
@@ -225,6 +243,24 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: 'photo studio 4k render path tracing blender cycles refleksije voda bazen staklo prospekt naslovnica',
         icon: <Camera className="w-4 h-4 text-[#D4522E]" />,
         run: onOpenPhotoStudio,
+      },
+      {
+        id: 'video-tour',
+        group: 'Inženjering & 3D',
+        label: 'Automatski 3D Video Obilazak (360° / Dan→Noć Reels MP4)',
+        subtitle: 'Snimi 10s video vile za Instagram Reels (9:16), WhatsApp ili Njuškalo (16:9)',
+        keywords: 'video obilazak 360 turntable reels mp4 webm snimanje njuskalo',
+        icon: <Film className="w-4 h-4 text-[#D4522E]" />,
+        run: onOpenVideoTour,
+      },
+      {
+        id: 'sun-heatmap',
+        group: 'Inženjering & 3D',
+        label: 'Sun-Hours Heatmap na 3D bazenu i terasi (Srpanj / Prosinac)',
+        subtitle: 'Oboji pločice po satima direktnog sunca uz sjene kuće, pergole i OSM susjeda',
+        keywords: 'sunce heatmap sjena bazen terasa srpanj prosinac sati sunca',
+        icon: <Sun className="w-4 h-4 text-amber-400" />,
+        run: onToggleSunHeatmap,
       },
       {
         id: 'xray-mep',

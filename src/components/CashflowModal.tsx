@@ -27,6 +27,7 @@ interface CashflowModalProps {
   assumptions: CashflowAssumptions;
   onChangeAssumptions: (next: CashflowAssumptions) => void;
   onOpenFinancing?: () => void;
+  onOpenCostInflation?: () => void;
   onClose: () => void;
 }
 
@@ -61,6 +62,7 @@ export const CashflowModal: React.FC<CashflowModalProps> = ({
   assumptions,
   onChangeAssumptions,
   onOpenFinancing,
+  onOpenCostInflation,
   onClose,
 }) => {
   const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
@@ -146,6 +148,20 @@ export const CashflowModal: React.FC<CashflowModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenCostInflation && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenCostInflation();
+                }}
+                className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/18 text-[#141413] text-xs font-medium transition cursor-pointer"
+                title="Testiraj utjecaj inflacije materijala (-10% do +25%) na Cash-Flow i Break-Even"
+              >
+                <TrendingUp className="w-3.5 h-3.5 text-amber-600" />
+                <span>Inflacija &amp; Alarmi</span>
+              </button>
+            )}
             {onOpenFinancing && (
               <button
                 type="button"
