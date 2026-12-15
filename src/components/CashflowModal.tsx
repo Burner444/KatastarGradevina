@@ -26,6 +26,7 @@ interface CashflowModalProps {
   zadarZone: ZadarZoneId;
   assumptions: CashflowAssumptions;
   onChangeAssumptions: (next: CashflowAssumptions) => void;
+  onOpenFinancing?: () => void;
   onClose: () => void;
 }
 
@@ -59,6 +60,7 @@ export const CashflowModal: React.FC<CashflowModalProps> = ({
   zadarZone,
   assumptions,
   onChangeAssumptions,
+  onOpenFinancing,
   onClose,
 }) => {
   const [hoveredMonth, setHoveredMonth] = useState<number | null>(null);
@@ -144,6 +146,20 @@ export const CashflowModal: React.FC<CashflowModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenFinancing && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFinancing();
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[4px] border border-[#D4522E]/40 bg-[#D4522E]/10 hover:bg-[#D4522E]/18 text-[#141413] text-xs font-medium transition cursor-pointer"
+                title="Usporedi Gotovinu vs. Stambeni vs. Projektni kredit banke"
+              >
+                <Landmark className="w-3.5 h-3.5 text-[#D4522E]" />
+                <span className="hidden lg:inline">Usporedi kredite</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => exportCashflowToCsv(report, config.projectName)}

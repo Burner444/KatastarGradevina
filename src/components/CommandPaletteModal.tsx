@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  Banknote,
   Building2,
   Calculator,
   Calendar,
@@ -46,6 +47,7 @@ interface CommandPaletteModalProps {
   onOpenTaxCalculator: () => void;
   onOpenZadarPermits: () => void;
   onOpenCashflow: () => void;
+  onOpenFinancing: () => void;
   onOpenBankDossier: () => void;
   onOpenLandScout: () => void;
   onOpenOptimizer: () => void;
@@ -71,6 +73,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenTaxCalculator,
   onOpenZadarPermits,
   onOpenCashflow,
+  onOpenFinancing,
   onOpenBankDossier,
   onOpenLandScout,
   onOpenOptimizer,
@@ -157,6 +160,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: 'gantogram cashflow novcani tok kapare mjesecno kredit',
         icon: <Calendar className="w-4 h-4 text-[#D4522E]" />,
         run: onOpenCashflow,
+      },
+      {
+        id: 'financing',
+        group: 'Katastar & Investicija',
+        label: 'Usporedba financiranja: Gotovina vs. Stambeni vs. Projektni kredit',
+        subtitle: 'Vlastito učešće 20–30%, kamata, anuitet, poluga i Cash-on-Cash ROI',
+        shortcut: 'H',
+        keywords: 'financiranje gotovina stambeni projektni kredit banka kamata anuitet ucesce roi poluga stres test',
+        icon: <Banknote className="w-4 h-4 text-emerald-400" />,
+        run: onOpenFinancing,
       },
       {
         id: 'bank',

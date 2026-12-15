@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   Activity,
   ArrowLeftRight,
+  Banknote,
   BookmarkPlus,
   Box,
   Calculator,
@@ -58,6 +59,11 @@ const EngineeringDashboard = lazy(() =>
 );
 const FieldArModal = lazy(() =>
   import('./components/FieldArModal').then((m) => ({ default: m.FieldArModal })),
+);
+const FinancingCompareModal = lazy(() =>
+  import('./components/FinancingCompareModal').then((m) => ({
+    default: m.FinancingCompareModal,
+  })),
 );
 const FloorplanEditorModal = lazy(() =>
   import('./components/FloorplanEditorModal').then((m) => ({ default: m.FloorplanEditorModal })),
@@ -195,6 +201,7 @@ export function App() {
   const [showFieldAr, setShowFieldAr] = useState(false);
   const [showZadarPermits, setShowZadarPermits] = useState(false);
   const [showBankDossier, setShowBankDossier] = useState(false);
+  const [showFinancing, setShowFinancing] = useState(false);
   const [showCutAndFill, setShowCutAndFill] = useState(false);
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [showTaxCalc, setShowTaxCalc] = useState(false);
@@ -678,6 +685,7 @@ export function App() {
         else if (showTaxCalc) setShowTaxCalc(false);
         else if (showParcelAdvisor) setShowParcelAdvisor(false);
         else if (showCutAndFill) setShowCutAndFill(false);
+        else if (showFinancing) setShowFinancing(false);
         else if (showBankDossier) setShowBankDossier(false);
         else if (layerExplorerState.open) setLayerExplorerState((s) => ({ ...s, open: false }));
         else if (showZadarPermits) setShowZadarPermits(false);
@@ -736,6 +744,8 @@ export function App() {
         setShowZadarPermits((v) => !v);
       } else if (e.key.toLowerCase() === 'b') {
         setShowBankDossier((v) => !v);
+      } else if (e.key.toLowerCase() === 'h') {
+        setShowFinancing((v) => !v);
       } else if (e.key.toLowerCase() === 'k') {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'x') {
@@ -778,6 +788,7 @@ export function App() {
     showTaxCalc,
     showParcelAdvisor,
     showCutAndFill,
+    showFinancing,
     showBankDossier,
     layerExplorerState.open,
     showZadarPermits,
@@ -1028,6 +1039,12 @@ export function App() {
                         key: 'G',
                         icon: <Calendar className="w-3.5 h-3.5 text-[#B8502A]" />,
                         onClick: () => setShowCashflow(true),
+                      },
+                      {
+                        label: 'Financiranje: Gotovina vs. Krediti',
+                        key: 'H',
+                        icon: <Banknote className="w-3.5 h-3.5 text-[#1B6B40]" />,
+                        onClick: () => setShowFinancing(true),
                       },
                       {
                         label: 'Dossier za banku (2-str. PDF)',
@@ -1380,6 +1397,7 @@ export function App() {
                   setLayerExplorerState({ open: true, initialAssembly: assembly })
                 }
                 onOpenBankDossier={() => setShowBankDossier(true)}
+                onOpenFinancing={() => setShowFinancing(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
                 onOpenTaxCalculator={() => setShowTaxCalc(true)}
@@ -1521,6 +1539,7 @@ export function App() {
                   setLayerExplorerState({ open: true, initialAssembly: assembly })
                 }
                 onOpenBankDossier={() => setShowBankDossier(true)}
+                onOpenFinancing={() => setShowFinancing(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
                 onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
                 onOpenTaxCalculator={() => setShowTaxCalc(true)}
@@ -1626,6 +1645,7 @@ export function App() {
           onOpenTaxCalculator={() => setShowTaxCalc(true)}
           onOpenZadarPermits={() => setShowZadarPermits(true)}
           onOpenCashflow={() => setShowCashflow(true)}
+          onOpenFinancing={() => setShowFinancing(true)}
           onOpenBankDossier={() => setShowBankDossier(true)}
           onOpenLandScout={() => setShowLandScout(true)}
           onOpenOptimizer={() => setShowOptimizer(true)}
@@ -1807,7 +1827,22 @@ export function App() {
           zadarZone={zadarZone}
           assumptions={cashflowAssumptions}
           onChangeAssumptions={setCashflowOverride}
+          onOpenFinancing={() => setShowFinancing(true)}
           onClose={() => setShowCashflow(false)}
+        />
+      )}
+
+      {/* FINANCING COMPARISON: CASH vs. HOUSING LOAN vs. BANK PROJECT LOAN */}
+      {showFinancing && (
+        <FinancingCompareModal
+          config={config}
+          bom={bom}
+          investor={investor}
+          zadarZone={zadarZone}
+          cashflowAssumptions={cashflowAssumptions}
+          onOpenCashflow={() => setShowCashflow(true)}
+          onOpenBankDossier={() => setShowBankDossier(true)}
+          onClose={() => setShowFinancing(false)}
         />
       )}
 

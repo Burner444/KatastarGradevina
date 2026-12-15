@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
+  Banknote,
   Box,
   Building2,
   Calculator,
@@ -88,6 +89,7 @@ interface EngineeringDashboardProps {
   onOpenZadarPermits?: () => void;
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
   onOpenBankDossier?: () => void;
+  onOpenFinancing?: () => void;
   onOpenCutAndFill?: () => void;
   onOpenParcelAdvisor?: () => void;
   onOpenTaxCalculator?: () => void;
@@ -135,6 +137,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenZadarPermits,
   onOpenLayerExplorer,
   onOpenBankDossier,
+  onOpenFinancing,
   onOpenCutAndFill,
   onOpenParcelAdvisor,
   onOpenTaxCalculator,
@@ -808,6 +811,18 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                   </button>
                 )}
 
+                {onOpenFinancing && (
+                  <button
+                    type="button"
+                    onClick={onOpenFinancing}
+                    className="w-full py-2 px-2.5 rounded-[4px] bg-[#D4522E]/[0.09] hover:bg-[#D4522E]/[0.16] border border-[#D4522E]/35 text-[#141413] text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                    title="Usporedba financiranja: Gotovina vs. Stambeni kredit vs. Projektni kredit (Cash-on-Cash ROI)"
+                  >
+                    <Banknote className="w-3.5 h-3.5 text-[#D4522E]" />
+                    Financiranje: Gotovina vs. Stambeni vs. Projektni kredit
+                  </button>
+                )}
+
                 {onOpenBankDossier && (
                   <button
                     type="button"
@@ -1127,6 +1142,20 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                       Pametni optimizator (-15% / ROI &gt; 22%)
                     </span>
                     <span className="font-mono text-[10px] text-[#B8502A]">O</span>
+                  </button>
+                )}
+
+                {onOpenFinancing && (
+                  <button
+                    type="button"
+                    onClick={onOpenFinancing}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#D4522E]/[0.10] hover:bg-[#D4522E]/[0.18] border border-[#D4522E]/40 text-[#141413] text-xs font-semibold flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Banknote className="w-3.5 h-3.5 text-[#D4522E]" />
+                      Gotovina vs. Stambeni vs. Projektni kredit (ROI)
+                    </span>
+                    <span className="font-mono text-[10px] text-[#D4522E]">H</span>
                   </button>
                 )}
 
