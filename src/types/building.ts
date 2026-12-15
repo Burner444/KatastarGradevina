@@ -488,6 +488,8 @@ export interface BuildingConfig {
   facadeRender: FacadeRenderId;
   facadeColorHex: string;
   facadePlinthColorHex: string;
+  /** Authentic Dalmatian Benkovac cut-stone accent cladding on villa L-wing / architectural feature piers */
+  hasStoneFacadeAccent?: boolean;
 
   // Phase 8: Interior & HVAC
   interiorPlaster: InteriorPlasterId;

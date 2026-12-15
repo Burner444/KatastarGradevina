@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   Activity,
   Building2,
@@ -165,6 +169,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const controlsRef = useRef<OrbitControls | null>(null);
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const composerRef = useRef<EffectComposer | null>(null);
+  const bloomPassRef = useRef<UnrealBloomPass | null>(null);
+  const renderQualityRef = useRef<RenderQualityTier>('standard');
   const handlesRef = useRef<BuiltSceneHandles | null>(null);
   const clipPlaneYRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, -1, 0), 12));
   const clipPlaneXRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 12));
@@ -204,6 +211,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   });
   const [liveFps, setLiveFps] = useState<number>(60);
   const [gpuLabel, setGpuLabel] = useState<string>('WebGL GPU');
+  renderQualityRef.current = renderQuality;
 
   // 2. Interactive 3D Dollhouse Floor / Roof Cut ('all' | 'no_roof' | floorIndex 0..floors-1)
   const [dollhouseCut, setDollhouseCut] = useState<DollhouseCutMode>('all');
@@ -673,6 +681,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     fillLight.position.set(-18, 14, -16);
     scene.add(fillLight);
 
+    // ArchViz Post-Processing Composer (Selective Bloom for Night LED sconces, pool glow & Golden Hour!)
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight)),
+      0.34,
+      0.55,
+      0.86,
+    );
+    const outputPass = new OutputPass();
+    composer.addPass(renderPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+    composerRef.current = composer;
+    bloomPassRef.current = bloomPass;
+
     const resizeObserver = new ResizeObserver(() => {
       if (!container || !rendererRef.current || !cameraRef.current) return;
       const w = Math.max(1, container.clientWidth);
@@ -680,6 +704,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       cameraRef.current.aspect = w / h;
       cameraRef.current.updateProjectionMatrix();
       rendererRef.current.setSize(w, h);
+      composerRef.current?.setSize(w, h);
+      bloomPassRef.current?.resolution.set(w, h);
     });
     resizeObserver.observe(container);
 
@@ -817,13 +843,29 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         skyRigRef.current.updateClouds(dt);
       }
 
-      renderer.render(scene, camera);
+      const useArchVizBloom =
+        renderQualityRef.current !== 'eco' &&
+        insp.viewMode === 'realistic' &&
+        (Boolean(insp.nightMode) || insp.sunHour >= 17.5 || insp.sunHour <= 7.5);
+
+      if (useArchVizBloom && composerRef.current && bloomPassRef.current) {
+        bloomPassRef.current.strength = insp.nightMode ? 0.36 : 0.16;
+        bloomPassRef.current.threshold = insp.nightMode ? 0.82 : 0.92;
+        composerRef.current.render();
+      } else {
+        renderer.render(scene, camera);
+      }
     };
     animate();
 
     return () => {
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
+      if (composerRef.current) {
+        composerRef.current.dispose();
+        composerRef.current = null;
+        bloomPassRef.current = null;
+      }
       if (handlesRef.current) {
         scene.remove(handlesRef.current.root);
         handlesRef.current.dispose();

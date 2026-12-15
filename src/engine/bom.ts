@@ -708,6 +708,27 @@ export function computeBom(
     0,
   );
 
+  if (config.hasStoneFacadeAccent) {
+    const stoneFacadeM2 = Math.round(
+      config.hasLWing
+        ? ((config.lWingWidthM ?? 4.8) + (config.lWingLengthM ?? 4.5) * 2) *
+            (config.floorHeightM + 0.3) +
+            14
+        : Math.max(24, perimeterM * config.floorHeightM * 0.24),
+    );
+    add(
+      '7.03',
+      7,
+      'Kamena fasadna obloga (Benkovački rezani bunja kamen, d=3 cm + ljepilo C2TE S1)',
+      'Benkovački kamen / Mapei Keraflex (Zadar)',
+      `Arhitektonski kameni akcent na fasadi (${stoneFacadeM2} m²)`,
+      stoneFacadeM2,
+      'm²',
+      128,
+      stoneFacadeM2 * 0.068,
+    );
+  }
+
   // --- PHASE 8: COMPLETE TURNKEY INTERIOR, FINISHES & HVAC (ZADAR 2025/2026) ---
   const interiorWallAreaM2 = (perimeterM + loadBearingM * 2) * config.floorHeightM * config.floors - openingsStats.totalAreaM2;
   add('8.01', 8, `Unutarnje strojno žbukanje + gletanje i 2× bojanje`, interiorPlaster.brand, `${interiorPlaster.name} + Jupol/Caparol`, interiorWallAreaM2, 'm²', interiorPlaster.priceEurM2 + 14, interiorWallAreaM2 * 0.022);

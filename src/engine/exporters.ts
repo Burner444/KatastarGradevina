@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { MASONRY_CATALOG } from '../data/materials';
 import type { BuildingConfig } from '../types/building';
 
@@ -27,10 +26,11 @@ function downloadBlob(blob: Blob, filename: string): void {
  * Exports the active 3D building group as a binary glTF 2.0 (.GLB) model
  * ready for Blender, ArchiCAD, SketchUp, Rhino, Unreal, or Apple Quick Look!
  */
-export function exportBuildingToGlb(
+export async function exportBuildingToGlb(
   buildingGroup: THREE.Object3D,
   projectName: string,
 ): Promise<void> {
+  const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
   return new Promise((resolve, reject) => {
     const exporter = new GLTFExporter();
     exporter.parse(

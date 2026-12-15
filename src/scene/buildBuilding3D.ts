@@ -214,6 +214,7 @@ export function buildBuildingScene(
 
   // Material factory respecting X-Ray, Thermal & Section Clipping!
   const waterBumpTextures: THREE.CanvasTexture[] = [];
+  const staticDisposableTextures: THREE.Texture[] = [];
   const joineryMixers: THREE.AnimationMixer[] = [];
   const joineryDisposers: Array<() => void> = [];
   const makeMat = (opts: {
@@ -426,11 +427,25 @@ export function buildBuildingScene(
     xrayGhost: true,
   });
 
+  // Authentic Dalmatian Benkovac cut-stone cladding material for villa facade accents!
+  const stoneAccentTex = getDryStoneWallTexture(2.4, 1.8);
+  const matStoneFacade = makeMat({
+    map: stoneAccentTex,
+    bumpMap: stoneAccentTex,
+    bumpScale: 0.042,
+    color: '#ebe3d5',
+    roughness: 0.84,
+    metalness: 0.04,
+    envMapIntensity: 0.72,
+    thermalU: physics.uWall,
+    xrayGhost: true,
+  });
+
   const matWindowFrame = makeMat({
     color: winColor.hex,
-    roughness: winProfile.material === 'ALU' ? 0.28 : 0.48,
-    metalness: winProfile.material === 'ALU' ? 0.78 : 0.14,
-    envMapIntensity: winProfile.material === 'ALU' ? 1.45 : 0.95,
+    roughness: winProfile.material === 'ALU' ? 0.24 : 0.44,
+    metalness: winProfile.material === 'ALU' ? 0.82 : 0.16,
+    envMapIntensity: winProfile.material === 'ALU' ? 1.65 : 1.0,
     thermalU: Math.min(1.45, physics.uWindow * 1.15),
     xrayGhost: true,
   });
@@ -444,16 +459,16 @@ export function buildBuildingScene(
         new THREE.MeshPhysicalMaterial({
           color: new THREE.Color(isNightLed ? '#ffdaa0' : glazing.tintHex),
           emissive: new THREE.Color(isNightLed ? '#ffad47' : '#000000'),
-          emissiveIntensity: isNightLed ? 0.68 : 0,
+          emissiveIntensity: isNightLed ? 0.82 : 0,
           transparent: true,
-          opacity: isXray ? 0.12 : isNightLed ? 0.78 : 0.36,
-          roughness: 0.04,
-          metalness: isNightLed ? 0.06 : 0.16,
-          reflectivity: 0.96,
+          opacity: isXray ? 0.12 : isNightLed ? 0.8 : 0.34,
+          roughness: 0.03,
+          metalness: isNightLed ? 0.06 : 0.18,
+          reflectivity: 0.98,
           ior: 1.52,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          envMapIntensity: isNightLed ? 1.15 : 2.1,
+          clearcoatRoughness: 0.03,
+          envMapIntensity: isNightLed ? 1.15 : 2.45,
           side: THREE.DoubleSide,
           clippingPlanes: activeClips,
         }),
@@ -2635,7 +2650,12 @@ export function buildBuildingScene(
     lwPlinth.receiveShadow = true;
     lwGroup.add(lwPlinth);
 
-    const lwMat = visiblePhase >= 7 ? matFacadeFinish : matMasonry;
+    const lwMat =
+      visiblePhase >= 7
+        ? config.hasStoneFacadeAccent
+          ? matStoneFacade
+          : matFacadeFinish
+        : matMasonry;
     const lwBody = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(lwW, lwH, lwL)),
       lwMat,
@@ -2690,6 +2710,98 @@ export function buildBuildingScene(
 
     buildingRig.add(lwGroup);
     tagPickable(lwGroup, visiblePhase >= 7 ? 'facade' : 'wall');
+  }
+
+  // DALMATIAN BENKOVAC CUT-STONE ARCHITECTURAL FACADE ACCENT VOLUME (Porsche Concept #2 Signature!)
+  if (config.hasStoneFacadeAccent && visiblePhase >= 7 && !isXray && !isThermal) {
+    const stoneGroup = new THREE.Group();
+    const stoneRelief = 0.055;
+    const accentH = config.floors >= 2 ? storyStep * 2 : floorH + slabT;
+
+    if (config.hasLWing) {
+      // Complementary vertical stone feature column framing the opposite main corner + entrance portal!
+      const pierW = Math.min(2.6, W * 0.22);
+      const oppSign = lwSide === 'east' ? -1 : 1;
+      const pierX = oppSign * (W / 2 - pierW / 2 + 0.03);
+      const southPier = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(pierW, floorH + slabT, stoneRelief)),
+        matStoneFacade,
+      );
+      southPier.position.set(pierX, (floorH + slabT) / 2, L / 2 + facadeInsT + stoneRelief / 2);
+      southPier.castShadow = true;
+      southPier.receiveShadow = true;
+      stoneGroup.add(southPier);
+
+      // Matching Benkovac stone wrap on the side gable wall of that corner
+      const sidePier = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(stoneRelief, floorH + slabT, Math.min(3.4, L * 0.35))),
+        matStoneFacade,
+      );
+      sidePier.position.set(
+        oppSign * (W / 2 + facadeInsT + stoneRelief / 2),
+        (floorH + slabT) / 2,
+        L / 2 - Math.min(3.4, L * 0.35) / 2,
+      );
+      sidePier.castShadow = true;
+      sidePier.receiveShadow = true;
+      stoneGroup.add(sidePier);
+    } else {
+      // Full-height architectural Benkovac stone accent bay on the right third of South & North facades!
+      const bayW = Math.min(3.4, W * 0.3);
+      const bayX = W / 2 - bayW / 2 - 0.15;
+      const sBay = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(bayW, accentH, stoneRelief)),
+        matStoneFacade,
+      );
+      sBay.position.set(bayX, accentH / 2, L / 2 + facadeInsT + stoneRelief / 2);
+      sBay.castShadow = true;
+      sBay.receiveShadow = true;
+      stoneGroup.add(sBay);
+
+      // North entrance stone feature surround
+      const nBay = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(Math.min(3.0, W * 0.28), floorH + slabT, stoneRelief)),
+        matStoneFacade,
+      );
+      nBay.position.set(0, (floorH + slabT) / 2, -(L / 2 + facadeInsT + stoneRelief / 2));
+      nBay.castShadow = true;
+      nBay.receiveShadow = true;
+      stoneGroup.add(nBay);
+    }
+
+    buildingRig.add(stoneGroup);
+    tagPickable(stoneGroup, 'facade');
+  }
+
+  // SOFT ARCHVIZ GROUND AMBIENT-OCCLUSION CONTACT SHADOW (Grounds villa cleanly onto terrain at 0 GPU cost!)
+  if (inspection.showTerrain && !isXray && !isThermal && visiblePhase >= 3) {
+    const aoCanvas = document.createElement('canvas');
+    aoCanvas.width = 128;
+    aoCanvas.height = 128;
+    const actx = aoCanvas.getContext('2d');
+    if (actx) {
+      const grad = actx.createRadialGradient(64, 64, 24, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(10, 12, 16, 0.46)');
+      grad.addColorStop(0.62, 'rgba(10, 12, 16, 0.24)');
+      grad.addColorStop(1, 'rgba(10, 12, 16, 0.0)');
+      actx.fillStyle = grad;
+      actx.fillRect(0, 0, 128, 128);
+      const aoTex = new THREE.CanvasTexture(aoCanvas);
+      staticDisposableTextures.push(aoTex); // auto-disposed on rebuild (never scrolled!)
+      const aoPlane = new THREE.Mesh(
+        trackGeom(new THREE.PlaneGeometry(W + 3.6, L + 3.6)),
+        trackMat(
+          new THREE.MeshBasicMaterial({
+            map: aoTex,
+            transparent: true,
+            depthWrite: false,
+          }),
+        ),
+      );
+      aoPlane.rotation.x = -Math.PI / 2;
+      aoPlane.position.set(0, 0.04, 0);
+      buildingRig.add(aoPlane);
+    }
   }
 
   // =========================================================================
@@ -4659,6 +4771,7 @@ export function buildBuildingScene(
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const t of waterBumpTextures) t.dispose();
+      for (const t of staticDisposableTextures) t.dispose();
       for (const fn of joineryDisposers) fn();
       for (const fn of companionDisposers) fn();
     },

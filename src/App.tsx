@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
@@ -19,6 +19,7 @@ import {
   Redo2,
   Scale,
   Scissors,
+  Search,
   Share2,
   SlidersHorizontal,
   Sparkles,
@@ -27,28 +28,73 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { BankDossierModal } from './components/BankDossierModal';
-import { CashflowModal } from './components/CashflowModal';
-import { CompareVariantsModal } from './components/CompareVariantsModal';
-import { ComplexStudioModal } from './components/ComplexStudioModal';
-import { CroatianTaxModal } from './components/CroatianTaxModal';
-import { CutAndFillModal } from './components/CutAndFillModal';
-import { EngineeringDashboard } from './components/EngineeringDashboard';
-import { FieldArModal } from './components/FieldArModal';
-import { FloorplanEditorModal } from './components/FloorplanEditorModal';
-import { LandScoutModal } from './components/LandScoutModal';
-import { LayerExplorerModal } from './components/LayerExplorerModal';
-import { OptimizerModal } from './components/OptimizerModal';
-import { ParcelAdvisorModal } from './components/ParcelAdvisorModal';
-import { ParcelSubdivisionModal } from './components/ParcelSubdivisionModal';
 import { PhaseConfigurator } from './components/PhaseConfigurator';
-import { ProjectsModal } from './components/ProjectsModal';
-import { ShareProjectModal } from './components/ShareProjectModal';
-import { SiteLocationModal } from './components/SiteLocationModal';
-import { SolarRoiModal } from './components/SolarRoiModal';
-import { TenderModal } from './components/TenderModal';
 import { Viewport3D, type InspectorTabId, type ViewportExportActions } from './components/Viewport3D';
-import { ZadarPermitsModal } from './components/ZadarPermitsModal';
+
+// Code-split all 19 studio modals + EngineeringDashboard so initial 3D Porsche load is blazing fast!
+const BankDossierModal = lazy(() =>
+  import('./components/BankDossierModal').then((m) => ({ default: m.BankDossierModal })),
+);
+const CommandPaletteModal = lazy(() =>
+  import('./components/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal })),
+);
+const CashflowModal = lazy(() =>
+  import('./components/CashflowModal').then((m) => ({ default: m.CashflowModal })),
+);
+const CompareVariantsModal = lazy(() =>
+  import('./components/CompareVariantsModal').then((m) => ({ default: m.CompareVariantsModal })),
+);
+const ComplexStudioModal = lazy(() =>
+  import('./components/ComplexStudioModal').then((m) => ({ default: m.ComplexStudioModal })),
+);
+const CroatianTaxModal = lazy(() =>
+  import('./components/CroatianTaxModal').then((m) => ({ default: m.CroatianTaxModal })),
+);
+const CutAndFillModal = lazy(() =>
+  import('./components/CutAndFillModal').then((m) => ({ default: m.CutAndFillModal })),
+);
+const EngineeringDashboard = lazy(() =>
+  import('./components/EngineeringDashboard').then((m) => ({ default: m.EngineeringDashboard })),
+);
+const FieldArModal = lazy(() =>
+  import('./components/FieldArModal').then((m) => ({ default: m.FieldArModal })),
+);
+const FloorplanEditorModal = lazy(() =>
+  import('./components/FloorplanEditorModal').then((m) => ({ default: m.FloorplanEditorModal })),
+);
+const LandScoutModal = lazy(() =>
+  import('./components/LandScoutModal').then((m) => ({ default: m.LandScoutModal })),
+);
+const LayerExplorerModal = lazy(() =>
+  import('./components/LayerExplorerModal').then((m) => ({ default: m.LayerExplorerModal })),
+);
+const OptimizerModal = lazy(() =>
+  import('./components/OptimizerModal').then((m) => ({ default: m.OptimizerModal })),
+);
+const ParcelAdvisorModal = lazy(() =>
+  import('./components/ParcelAdvisorModal').then((m) => ({ default: m.ParcelAdvisorModal })),
+);
+const ParcelSubdivisionModal = lazy(() =>
+  import('./components/ParcelSubdivisionModal').then((m) => ({ default: m.ParcelSubdivisionModal })),
+);
+const ProjectsModal = lazy(() =>
+  import('./components/ProjectsModal').then((m) => ({ default: m.ProjectsModal })),
+);
+const ShareProjectModal = lazy(() =>
+  import('./components/ShareProjectModal').then((m) => ({ default: m.ShareProjectModal })),
+);
+const SiteLocationModal = lazy(() =>
+  import('./components/SiteLocationModal').then((m) => ({ default: m.SiteLocationModal })),
+);
+const SolarRoiModal = lazy(() =>
+  import('./components/SolarRoiModal').then((m) => ({ default: m.SolarRoiModal })),
+);
+const TenderModal = lazy(() =>
+  import('./components/TenderModal').then((m) => ({ default: m.TenderModal })),
+);
+const ZadarPermitsModal = lazy(() =>
+  import('./components/ZadarPermitsModal').then((m) => ({ default: m.ZadarPermitsModal })),
+);
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
@@ -153,6 +199,7 @@ export function App() {
   const [showParcelAdvisor, setShowParcelAdvisor] = useState(false);
   const [showTaxCalc, setShowTaxCalc] = useState(false);
   const [showSubdivision, setShowSubdivision] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const toolsMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -585,6 +632,13 @@ export function App() {
   // Keyboard accessibility & pro workflow shortcuts (disabled for WASD when walking inside!)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // ⌘K / Ctrl+K Spotlight Porsche Command Palette (always reachable!)
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+        return;
+      }
+
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
@@ -609,6 +663,10 @@ export function App() {
       if (e.key === 'Escape') {
         if (inspection.walkthroughActive) {
           handleUpdateInspection({ walkthroughActive: false });
+          return;
+        }
+        if (showCommandPalette) {
+          setShowCommandPalette(false);
           return;
         }
         if (toolsMenuOpen) {
@@ -713,6 +771,7 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    showCommandPalette,
     toolsMenuOpen,
     showCompare,
     showSubdivision,
@@ -878,8 +937,18 @@ export function App() {
           ))}
         </nav>
 
-        {/* Right: Ultra-Clean Porsche Minimal Action Strip (Alati · Lokacija · Elaborat · Tema · Panel) */}
+        {/* Right: Ultra-Clean Porsche Minimal Action Strip (⌘K · Karta · Alati · Elaborat · Tema · Panel) */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowCommandPalette(true)}
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] border border-[#141413]/15 bg-[#F6F5F1] hover:border-[#D4522E] text-[11px] font-mono text-[#53524D] hover:text-[#141413] transition cursor-pointer"
+            title="Brza pretraga svih alata, poreza, katastra i predložaka (⌘K / Ctrl+K)"
+          >
+            <Search className="w-3 h-3 text-[#D4522E]" />
+            <span>⌘K</span>
+          </button>
+
           <button
             onClick={() => setShowSiteMap(true)}
             className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[5px] text-xs font-medium transition cursor-pointer ${
@@ -1272,7 +1341,14 @@ export function App() {
         {(configuratorOpen || inspectorOpen) && (
           <aside className="w-[376px] xl:w-[404px] shrink-0 h-full border-l border-[#141413]/12 z-20 flex flex-col bg-[#FCFBF8]">
             {inspectorOpen ? (
-              <EngineeringDashboard
+              <Suspense
+                fallback={
+                  <div className="h-full flex items-center justify-center text-xs font-mono text-[#7A7972]">
+                    Učitavam elaborat...
+                  </div>
+                }
+              >
+                <EngineeringDashboard
                 config={config}
                 structural={structural}
                 physics={physics}
@@ -1320,6 +1396,7 @@ export function App() {
                 onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
                 onClose={() => setInspectorOpen(false)}
               />
+              </Suspense>
             ) : (
               <PhaseConfigurator
                 config={config}
@@ -1405,7 +1482,14 @@ export function App() {
 
           {mobilePane === 'engineering' && (
             <div className="w-full h-full">
-              <EngineeringDashboard
+              <Suspense
+                fallback={
+                  <div className="h-full flex items-center justify-center text-xs font-mono text-[#7A7972]">
+                    Učitavam inženjerski elaborat...
+                  </div>
+                }
+              >
+                <EngineeringDashboard
                 config={config}
                 structural={structural}
                 physics={physics}
@@ -1451,8 +1535,39 @@ export function App() {
                 }
                 onExportGlb={() => viewportActionsRef.current?.exportGlb() ?? Promise.resolve()}
               />
+              </Suspense>
             </div>
           )}
+        </div>
+
+        {/* MOBILE PORSCHE LIVE PRICE, ROI & IZVODLJIVOST BAR */}
+        <div className="shrink-0 px-3 py-2 bg-[#0E1014] border-t border-white/10 flex items-center justify-between gap-2 text-white">
+          <button
+            type="button"
+            onClick={() => {
+              setInspectorTab('bom');
+              setMobilePane('engineering');
+            }}
+            className="text-left min-w-0 cursor-pointer"
+          >
+            <div className="font-display text-sm font-bold leading-none">
+              {bom.grandTotalEur.toLocaleString('hr-HR')} €
+            </div>
+            <div className="text-[9.5px] font-mono text-white/60 mt-0.5 flex items-center gap-1.5">
+              <span className={investor.netProfitEur >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                {investor.netProfitEur >= 0 ? '+' : ''}
+                {Math.round(investor.netProfitEur / 1000)}k € ({investor.roiPct.toFixed(0)}% ROI)
+              </span>
+              <span>· {physics.energyClass}</span>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowParcelAdvisor(true)}
+            className="px-3 py-1.5 rounded-[4px] bg-[#D4522E] text-white font-display text-[11px] font-semibold shrink-0 cursor-pointer"
+          >
+            Izvodljivost
+          </button>
         </div>
 
         {/* Dedicated Mobile Bottom Tab Bar */}
@@ -1491,6 +1606,69 @@ export function App() {
           </button>
         </nav>
       </main>
+
+      {/* LAZY-LOADED STUDIO MODALS (Fast Code-Split Chunks) */}
+      <Suspense
+        fallback={
+          <div className="fixed inset-0 z-50 bg-[#0B0C10]/65 backdrop-blur-xs flex items-center justify-center">
+            <div className="px-4 py-2.5 rounded-[6px] bg-[#12151B] border border-white/15 text-xs font-mono text-white/85 shadow-2xl">
+              Učitavam alat...
+            </div>
+          </div>
+        }
+      >
+      {/* PORSCHE SPOTLIGHT COMMAND PALETTE (⌘K / Ctrl+K) */}
+      {showCommandPalette && (
+        <CommandPaletteModal
+          onOpenSiteMap={() => setShowSiteMap(true)}
+          onOpenParcelAdvisor={() => setShowParcelAdvisor(true)}
+          onOpenSubdivision={() => setShowSubdivision(true)}
+          onOpenTaxCalculator={() => setShowTaxCalc(true)}
+          onOpenZadarPermits={() => setShowZadarPermits(true)}
+          onOpenCashflow={() => setShowCashflow(true)}
+          onOpenBankDossier={() => setShowBankDossier(true)}
+          onOpenLandScout={() => setShowLandScout(true)}
+          onOpenOptimizer={() => setShowOptimizer(true)}
+          onOpenCompare={() => {
+            setCompareInitialB(null);
+            setShowCompare(true);
+          }}
+          onOpenCutAndFill={() => setShowCutAndFill(true)}
+          onOpenLayerExplorer={() => setLayerExplorerState({ open: true, initialAssembly: 'wall' })}
+          onOpenFloorplan={() => setShowFloorplan(true)}
+          onOpenFieldAr={() => setShowFieldAr(true)}
+          onOpenSolarRoi={() => setShowSolarRoi(true)}
+          onOpenProjects={() => setShowProjects(true)}
+          onOpenShare={() => setShowShareModal(true)}
+          onOpenInspector={() => setInspectorOpen(true)}
+          onSelectPreset={handleSelectPreset}
+          onSetAtmosphere={(atmo) => {
+            if (atmo === 'night') {
+              handleUpdateInspection({ nightMode: true, viewMode: 'realistic' });
+            } else if (atmo === 'golden') {
+              handleUpdateInspection({
+                nightMode: false,
+                sunHour: 18.8,
+                sunSeason: 'summer',
+                viewMode: 'realistic',
+              });
+            } else {
+              handleUpdateInspection({
+                nightMode: false,
+                sunHour: 13.5,
+                sunSeason: 'summer',
+                viewMode: 'realistic',
+              });
+            }
+          }}
+          onStartWalkthrough={() => {
+            setTimelapsePlaying(false);
+            setCurrentPhase(8);
+            handleUpdateInspection({ walkthroughActive: true, viewMode: 'realistic' });
+          }}
+          onClose={() => setShowCommandPalette(false)}
+        />
+      )}
 
       {/* SWISS ARCHITECTURAL 2D FLOORPLAN MODAL */}
       {showFloorplan && (
@@ -1885,6 +2063,7 @@ export function App() {
           onClose={() => setShowCompare(false)}
         />
       )}
+      </Suspense>
     </div>
   );
 }

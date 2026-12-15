@@ -930,13 +930,15 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
             )}
 
             <SpecGroup title="Tip temeljenja" defaultOpen>
-              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 {Object.values(FOUNDATION_TYPES).map((ft) => (
-                  <SpecOptionRow
+                  <PorscheSwatchCard
                     key={ft.id}
                     selected={config.foundationType === ft.id}
-                    title={ft.name}
-                    subtitle={ft.description}
+                    visual={ft.id === 'piles_raft' ? 'steel_hall' : 'foundation'}
+                    title={ft.name.split(' (')[0]}
+                    priceLabel={ft.id === 'strip' ? 'Standard' : ft.id === 'raft' ? 'AB Ploča' : 'AB Piloti'}
+                    metaLabel={ft.description}
                     onClick={() => onUpdateConfig({ foundationType: ft.id as FoundationTypeId })}
                   />
                 ))}
@@ -1061,16 +1063,15 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
         {activePhase === 2 && (
           <>
             <SpecGroup title="Hidroizolacija temelja i podruma" defaultOpen>
-              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 {Object.values(WATERPROOFINGS).map((wp) => (
-                  <SpecOptionRow
+                  <PorscheSwatchCard
                     key={wp.id}
                     selected={config.waterproofing === wp.id}
-                    swatchHex={wp.id === 'sika_fpo' ? '#c8a845' : '#26292e'}
-                    title={wp.name}
-                    subtitle={`${wp.brand} — ${wp.description}`}
-                    rightPrimary={`${wp.priceEurM2} €/m²`}
-                    rightSecondary={`sd ${wp.sdM} m`}
+                    visual={wp.id === 'sika_fpo' ? 'insulation_rockwool' : 'roof_tile_dark'}
+                    title={wp.name.split(' (')[0]}
+                    priceLabel={`${wp.priceEurM2} €/m²`}
+                    metaLabel={`sd ${wp.sdM} m · ${wp.brand}`}
                     onClick={() => onUpdateConfig({ waterproofing: wp.id as WaterproofingId })}
                   />
                 ))}
@@ -1246,14 +1247,21 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
         {activePhase === 4 && (
           <>
             <SpecGroup title="Tip međukatne konstrukcije" defaultOpen>
-              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 {Object.values(SLAB_TYPES).map((st) => (
-                  <SpecOptionRow
+                  <PorscheSwatchCard
                     key={st.id}
                     selected={config.slabType === st.id}
-                    title={st.name}
-                    subtitle={`${st.brand} — ${st.description}`}
-                    rightPrimary={`${st.rwDbBase} dB`}
+                    visual={
+                      st.id.includes('clt') || st.id.includes('timber')
+                        ? 'clt_wood'
+                        : st.id.includes('fert')
+                          ? 'brick_porotherm'
+                          : 'concrete_ab'
+                    }
+                    title={st.name.split(' (')[0]}
+                    priceLabel={`${st.rwDbBase} dB`}
+                    metaLabel={st.brand}
                     onClick={() => onUpdateConfig({ slabType: st.id as SlabTypeId })}
                   />
                 ))}
@@ -1364,18 +1372,30 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
             </SpecGroup>
 
             <SpecGroup title="Krovni pokrov" defaultOpen>
-              <div className="divide-y divide-[#141413]/8 border-t border-b border-[#141413]/8 mt-2">
-                {Object.values(ROOF_COVERINGS).map((rc) => (
-                  <SpecOptionRow
-                    key={rc.id}
-                    selected={config.roofCovering === rc.id}
-                    swatchHex={rc.colorHex}
-                    title={rc.name}
-                    subtitle={`${rc.brand} · Min nagib ${rc.minPitchDeg}° · ${rc.weightKgM2} kg/m²`}
-                    rightPrimary={`${rc.priceEurM2} €/m²`}
-                    onClick={() => onUpdateConfig({ roofCovering: rc.id as RoofCoveringId })}
-                  />
-                ))}
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                {Object.values(ROOF_COVERINGS).map((rc) => {
+                  const visual: SwatchVisualKind = rc.id.includes('green')
+                    ? 'roof_green'
+                    : rc.id.includes('flat')
+                      ? 'roof_flat'
+                      : rc.id.includes('lindab') || rc.id.includes('metal') || rc.id.includes('pir')
+                        ? 'roof_metal'
+                        : rc.colorHex.toLowerCase().includes('2') || rc.colorHex.toLowerCase().includes('3')
+                          ? 'roof_tile_dark'
+                          : 'roof_tile_red';
+                  return (
+                    <PorscheSwatchCard
+                      key={rc.id}
+                      selected={config.roofCovering === rc.id}
+                      visual={visual}
+                      colorHex={rc.colorHex}
+                      title={rc.name.split(' (')[0]}
+                      priceLabel={`${rc.priceEurM2} €/m²`}
+                      metaLabel={`≥${rc.minPitchDeg}° · ${rc.weightKgM2} kg/m²`}
+                      onClick={() => onUpdateConfig({ roofCovering: rc.id as RoofCoveringId })}
+                    />
+                  );
+                })}
               </div>
             </SpecGroup>
 
@@ -1564,34 +1584,16 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   }
                 />
                 <PorscheSwatchCard
-                  selected={
-                    Boolean(config.mediterraneanGarden?.enabled) &&
-                    config.mediterraneanGarden?.fenceStyle === 'dry_stone'
-                  }
+                  selected={Boolean(config.hasStoneFacadeAccent)}
                   visual="stone_benkovac"
                   title="Benkovački kamen"
                   priceLabel="+12.400 €"
-                  metaLabel="Suhozid & kameni sokl"
-                  onClick={() => {
-                    const prevMg = config.mediterraneanGarden ?? {
-                      enabled: true,
-                      fenceStyle: 'dry_stone',
-                      hasSlidingGate: true,
-                      gateOpen: true,
-                      hasOlivesAndLavender: true,
-                      hasOutdoorShower: true,
-                      hasSunLoungers: true,
-                      hasSummerKitchen: true,
-                    };
+                  metaLabel="Kamena obloga fasade vile"
+                  onClick={() =>
                     onUpdateConfig({
-                      mediterraneanGarden: {
-                        ...prevMg,
-                        enabled: true,
-                        fenceStyle:
-                          prevMg.fenceStyle === 'dry_stone' ? 'dry_stone_alu' : 'dry_stone',
-                      },
-                    });
-                  }}
+                      hasStoneFacadeAccent: !config.hasStoneFacadeAccent,
+                    })
+                  }
                 />
                 <PorscheSwatchCard
                   selected={
