@@ -616,8 +616,10 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                       <SegmentedControl
                         label="Tip balkonske ograde"
                         options={[
-                          { value: 'glass', label: 'Staklena VSG' },
-                          { value: 'alu_slats', label: 'ALU letvice' },
+                          { value: 'glass', label: 'Staklo' },
+                          { value: 'alu_slats', label: 'ALU' },
+                          { value: 'solid_wall', label: 'Zid' },
+                          { value: 'steel_bars', label: 'Rešetka' },
                         ]}
                         value={config.balconyRailing ?? 'glass'}
                         onChange={(v) => onUpdateConfig({ balconyRailing: v as BalconyRailingId })}

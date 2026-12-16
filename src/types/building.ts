@@ -254,7 +254,7 @@ export type PartitionWallId = 'porotherm_115' | 'ytong_125' | 'knauf_w112';
 
 export type SlabTypeId = 'rc_monolithic' | 'semi_prefab_porotherm' | 'clt_slab' | 'steel_composite';
 
-export type BalconyRailingId = 'glass' | 'alu_slats';
+export type BalconyRailingId = 'glass' | 'alu_slats' | 'solid_wall' | 'steel_bars';
 export type SideAttachment = 'east' | 'west';
 export type BalconySide = 'south' | 'east' | 'west';
 
@@ -631,7 +631,11 @@ export type PickablePartId =
   | 'roof'
   | 'window'
   | 'facade'
-  | 'hvac';
+  | 'hvac'
+  | 'railing'
+  | 'pool'
+  | 'pergola'
+  | 'garage';
 
 export type SolarSeason = 'summer' | 'equinox' | 'winter';
 

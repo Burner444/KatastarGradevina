@@ -69,6 +69,15 @@ export interface JoineryGlbInstance {
   dispose: () => void;
 }
 
+export interface JoineryGlbOptions {
+  clippingPlanes?: THREE.Plane[];
+  isNightLed?: boolean;
+  frameColorHex?: string;
+  frameRoughness?: number;
+  frameMetalness?: number;
+  glassTintHex?: string;
+}
+
 /**
  * Instantiates a cloned, scaled, and animation-ready Blender GLB window/balcony door
  * aligned with buildWindowAssembly's local space (X centered, Y = 0..height, +Z exterior).
@@ -78,10 +87,7 @@ export function instantiateJoineryGlb(
   targetWidthM: number,
   targetHeightM: number,
   zPos: number,
-  options?: {
-    clippingPlanes?: THREE.Plane[];
-    isNightLed?: boolean;
-  },
+  options?: JoineryGlbOptions,
 ): JoineryGlbInstance | null {
   const entry = cache[kind];
   if (!entry) return null;
@@ -96,6 +102,7 @@ export function instantiateJoineryGlb(
     if (!(child instanceof THREE.Mesh)) return;
     child.castShadow = true;
     child.receiveShadow = true;
+    const meshName = (child.name || '').toLowerCase();
 
     const processMat = (m: THREE.Material): THREE.Material => {
       const mc = m.clone();
@@ -105,16 +112,46 @@ export function instantiateJoineryGlb(
       }
       if (mc instanceof THREE.MeshStandardMaterial) {
         const lname = (mc.name || '').toLowerCase();
-        if (lname.includes('staklo') || lname.includes('glass')) {
+        const isGlass =
+          lname.includes('staklo') || lname.includes('glass') || meshName.includes('staklo');
+        const isKeepHardwareOrSeal =
+          lname.includes('epdm') ||
+          lname.includes('guma') ||
+          lname.includes('poliamid') ||
+          lname.includes('oznaka') ||
+          lname.includes('tinta') ||
+          lname.includes('celik') ||
+          lname.includes('pocincan') ||
+          lname.includes('eloksir') ||
+          meshName.includes('brtve') ||
+          meshName.includes('distancer') ||
+          meshName.includes('okov') ||
+          meshName.includes('pant');
+
+        if (isGlass) {
           mc.transparent = true;
-          mc.opacity = options?.isNightLed ? 0.55 : 0.32;
-          mc.roughness = 0.05;
-          mc.metalness = 0.1;
+          mc.opacity = options?.isNightLed ? 0.62 : 0.34;
+          mc.roughness = 0.04;
+          mc.metalness = options?.isNightLed ? 0.08 : 0.16;
           mc.depthWrite = false;
           if (options?.isNightLed) {
-            mc.emissive = new THREE.Color('#ffcf87');
-            mc.emissiveIntensity = 0.75;
+            mc.color = new THREE.Color('#ffdaa0');
+            mc.emissive = new THREE.Color('#ffad47');
+            mc.emissiveIntensity = 0.78;
+          } else if (options?.glassTintHex) {
+            mc.color = new THREE.Color(options.glassTintHex);
           }
+        } else if (!isKeepHardwareOrSeal && options?.frameColorHex) {
+          // Recolor ALL frame/sash/glazing-bead/profile materials (PVC_Bijeli, Alu_TERMO_Antracit, etc.)
+          mc.map = null;
+          mc.color = new THREE.Color(options.frameColorHex);
+          if (typeof options.frameRoughness === 'number') {
+            mc.roughness = options.frameRoughness;
+          }
+          if (typeof options.frameMetalness === 'number') {
+            mc.metalness = options.frameMetalness;
+          }
+          mc.needsUpdate = true;
         }
       }
       return mc;

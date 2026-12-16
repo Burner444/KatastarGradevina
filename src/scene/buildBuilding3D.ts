@@ -110,10 +110,21 @@ export function buildBuildingScene(
   const companionDisposers: Array<() => void> = [];
   const rebarTransforms: RebarTransformEntry[] = [];
 
-  const tagPickable = (obj: THREE.Object3D, part: PickablePartId) => {
+  const tagPickable = (
+    obj: THREE.Object3D,
+    part: PickablePartId,
+    meta?: { targetId?: string; instanceKey?: string; highlightRoot?: THREE.Object3D },
+  ) => {
+    const highlightRoot = meta?.highlightRoot ?? obj;
+    const instanceKey = meta?.instanceKey ?? meta?.targetId ?? part;
     obj.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         child.userData.pickPart = part;
+        if (meta?.targetId !== undefined) {
+          child.userData.pickTargetId = meta.targetId;
+        }
+        child.userData.pickInstanceKey = instanceKey;
+        child.userData.highlightRoot = highlightRoot;
         pickableMeshes.push(child);
       }
     });

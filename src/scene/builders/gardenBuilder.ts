@@ -287,6 +287,10 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         pergGroup.add(blade);
       }
       buildingRig.add(pergGroup);
+      tagPickable(pergGroup, 'pergola', {
+        targetId: 'pergola',
+        highlightRoot: pergGroup,
+      });
     }
 
     // ARCHITECTURAL SWIMMING POOL + LIMESTONE SUN DECK + LOUNGERS!
@@ -687,6 +691,10 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       }
 
       buildingRig.add(poolGroup);
+      tagPickable(poolGroup, 'pool', {
+        targetId: 'pool',
+        highlightRoot: poolGroup,
+      });
     }
 
     // ARCHITECTURAL NIGHT LED LIGHTING (21:30 — Warm 2700K Up/Down Facade Sconces, Soffit LED Strips & Terrace Glow)

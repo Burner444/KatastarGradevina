@@ -58,6 +58,7 @@ import type {
   XrayLayerVisibility,
 } from '../types/building';
 import { PART_META, PartQuickInspector } from './PartQuickInspector';
+import { FACADE_SIDE_LABELS, OPENING_KIND_LABELS } from '../engine/openingEditor';
 
 export type InspectorTabId = 'statics' | 'physics' | 'bom' | 'investor';
 export type RenderQualityTier = 'eco' | 'standard' | 'ultra';
@@ -199,8 +200,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   });
 
   const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse' | 'neighbors' | 'quality'>('none');
-  const [selectedPart, setSelectedPart] = useState<PickablePartId | null>(null);
-  const [hoveredPart, setHoveredPart] = useState<PickablePartId | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<{
+    part: PickablePartId;
+    targetId?: string;
+    instanceKey?: string;
+  } | null>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<{
+    part: PickablePartId;
+    targetId?: string;
+    instanceKey?: string;
+  } | null>(null);
+  const [sceneRev, setSceneRev] = useState(0);
+  const selectionHighlightRef = useRef<THREE.Group | null>(null);
   const [walkFloor, setWalkFloor] = useState<number>(0);
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
   const [rulerActive, setRulerActive] = useState(false);
@@ -431,7 +442,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const handleSelectDollhouse = (next: DollhouseCutMode) => {
     setDollhouseCut(next);
     if (next !== 'all') {
-      setSelectedPart(null);
+      setSelectedTarget(null);
       // Exit vertical section / walkthrough if active so Dollhouse opens cleanly in realistic/architectural view
       if (inspection.walkthroughActive || inspection.viewMode === 'section') {
         onUpdateInspection({ walkthroughActive: false, viewMode: 'realistic' });
@@ -506,7 +517,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSelectedPart(null);
+        setSelectedTarget(null);
         setOpenPopover('none');
         setRulerActive(false);
         setRulerPoints([]);
@@ -521,7 +532,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   useEffect(() => {
     if (timelapsePlaying) {
       setOpenPopover('timelapse');
-      setSelectedPart(null);
+      setSelectedTarget(null);
     }
   }, [timelapsePlaying]);
 
@@ -605,7 +616,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       fpStateRef.current.savedTarget.copy(ctrl.target);
       ctrl.enabled = false;
       ctrl.autoRotate = false;
-      setSelectedPart(null);
+      setSelectedTarget(null);
       setOpenPopover('none');
       cam.fov = 64;
       cam.updateProjectionMatrix();
@@ -1086,6 +1097,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     scene.add(built.root);
     handlesRef.current = built;
+    setSceneRev((r) => r + 1);
     setXrayMepMetrics(built.xrayMepMetrics ?? null);
     applyDollhouseVisibility(built, dollhouseCutRef.current);
     if (rendererRef.current) {
@@ -1188,8 +1200,167 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     rulerGroupRef.current = grp;
   }, [rulerActive, rulerPoints]);
 
+  // Escape key clears active 3D segment selection
+  useEffect(() => {
+    if (!selectedTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedTarget]);
+
+  // Render crisp 3D luminous selection & hover highlight around the exact clicked/hovered segment!
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+
+    const clearHighlight = () => {
+      if (selectionHighlightRef.current) {
+        scene.remove(selectionHighlightRef.current);
+        selectionHighlightRef.current.traverse((obj) => {
+          const mesh = obj as THREE.Mesh | THREE.LineSegments;
+          if (mesh.geometry) mesh.geometry.dispose();
+          if (mesh.material) {
+            if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+            else mesh.material.dispose();
+          }
+        });
+        selectionHighlightRef.current = null;
+      }
+    };
+
+    clearHighlight();
+
+    const handles = handlesRef.current;
+    if (!handles || inspection.walkthroughActive) return;
+
+    const findHighlightRoot = (
+      target: { part: PickablePartId; targetId?: string; instanceKey?: string } | null,
+    ): THREE.Object3D | null => {
+      if (!target) return null;
+      let fallbackByTarget: THREE.Object3D | null = null;
+      let fallbackByPart: THREE.Object3D | null = null;
+      for (const obj of handles.pickableMeshes) {
+        if (target.instanceKey && obj.userData.pickInstanceKey === target.instanceKey) {
+          return (obj.userData.highlightRoot as THREE.Object3D) ?? obj;
+        }
+        if (!fallbackByTarget && target.targetId && obj.userData.pickTargetId === target.targetId) {
+          fallbackByTarget = (obj.userData.highlightRoot as THREE.Object3D) ?? obj;
+        }
+        if (!fallbackByPart && obj.userData.pickPart === target.part) {
+          fallbackByPart = (obj.userData.highlightRoot as THREE.Object3D) ?? obj;
+        }
+      }
+      return fallbackByTarget ?? fallbackByPart;
+    };
+
+    const grp = new THREE.Group();
+    grp.renderOrder = 998;
+
+    const addBoxHighlight = (
+      obj: THREE.Object3D,
+      lineHex: string,
+      fillOpacity: number,
+      lineOpacity: number,
+      pad: number,
+    ) => {
+      handles.root.updateMatrixWorld(true);
+
+      // Compute tight Oriented Bounding Box (OBB) in obj's own local frame
+      // so the highlight stays razor-sharp & flush even when the building is rotated on a Zadar parcel!
+      const invObjWorld = obj.matrixWorld.clone().invert();
+      const localBox = new THREE.Box3();
+      const tmpBox = new THREE.Box3();
+      const relMat = new THREE.Matrix4();
+
+      obj.traverse((child) => {
+        const m = child as THREE.Mesh;
+        if (!m.isMesh || !m.geometry) return;
+        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+        if (!m.geometry.boundingBox) return;
+        relMat.multiplyMatrices(invObjWorld, m.matrixWorld);
+        tmpBox.copy(m.geometry.boundingBox).applyMatrix4(relMat);
+        localBox.union(tmpBox);
+      });
+
+      if (localBox.isEmpty()) return;
+      localBox.expandByScalar(pad);
+      const size = localBox.getSize(new THREE.Vector3());
+      const center = localBox.getCenter(new THREE.Vector3());
+      if (size.lengthSq() < 1e-4) return;
+
+      const holder = new THREE.Group();
+      holder.matrixAutoUpdate = false;
+      holder.matrix.copy(obj.matrixWorld);
+      holder.renderOrder = 999;
+
+      const boxGeo = new THREE.BoxGeometry(
+        Math.max(0.06, size.x),
+        Math.max(0.06, size.y),
+        Math.max(0.06, size.z),
+      );
+      const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+      const lineMat = new THREE.LineBasicMaterial({
+        color: lineHex,
+        transparent: true,
+        opacity: lineOpacity,
+        depthTest: false,
+      });
+      const edges = new THREE.LineSegments(edgesGeo, lineMat);
+      edges.position.copy(center);
+      edges.renderOrder = 1000;
+      holder.add(edges);
+
+      if (fillOpacity > 0) {
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: lineHex,
+          transparent: true,
+          opacity: fillOpacity,
+          depthWrite: false,
+          depthTest: false,
+          side: THREE.DoubleSide,
+        });
+        const fillMesh = new THREE.Mesh(boxGeo, fillMat);
+        fillMesh.position.copy(center);
+        fillMesh.renderOrder = 999;
+        holder.add(fillMesh);
+      } else {
+        boxGeo.dispose();
+      }
+
+      grp.add(holder);
+    };
+
+    const selRoot = findHighlightRoot(selectedTarget);
+    if (selRoot) {
+      addBoxHighlight(selRoot, '#E05A2B', 0.14, 0.98, 0.045);
+    }
+
+    const hovRoot =
+      hoveredTarget &&
+      (!selectedTarget ||
+        hoveredTarget.instanceKey !== selectedTarget.instanceKey ||
+        hoveredTarget.part !== selectedTarget.part)
+        ? findHighlightRoot(hoveredTarget)
+        : null;
+    if (hovRoot && hovRoot !== selRoot) {
+      addBoxHighlight(hovRoot, '#F59E0B', 0.06, 0.72, 0.03);
+    }
+
+    if (grp.children.length > 0) {
+      scene.add(grp);
+      selectionHighlightRef.current = grp;
+    }
+
+    return clearHighlight;
+  }, [selectedTarget, hoveredTarget, sceneRev, inspection.walkthroughActive]);
+
   // Raycast helper (respects active section clipping planes)
-  const pickPartAtPointer = (clientX: number, clientY: number): PickablePartId | null => {
+  const pickTargetAtPointer = (
+    clientX: number,
+    clientY: number,
+  ): { part: PickablePartId; targetId?: string; instanceKey?: string } | null => {
     const container = mountRef.current;
     const camera = cameraRef.current;
     const handles = handlesRef.current;
@@ -1227,7 +1398,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
       }
       const part = hit.object.userData.pickPart as PickablePartId | undefined;
-      if (part) return part;
+      if (part) {
+        return {
+          part,
+          targetId: hit.object.userData.pickTargetId as string | undefined,
+          instanceKey: hit.object.userData.pickInstanceKey as string | undefined,
+        };
+      }
     }
     return null;
   };
@@ -1259,8 +1436,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
 
     if (isPointerDownRef.current || inspection.walkthroughActive) return;
-    const part = pickPartAtPointer(e.clientX, e.clientY);
-    if (part !== hoveredPart) setHoveredPart(part);
+    const picked = pickTargetAtPointer(e.clientX, e.clientY);
+    if (
+      picked?.part !== hoveredTarget?.part ||
+      picked?.instanceKey !== hoveredTarget?.instanceKey
+    ) {
+      setHoveredTarget(picked);
+    }
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1295,8 +1477,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
         return;
       }
-      const part = pickPartAtPointer(e.clientX, e.clientY);
-      setSelectedPart(part);
+      const picked = pickTargetAtPointer(e.clientX, e.clientY);
+      setSelectedTarget(picked);
     }
   };
 
@@ -1460,7 +1642,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       night: 'Noć LED (21:30)',
     };
 
-    setSelectedPart(null);
+    setSelectedTarget(null);
     setOpenPopover('none');
     setSplitState((prev) => ({
       preset,
@@ -1543,14 +1725,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         onPointerUp={handleCanvasPointerUp}
         onPointerLeave={() => {
           isPointerDownRef.current = false;
-          setHoveredPart(null);
+          setHoveredTarget(null);
         }}
         className={`w-full h-full ${
           inspection.walkthroughActive
             ? 'cursor-move'
             : rulerActive
               ? 'cursor-crosshair'
-              : hoveredPart
+              : hoveredTarget
                 ? 'cursor-pointer'
                 : 'cursor-grab active:cursor-grabbing'
         }`}
@@ -1596,11 +1778,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               {errorCount > 0 ? `${errorCount} pad` : warningCount > 0 ? `${warningCount} upoz.` : 'EC8 OK'}
             </span>
           </button>
-          {hoveredPart && !selectedPart && !inspection.walkthroughActive && (
+          {hoveredTarget && !selectedTarget && !inspection.walkthroughActive && (
             <>
               <span className="opacity-45">·</span>
               <span className="px-2 py-0.5 rounded bg-[#0E1014]/75 text-white text-[10.5px]">
-                Klikni: {PART_META[hoveredPart].title}
+                Klikni:{' '}
+                {hoveredTarget.part === 'window' && hoveredTarget.targetId
+                  ? (() => {
+                      const op = config.floorplan.openings.find(
+                        (o) => o.id === hoveredTarget.targetId,
+                      );
+                      return op
+                        ? `${OPENING_KIND_LABELS[op.kind]} (${FACADE_SIDE_LABELS[op.side]})`
+                        : PART_META[hoveredTarget.part].title;
+                    })()
+                  : PART_META[hoveredTarget.part].title}
               </span>
             </>
           )}
@@ -1608,16 +1800,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       </div>
 
       {/* CONTEXTUAL 3D CLICKED ELEMENT QUICK-INSPECTOR */}
-      {selectedPart && !inspection.walkthroughActive && (
+      {selectedTarget && !inspection.walkthroughActive && (
         <PartQuickInspector
-          part={selectedPart}
+          part={selectedTarget.part}
+          targetId={selectedTarget.targetId}
           config={config}
           structural={structural}
           physics={physics}
           isDarkStage={isDarkStage}
           onUpdateConfig={onUpdateConfig}
           onOpenFullPhase={onJumpToPhase}
-          onClose={() => setSelectedPart(null)}
+          onClose={() => setSelectedTarget(null)}
         />
       )}
 
@@ -3103,7 +3296,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
           <button
             onClick={() => {
-              setSelectedPart(null);
+              setSelectedTarget(null);
               setOpenPopover('none');
               setRulerActive((v) => {
                 if (v) setRulerPoints([]);

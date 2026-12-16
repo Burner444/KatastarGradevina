@@ -425,17 +425,40 @@ export function computeBom(
       420,
       balconyAreaM2 * 0.45,
     );
+    const railType = config.balconyRailing ?? 'glass';
+    const railSpec =
+      railType === 'glass'
+        ? {
+            desc: 'Balkonska ograda — kaljeno laminirano staklo 8+8 mm',
+            brand: 'Saint-Gobain VSG + ALU profil',
+            unitPrice: 385,
+          }
+        : railType === 'solid_wall'
+          ? {
+              desc: 'Balkonska ograda — puni zidani / AB parapet sa kamenom okapnicom',
+              brand: 'AB / Porotherm + Benkovački kamen',
+              unitPrice: 195,
+            }
+          : railType === 'steel_bars'
+            ? {
+                desc: 'Balkonska ograda — moderna čelična vertikalna rešetka (antracit/crna)',
+                brand: 'Pocinčani čelik + plastifikacija RAL 9005',
+                unitPrice: 215,
+              }
+            : {
+                desc: 'Balkonska ograda — antracit ALU letvice RAL 7016',
+                brand: 'FEAL Aluminij',
+                unitPrice: 245,
+              };
     add(
       '6.04',
       6,
-      config.balconyRailing === 'glass'
-        ? 'Balkonska ograda — kaljeno laminirano staklo 8+8 mm'
-        : 'Balkonska ograda — antracit ALU letvice RAL 7016',
-      config.balconyRailing === 'glass' ? 'Saint-Gobain VSG + ALU profil' : 'FEAL Aluminij',
+      railSpec.desc,
+      railSpec.brand,
       'Visina h = 1.05 m',
       railingM,
       "m'",
-      config.balconyRailing === 'glass' ? 385 : 245,
+      railSpec.unitPrice,
       railingM * 0.035,
     );
   }

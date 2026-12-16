@@ -66,6 +66,8 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
     activeClips,
     masonry,
     winProfile,
+    glazing,
+    winColor,
     W,
     L,
     wallT,
@@ -249,11 +251,16 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               matWindowFrame,
               matGlass,
               trackGeom,
+              trackMat,
               {
                 useGlb: !isXray && !isThermal,
                 preferAlu: winProfile.material.toUpperCase().includes('ALU'),
                 activeClips,
                 isNightLed,
+                frameColorHex: winColor.hex,
+                frameRoughness: winProfile.material === 'ALU' ? 0.26 : 0.44,
+                frameMetalness: winProfile.material === 'ALU' ? 0.78 : 0.14,
+                glassTintHex: glazing.tintHex,
                 joineryMixers,
                 companionDisposers: joineryDisposers,
               },
@@ -265,7 +272,11 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             winAssembly.position.set(op.centerOffset, Math.max(0.02, op.sill), 0);
             groupHolder.add(winAssembly);
             fGroup.add(groupHolder);
-            tagPickable(groupHolder, 'window');
+            tagPickable(groupHolder, 'window', {
+              targetId: op.raw.id,
+              instanceKey: `${op.raw.id}@f${f}`,
+              highlightRoot: winAssembly,
+            });
           }
         }
       }
@@ -491,7 +502,8 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
         // Balcony Railing (rendered at Phase 6+)
         if (visiblePhase >= 6) {
           const railH = 1.05;
-          if ((config.balconyRailing ?? 'glass') === 'glass') {
+          const railType = config.balconyRailing ?? 'glass';
+          if (railType === 'glass') {
             const balGlassMat = isThermal
               ? makeMat({ thermalU: 0.4 })
               : trackMat(
@@ -536,6 +548,97 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               );
               topSide.position.set(xSign * (balSpan / 2 - 0.04), railH + 0.01, balDepth / 2);
               balGroup.add(topSide);
+            }
+          } else if (railType === 'solid_wall') {
+            // Solid plastered RC / masonry parapet wall with stone/metal coping cap
+            const parapetMat = visiblePhase >= 7 ? matFacadeFinish : matConcrete;
+            const copingMat = makeMat({ color: '#d8d2c6', roughness: 0.62 });
+            const pThick = 0.18;
+
+            const pFront = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(balSpan, railH, pThick)),
+              parapetMat,
+            );
+            pFront.position.set(0, railH / 2, balDepth - pThick / 2);
+            pFront.castShadow = true;
+            pFront.receiveShadow = true;
+            balGroup.add(pFront);
+
+            const capFront = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(balSpan + 0.04, 0.045, pThick + 0.05)),
+              copingMat,
+            );
+            capFront.position.set(0, railH + 0.02, balDepth - pThick / 2);
+            capFront.castShadow = true;
+            balGroup.add(capFront);
+
+            for (const xSign of [-1, 1]) {
+              const pSide = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(pThick, railH, balDepth - pThick)),
+                parapetMat,
+              );
+              pSide.position.set(xSign * (balSpan / 2 - pThick / 2), railH / 2, (balDepth - pThick) / 2);
+              pSide.castShadow = true;
+              pSide.receiveShadow = true;
+              balGroup.add(pSide);
+
+              const capSide = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(pThick + 0.05, 0.045, balDepth)),
+                copingMat,
+              );
+              capSide.position.set(xSign * (balSpan / 2 - pThick / 2), railH + 0.02, balDepth / 2);
+              balGroup.add(capSide);
+            }
+          } else if (railType === 'steel_bars') {
+            // Modern architectural black vertical steel picket balusters + top & bottom rails
+            const steelMat = makeMat({ color: '#1e2126', metalness: 0.78, roughness: 0.3 });
+            const railTopFront = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(balSpan, 0.042, 0.048)),
+              steelMat,
+            );
+            railTopFront.position.set(0, railH, balDepth - 0.04);
+            railTopFront.castShadow = true;
+            balGroup.add(railTopFront);
+
+            const railBotFront = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(balSpan, 0.032, 0.04)),
+              steelMat,
+            );
+            railBotFront.position.set(0, 0.09, balDepth - 0.04);
+            balGroup.add(railBotFront);
+
+            const frontBarCount = Math.max(8, Math.floor(balSpan / 0.13));
+            const barGeom = trackGeom(new THREE.BoxGeometry(0.018, railH - 0.1, 0.018));
+            for (let b = 0; b <= frontBarCount; b++) {
+              const bx = -balSpan / 2 + 0.04 + (b / frontBarCount) * (balSpan - 0.08);
+              const bar = new THREE.Mesh(barGeom, steelMat);
+              bar.position.set(bx, 0.09 + (railH - 0.1) / 2, balDepth - 0.04);
+              bar.castShadow = true;
+              balGroup.add(bar);
+            }
+
+            const sideBarCount = Math.max(4, Math.floor((balDepth - 0.1) / 0.13));
+            for (const xSign of [-1, 1]) {
+              const rTopSide = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.048, 0.042, balDepth)),
+                steelMat,
+              );
+              rTopSide.position.set(xSign * (balSpan / 2 - 0.04), railH, balDepth / 2);
+              balGroup.add(rTopSide);
+
+              const rBotSide = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(0.04, 0.032, balDepth)),
+                steelMat,
+              );
+              rBotSide.position.set(xSign * (balSpan / 2 - 0.04), 0.09, balDepth / 2);
+              balGroup.add(rBotSide);
+
+              for (let b = 1; b < sideBarCount; b++) {
+                const bz = (b / sideBarCount) * (balDepth - 0.08);
+                const sBar = new THREE.Mesh(barGeom, steelMat);
+                sBar.position.set(xSign * (balSpan / 2 - 0.04), 0.09 + (railH - 0.1) / 2, bz);
+                balGroup.add(sBar);
+              }
             }
           } else {
             // Anthracite Horizontal ALU Slats (RAL 7016)
@@ -582,7 +685,10 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
         }
 
         fGroup.add(balGroup);
-        tagPickable(balGroup, 'slab');
+        tagPickable(balGroup, 'railing', {
+          targetId: `balcony-f${f}`,
+          highlightRoot: balGroup,
+        });
       }
 
       // Horizontal ring beam (serklaž) & slab Q-mesh rebar
@@ -1073,7 +1179,10 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     }
 
     buildingRig.add(garageGroup);
-    tagPickable(garageGroup, visiblePhase >= 7 ? 'facade' : 'wall');
+    tagPickable(garageGroup, 'garage', {
+      targetId: 'garage',
+      highlightRoot: garageGroup,
+    });
   }
 
   // =========================================================================
@@ -1331,11 +1440,16 @@ function buildWindowAssembly(
   frameMat: THREE.Material,
   glassMat: THREE.Material,
   trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T,
   glbOpts?: {
     useGlb: boolean;
     preferAlu: boolean;
     activeClips: THREE.Plane[];
     isNightLed: boolean;
+    frameColorHex: string;
+    frameRoughness: number;
+    frameMetalness: number;
+    glassTintHex: string;
     joineryMixers: THREE.AnimationMixer[];
     companionDisposers: (() => void)[];
   },
@@ -1346,16 +1460,20 @@ function buildWindowAssembly(
   const zPos = wallT * 0.15;
 
   // Try mounting real Blender-exported animated GLB joinery (Feal TERMO 85 / PVC Deceuninck 76)
+  // For panoramic lift-and-slide glass walls ('sliding_wall'), render crisp multi-panel sliding tracks below!
   let usedBlenderGlb = false;
-  if (glbOpts?.useGlb && opening.kind !== 'entrance_door') {
+  if (glbOpts?.useGlb && opening.kind !== 'entrance_door' && opening.kind !== 'sliding_wall') {
     const isDoorSized =
       opening.kind === 'balcony_door' ||
-      opening.kind === 'sliding_wall' ||
       (opening.sillHeightM <= 0.12 && height >= 1.85);
     const kind: JoineryGlbKind = glbOpts.preferAlu || isDoorSized ? 'alu' : 'pvc';
     const inst = instantiateJoineryGlb(kind, width, height, zPos, {
       clippingPlanes: glbOpts.activeClips,
       isNightLed: glbOpts.isNightLed,
+      frameColorHex: glbOpts.frameColorHex,
+      frameRoughness: glbOpts.frameRoughness,
+      frameMetalness: glbOpts.frameMetalness,
+      glassTintHex: glbOpts.glassTintHex,
     });
     if (inst) {
       g.add(inst.group);
@@ -1369,8 +1487,8 @@ function buildWindowAssembly(
     // Perimeter frame bars
     const topBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
     topBar.position.set(0, height - fThick / 2, zPos);
-    const botBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick, fDepth)), frameMat);
-    botBar.position.set(0, fThick / 2, zPos);
+    const botBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(width, fThick * (opening.kind === 'sliding_wall' ? 0.55 : 1), fDepth)), frameMat);
+    botBar.position.set(0, fThick * (opening.kind === 'sliding_wall' ? 0.275 : 0.5), zPos);
     const leftBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
     leftBar.position.set(-width / 2 + fThick / 2, height / 2, zPos);
     const rightBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(fThick, height, fDepth)), frameMat);
@@ -1386,16 +1504,100 @@ function buildWindowAssembly(
     leaf.position.set(0, height / 2, zPos);
     g.add(leaf);
 
-    // Narrow modern vertical sidelight glass + stainless pull handle
-    const handle = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 8)),
+    // Narrow modern vertical sidelight glass + brushed stainless pull bar
+    const handleMat = trackMat(
       new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.9, roughness: 0.2 }),
     );
-    handle.position.set(width * 0.28, height * 0.5, zPos + 0.08);
+    const handle = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 1.15, 8)),
+      handleMat,
+    );
+    handle.position.set(width * 0.28, height * 0.52, zPos + 0.08);
     g.add(handle);
+
+    const glassStrip = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(Math.min(0.18, width * 0.15), height * 0.72, 0.082)),
+      glassMat,
+    );
+    glassStrip.position.set(-width * 0.14, height * 0.52, zPos);
+    g.add(glassStrip);
+  } else if (opening.kind === 'sliding_wall') {
+    // Architectural HST Lift-and-Slide panoramic glass wall (2 or 3 staggered sliding sashes + handle + rail)
+    const panels = width >= 3.6 ? 3 : 2;
+    const innerW = width - fThick * 2;
+    const innerH = height - fThick * 1.55;
+    const panelW = innerW / panels + 0.045;
+    const sashT = 0.052;
+    const trackRailMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#a8b0ba', metalness: 0.85, roughness: 0.28 }),
+    );
+
+    // Bottom metallic sliding guide rail
+    const guideRail = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(innerW, 0.018, fDepth * 0.72)),
+      trackRailMat,
+    );
+    guideRail.position.set(0, fThick * 0.55 + 0.008, zPos);
+    g.add(guideRail);
+
+    for (let p = 0; p < panels; p++) {
+      const px = -innerW / 2 + (p + 0.5) * (innerW / panels);
+      // Stagger alternating sashes slightly in Z for authentic lift-and-slide depth
+      const pz = zPos + (p % 2 === 0 ? -0.026 : 0.026);
+      const py = fThick * 0.55 + innerH / 2;
+
+      // Sash perimeter (top, bottom, left, right)
+      const sTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(panelW, sashT, 0.055)), frameMat);
+      sTop.position.set(px, py + innerH / 2 - sashT / 2, pz);
+      const sBot = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(panelW, sashT, 0.055)), frameMat);
+      sBot.position.set(px, py - innerH / 2 + sashT / 2, pz);
+      const sLeft = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(sashT, innerH, 0.055)), frameMat);
+      sLeft.position.set(px - panelW / 2 + sashT / 2, py, pz);
+      const sRight = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(sashT, innerH, 0.055)), frameMat);
+      sRight.position.set(px + panelW / 2 - sashT / 2, py, pz);
+
+      const sGlass = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(panelW - sashT * 2, innerH - sashT * 2, 0.028)),
+        glassMat,
+      );
+      sGlass.position.set(px, py, pz);
+      g.add(sTop, sBot, sLeft, sRight, sGlass);
+
+      // Stainless vertical sliding handle on the active sliding leaf
+      if (p === panels - 1) {
+        const slideHandle = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.022, 0.32, 0.045)),
+          trackRailMat,
+        );
+        slideHandle.position.set(px - panelW / 2 + sashT * 1.15, Math.min(1.12, innerH * 0.48), pz + 0.042);
+        g.add(slideHandle);
+      }
+    }
+
+    // Optional External Shading above sliding wall
+    if (shading !== 'none') {
+      const boxZ = wallT / 2 + facadeInsT + 0.03;
+      const box = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(width + 0.04, 0.18, 0.14)),
+        frameMat,
+      );
+      box.position.set(0, height - 0.06, boxZ);
+      g.add(box);
+      if (shading === 'raffstore') {
+        for (let i = 0; i < 4; i++) {
+          const slat = new THREE.Mesh(
+            trackGeom(new THREE.BoxGeometry(width - 0.06, 0.025, 0.07)),
+            frameMat,
+          );
+          slat.position.set(0, height - 0.22 - i * 0.08, boxZ + 0.02);
+          slat.rotation.x = 0.45;
+          g.add(slat);
+        }
+      }
+    }
   } else {
     if (!usedBlenderGlb) {
-      // Center mullion for wide windows / sliding glass walls
+      // Center mullion for wide windows
       if (width >= 1.55) {
         const mullions = width >= 3.2 ? 2 : 1;
         for (let m = 1; m <= mullions; m++) {

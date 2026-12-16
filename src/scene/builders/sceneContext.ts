@@ -131,7 +131,11 @@ export interface SceneBuildContext {
   trackGeom: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
   makeMat: (opts: MakeMatOptions) => THREE.MeshStandardMaterial;
-  tagPickable: (obj: THREE.Object3D, part: PickablePartId) => void;
+  tagPickable: (
+    obj: THREE.Object3D,
+    part: PickablePartId,
+    meta?: { targetId?: string; instanceKey?: string; highlightRoot?: THREE.Object3D },
+  ) => void;
   addRebarRod: (x: number, y: number, z: number, sx: number, sy: number, sz: number) => void;
 }
 
