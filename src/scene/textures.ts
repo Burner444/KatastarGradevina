@@ -471,6 +471,62 @@ export function getTimberTexture(repeatX = 1, repeatY = 2): THREE.CanvasTexture 
   );
 }
 
+/** Realistic wood-grain laminate texture for Golden Oak & Dark Walnut window/door profiles */
+export function getWoodJoineryTexture(baseHex: string, grainHex: string): THREE.CanvasTexture {
+  return makeCanvasTexture(
+    `wood_joinery_${baseHex}_${grainHex}`,
+    256,
+    (ctx, s) => {
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 88; i++) {
+        const y = (i / 88) * s;
+        ctx.strokeStyle = i % 3 === 0 ? grainHex : 'rgba(255,232,198,0.13)';
+        ctx.globalAlpha = i % 3 === 0 ? 0.36 : 0.22;
+        ctx.lineWidth = 0.8 + (i % 4) * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        const wave = Math.sin(i * 0.42) * 5.5;
+        ctx.bezierCurveTo(s * 0.33, y + wave, s * 0.66, y - wave, s, y + wave * 0.3);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = grainHex;
+      for (let i = 0; i < 150; i++) {
+        ctx.fillRect((i * 53) % s, (i * 31) % s, 8 + (i % 10), 1);
+      }
+      ctx.globalAlpha = 1;
+    },
+    1.5,
+    1.5,
+  );
+}
+
+export function getWoodJoineryBumpTexture(): THREE.CanvasTexture {
+  const tex = makeCanvasTexture(
+    'wood_joinery_bump',
+    256,
+    (ctx, s) => {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 86; i++) {
+        const y = (i / 86) * s;
+        ctx.strokeStyle = i % 2 === 0 ? '#5f5f5f' : '#a1a1a1';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        const wave = Math.sin(i * 0.42) * 5;
+        ctx.bezierCurveTo(s * 0.33, y + wave, s * 0.66, y - wave, s, y);
+        ctx.stroke();
+      }
+    },
+    1.5,
+    1.5,
+  );
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
 export function getCltTimberTexture(repeatX = 1.4, repeatY = 1.4): THREE.CanvasTexture {
   return makeCanvasTexture(
     'clt_mass_timber',

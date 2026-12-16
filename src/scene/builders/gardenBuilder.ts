@@ -688,12 +688,17 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         }
 
         poolGroup.add(bbqGroup);
+        tagPickable(bbqGroup, 'kitchen', {
+          targetId: 'kitchen',
+          highlightRoot: bbqGroup,
+        });
       }
 
       buildingRig.add(poolGroup);
       tagPickable(poolGroup, 'pool', {
         targetId: 'pool',
         highlightRoot: poolGroup,
+        preserveExisting: true,
       });
     }
 
@@ -1413,6 +1418,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       isNightLed,
       trackGeom,
       trackMat,
+      tagPickable,
     );
     root.add(envGroup);
   }
@@ -1433,6 +1439,7 @@ function buildArchitecturalEnvironment(
   isNightLed: boolean,
   trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
+  tagPickable: SceneBuildContext['tagPickable'],
 ): THREE.Group {
   const env = new THREE.Group();
   const mg = config.mediterraneanGarden;
@@ -1583,6 +1590,7 @@ function buildArchitecturalEnvironment(
       bz: number,
       gateGap?: { from: number; to: number },
     ) => {
+      const fenceGroup = new THREE.Group();
       const totalLen = Math.hypot(bx - ax, bz - az);
       const bayCount = Math.max(2, Math.round(totalLen / 2.6));
       const angle = -Math.atan2(bz - az, bx - ax);
@@ -1608,7 +1616,7 @@ function buildArchitecturalEnvironment(
           wallBody.rotation.y = angle;
           wallBody.castShadow = true;
           wallBody.receiveShadow = true;
-          env.add(wallBody);
+          fenceGroup.add(wallBody);
 
           const capSlab = new THREE.Mesh(
             trackGeom(new THREE.BoxGeometry(bayLen + 0.06, 0.08, 0.42)),
@@ -1618,7 +1626,7 @@ function buildArchitecturalEnvironment(
           capSlab.rotation.y = angle;
           capSlab.castShadow = true;
           capSlab.receiveShadow = true;
-          env.add(capSlab);
+          fenceGroup.add(capSlab);
         } else {
           // Low Benkovac stone or architectural concrete plinth grounded into slope
           const plinthH = fenceStyle === 'dry_stone_alu' ? 1.0 : 0.85;
@@ -1631,7 +1639,7 @@ function buildArchitecturalEnvironment(
           plinth.rotation.y = angle;
           plinth.castShadow = true;
           plinth.receiveShadow = true;
-          env.add(plinth);
+          fenceGroup.add(plinth);
 
           if (fenceStyle === 'dry_stone_alu') {
             const cap = new THREE.Mesh(
@@ -1640,7 +1648,7 @@ function buildArchitecturalEnvironment(
             );
             cap.position.set(mx, groundY + 0.66, mz);
             cap.rotation.y = angle;
-            env.add(cap);
+            fenceGroup.add(cap);
           }
 
           // 4 horizontal anthracite ALU slats above plinth
@@ -1653,7 +1661,7 @@ function buildArchitecturalEnvironment(
             slat.position.set(mx, groundY + slatBaseY + s * 0.17, mz);
             slat.rotation.y = angle;
             slat.castShadow = true;
-            env.add(slat);
+            fenceGroup.add(slat);
           }
 
           // Steel post at bay start
@@ -1666,9 +1674,14 @@ function buildArchitecturalEnvironment(
           );
           post.position.set(px, postY + 0.7, pz);
           post.castShadow = true;
-          env.add(post);
+          fenceGroup.add(post);
         }
       }
+      env.add(fenceGroup);
+      tagPickable(fenceGroup, 'fence', {
+        targetId: 'fence',
+        highlightRoot: fenceGroup,
+      });
     };
 
     // North street fence (with driveway + pedestrian gate opening in center!)
@@ -1905,6 +1918,10 @@ function buildArchitecturalEnvironment(
         kGroup.add(flue);
 
         env.add(kGroup);
+        tagPickable(kGroup, 'kitchen', {
+          targetId: 'kitchen',
+          highlightRoot: kGroup,
+        });
       }
     }
   }

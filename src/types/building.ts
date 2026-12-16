@@ -158,6 +158,8 @@ export interface FloorplanOpening {
   kind: OpeningKind;
   /** Which floors have this opening: 'all' | 'ground' | 'upper' */
   floors: 'all' | 'ground' | 'upper';
+  /** Interactive 3D sliding leaf opening ratio (0 = closed, 1 = fully slid open) for sliding_wall */
+  slideOpenRatio?: number;
 }
 
 export interface InternalWall {
@@ -480,6 +482,8 @@ export interface BuildingConfig {
   glazing: GlazingId;
   windowInstall: WindowInstallId;
   shading: ShadingId;
+  /** Interactive 3D external shading drop ratio (0 = raised, 1 = fully lowered) */
+  shadingDropRatio?: number;
   windowColor: WindowColorId;
 
   // Phase 7: Facade (ETICS / Ventilated)
@@ -490,6 +494,8 @@ export interface BuildingConfig {
   facadePlinthColorHex: string;
   /** Authentic Dalmatian Benkovac cut-stone accent cladding on villa L-wing / architectural feature piers */
   hasStoneFacadeAccent?: boolean;
+  /** Optional specific facade sides clad in Benkovac stone (e.g. ['south', 'west']) */
+  facadeStoneSides?: FacadeSide[];
 
   // Phase 8: Interior & HVAC
   interiorPlaster: InteriorPlasterId;
@@ -635,7 +641,10 @@ export type PickablePartId =
   | 'railing'
   | 'pool'
   | 'pergola'
-  | 'garage';
+  | 'garage'
+  | 'fence'
+  | 'solar'
+  | 'kitchen';
 
 export type SolarSeason = 'summer' | 'equinox' | 'winter';
 

@@ -47,6 +47,8 @@ import {
   getSteelSandwichTexture,
   getTimberFrameTexture,
   getTimberTexture,
+  getWoodJoineryBumpTexture,
+  getWoodJoineryTexture,
   getYtongTexture,
 } from './textures';
 import { uValueToThermalColor } from './thermalColors';
@@ -113,19 +115,39 @@ export function buildBuildingScene(
   const tagPickable = (
     obj: THREE.Object3D,
     part: PickablePartId,
-    meta?: { targetId?: string; instanceKey?: string; highlightRoot?: THREE.Object3D },
+    meta?: {
+      targetId?: string;
+      instanceKey?: string;
+      highlightRoot?: THREE.Object3D;
+      facadeSide?: 'south' | 'north' | 'east' | 'west';
+      facadeSpan?: number;
+      facadeFloor?: number;
+      preserveExisting?: boolean;
+    },
   ) => {
     const highlightRoot = meta?.highlightRoot ?? obj;
     const instanceKey = meta?.instanceKey ?? meta?.targetId ?? part;
     obj.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
+        if (meta?.preserveExisting && child.userData.pickPart) return;
         child.userData.pickPart = part;
         if (meta?.targetId !== undefined) {
           child.userData.pickTargetId = meta.targetId;
         }
+        if (meta?.facadeSide !== undefined) {
+          child.userData.facadeSide = meta.facadeSide;
+        }
+        if (meta?.facadeSpan !== undefined) {
+          child.userData.facadeSpan = meta.facadeSpan;
+        }
+        if (meta?.facadeFloor !== undefined) {
+          child.userData.facadeFloor = meta.facadeFloor;
+        }
         child.userData.pickInstanceKey = instanceKey;
         child.userData.highlightRoot = highlightRoot;
-        pickableMeshes.push(child);
+        if (!pickableMeshes.includes(child)) {
+          pickableMeshes.push(child);
+        }
       }
     });
   };
@@ -399,11 +421,24 @@ export function buildBuildingScene(
     xrayGhost: true,
   });
 
+  const isWoodWindowColor =
+    config.windowColor === 'golden_oak' || config.windowColor === 'dark_walnut';
+  const woodJoineryMap = isWoodWindowColor
+    ? getWoodJoineryTexture(
+        winColor.hex,
+        config.windowColor === 'golden_oak' ? '#5c3614' : '#26160c',
+      )
+    : undefined;
+  const woodJoineryBump = isWoodWindowColor ? getWoodJoineryBumpTexture() : undefined;
+
   const matWindowFrame = makeMat({
-    color: winColor.hex,
-    roughness: winProfile.material === 'ALU' ? 0.24 : 0.44,
-    metalness: winProfile.material === 'ALU' ? 0.82 : 0.16,
-    envMapIntensity: winProfile.material === 'ALU' ? 1.65 : 1.0,
+    color: isWoodWindowColor ? '#ffffff' : winColor.hex,
+    map: woodJoineryMap,
+    bumpMap: woodJoineryBump,
+    bumpScale: isWoodWindowColor ? 0.015 : 0,
+    roughness: isWoodWindowColor ? 0.52 : winProfile.material === 'ALU' ? 0.24 : 0.44,
+    metalness: isWoodWindowColor ? 0.06 : winProfile.material === 'ALU' ? 0.82 : 0.16,
+    envMapIntensity: isWoodWindowColor ? 0.85 : winProfile.material === 'ALU' ? 1.65 : 1.0,
     thermalU: Math.min(1.45, physics.uWindow * 1.15),
     xrayGhost: true,
   });

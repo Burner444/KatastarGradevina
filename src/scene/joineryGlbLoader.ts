@@ -73,6 +73,8 @@ export interface JoineryGlbOptions {
   clippingPlanes?: THREE.Plane[];
   isNightLed?: boolean;
   frameColorHex?: string;
+  frameMap?: THREE.Texture;
+  frameBumpMap?: THREE.Texture;
   frameRoughness?: number;
   frameMetalness?: number;
   glassTintHex?: string;
@@ -141,10 +143,18 @@ export function instantiateJoineryGlb(
           } else if (options?.glassTintHex) {
             mc.color = new THREE.Color(options.glassTintHex);
           }
-        } else if (!isKeepHardwareOrSeal && options?.frameColorHex) {
+        } else if (!isKeepHardwareOrSeal && (options?.frameColorHex || options?.frameMap)) {
           // Recolor ALL frame/sash/glazing-bead/profile materials (PVC_Bijeli, Alu_TERMO_Antracit, etc.)
-          mc.map = null;
-          mc.color = new THREE.Color(options.frameColorHex);
+          if (options.frameMap) {
+            mc.map = options.frameMap;
+            mc.bumpMap = options.frameBumpMap ?? null;
+            mc.bumpScale = options.frameBumpMap ? 0.015 : 0;
+            mc.color = new THREE.Color('#ffffff');
+          } else {
+            mc.map = null;
+            mc.bumpMap = null;
+            mc.color = new THREE.Color(options.frameColorHex!);
+          }
           if (typeof options.frameRoughness === 'number') {
             mc.roughness = options.frameRoughness;
           }

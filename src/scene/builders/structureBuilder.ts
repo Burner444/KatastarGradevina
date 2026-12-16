@@ -376,6 +376,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
 
       // Tilted Solar PV array on flat roof!
       if (showSolarPv) {
+        const solarGroup = new THREE.Group();
         const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
         const rows = 2;
         const cols = Math.max(3, Math.floor((W - 2.2) / 1.6));
@@ -387,9 +388,11 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
             panel.position.set(px, insH + 0.55, pz);
             panel.rotation.x = 0.42;
             panel.castShadow = true;
-            roofGroup.add(panel);
+            solarGroup.add(panel);
           }
         }
+        roofGroup.add(solarGroup);
+        tagPickable(solarGroup, 'solar', { targetId: 'solar', highlightRoot: solarGroup });
       }
     } else if (config.roofShape === 'gable') {
       const halfSpan = L / 2;
@@ -501,6 +504,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
 
         // Solar PV panels on upper-south slope (zero overlap with VELUX!)
         if (sideSign === 1 && showSolarPv) {
+          const solarGroup = new THREE.Group();
           const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
           const cols = Math.max(3, Math.floor((W - 1.8) / 1.45));
           const pvShiftUp = config.veluxCount > 0 ? -slopeHalfLen * 0.25 : -0.2;
@@ -517,8 +521,10 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
             panel.position.set(px, py, pz);
             panel.rotation.x = pitchRad;
             panel.castShadow = true;
-            roofGroup.add(panel);
+            solarGroup.add(panel);
           }
+          roofGroup.add(solarGroup);
+          tagPickable(solarGroup, 'solar', { targetId: 'solar', highlightRoot: solarGroup });
         }
       }
 
@@ -593,6 +599,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
       roofGroup.add(coverM);
 
       if (showSolarPv) {
+        const solarGroup = new THREE.Group();
         const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
         const cols = Math.max(3, Math.floor((W - 2) / 1.5));
         for (let c = 0; c < cols; c++) {
@@ -600,8 +607,10 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
           const panel = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.3, 0.05, 1.9)), pvMat);
           panel.position.set(px, roofRidgeRise / 2 + insThick + 0.14, 0.3);
           panel.rotation.x = pitchRad;
-          roofGroup.add(panel);
+          solarGroup.add(panel);
         }
+        roofGroup.add(solarGroup);
+        tagPickable(solarGroup, 'solar', { targetId: 'solar', highlightRoot: solarGroup });
       }
     } else {
       // HIP ROOF (Četverostrešni krov) — custom faceted geometry!
@@ -670,6 +679,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
       roofGroup.add(soffit);
 
       if (showSolarPv) {
+        const solarGroup = new THREE.Group();
         const pvMat = makeMat({ map: getSolarPanelTexture(), roughness: 0.22, metalness: 0.45 });
         const cols = Math.max(2, Math.floor((ridgeHalfLen * 2 + 2) / 1.45));
         for (let c = 0; c < cols; c++) {
@@ -677,25 +687,64 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
           const panel = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.22, 0.05, 1.5)), pvMat);
           panel.position.set(px, roofRidgeRise * 0.55 + 0.14, halfL * 0.48);
           panel.rotation.x = pitchRad;
-          roofGroup.add(panel);
+          solarGroup.add(panel);
         }
+        roofGroup.add(solarGroup);
+        tagPickable(solarGroup, 'solar', { targetId: 'solar', highlightRoot: solarGroup });
       }
     }
 
-    // Rain gutters (žljebovi) along eave
+    // Rain gutters (žljebovi) + 4 vertical corner downspouts (vertikalne odvodne cijevi + koljena)
     if (config.roofShape !== 'flat') {
-      const gutterMat = makeMat({ color: '#3b424c', metalness: 0.72, roughness: 0.35 });
+      const gutterMat = makeMat({ color: '#323842', metalness: 0.72, roughness: 0.32 });
+      const eaveZ = L / 2 + overhang;
+      const wallFaceZ = L / 2 + (visiblePhase >= 7 ? facadeInsT + 0.06 : 0.06);
+      const wallCornerX = W / 2 + (visiblePhase >= 7 ? facadeInsT + 0.04 : 0.04);
+      const pipeLen = Math.max(2.4, eaveY - 0.1);
+
       for (const zSign of [-1, 1]) {
         const gut = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.075, 0.075, roofW, 8)),
+          trackGeom(new THREE.CylinderGeometry(0.075, 0.075, roofW, 10)),
           gutterMat,
         );
         gut.rotation.z = Math.PI / 2;
-        gut.position.set(0, -0.06, zSign * (L / 2 + overhang));
+        gut.position.set(0, -0.06, zSign * eaveZ);
+        gut.castShadow = true;
         roofGroup.add(gut);
+
+        // Corner downspouts with swan-neck elbow connecting gutter to facade corner
+        for (const xSign of [-1, 1]) {
+          const px = xSign * (wallCornerX - 0.14);
+          const pz = zSign * wallFaceZ;
+          const elbowLen = Math.max(0.2, Math.abs(eaveZ - wallFaceZ));
+          const elbow = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.048, 0.048, elbowLen + 0.12, 8)),
+            gutterMat,
+          );
+          elbow.rotation.x = Math.PI / 2 - zSign * 0.35;
+          elbow.position.set(px, -0.18, zSign * (wallFaceZ + elbowLen * 0.48));
+          roofGroup.add(elbow);
+
+          const pipe = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.048, 0.048, pipeLen, 8)),
+            gutterMat,
+          );
+          pipe.position.set(px, -0.26 - pipeLen / 2, pz);
+          pipe.castShadow = true;
+          roofGroup.add(pipe);
+
+          // Discharge shoe at ground level
+          const shoe = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.052, 0.055, 0.22, 8)),
+            gutterMat,
+          );
+          shoe.rotation.x = zSign * 0.65;
+          shoe.position.set(px, -eaveY + 0.14, pz + zSign * 0.06);
+          roofGroup.add(shoe);
+        }
       }
     }
-    tagPickable(roofGroup, 'roof');
+    tagPickable(roofGroup, 'roof', { preserveExisting: true });
   }
 
 

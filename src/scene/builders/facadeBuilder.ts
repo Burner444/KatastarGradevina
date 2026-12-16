@@ -81,6 +81,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
     matFacadeIns,
     matFacadeFinish,
     matPlinth,
+    matStoneFacade,
     matWindowFrame,
     matGlass,
     trackGeom,
@@ -159,7 +160,13 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
         wallMesh.castShadow = true;
         wallMesh.receiveShadow = true;
         fGroup.add(wallMesh);
-        tagPickable(wallMesh, 'wall');
+        tagPickable(wallMesh, 'wall', {
+          targetId: sm.side,
+          instanceKey: `wall-${sm.side}-f${f}`,
+          facadeSide: sm.side,
+          facadeSpan: sm.span,
+          facadeFloor: f,
+        });
 
         // Phase 8: Crisp warm-white interior architectural plaster liner on interior wall face!
         if (visiblePhase >= 8 && !isXray && !isThermal) {
@@ -201,15 +208,22 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             insMesh.castShadow = true;
             insMesh.receiveShadow = true;
             fGroup.add(insMesh);
-            tagPickable(insMesh, 'facade');
+            tagPickable(insMesh, 'facade', {
+              targetId: sm.side,
+              instanceKey: `facade-${sm.side}-f${f}`,
+              facadeSide: sm.side,
+              facadeSpan: sm.span,
+              facadeFloor: f,
+            });
           }
 
-          // Render finish coat (1.8 cm visible architectural shell)
+          // Render finish coat (1.8 cm visible architectural shell, or Benkovac cut-stone if enabled on this facade side!)
           const finT = 0.022;
           const finGeo = trackGeom(
             createWallWithOpeningsGeometry(outerSpan + 0.02, storyStep, finT, localOps),
           );
-          const finMesh = new THREE.Mesh(finGeo, matFacadeFinish);
+          const useStoneOnSide = Boolean(config.facadeStoneSides?.includes(sm.side));
+          const finMesh = new THREE.Mesh(finGeo, useStoneOnSide ? matStoneFacade : matFacadeFinish);
           finMesh.position.set(
             sm.pos[0] + sm.normalOut[0] * (wallT / 2 + facadeInsT + finT / 2),
             0,
@@ -219,7 +233,13 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
           finMesh.castShadow = true;
           finMesh.receiveShadow = true;
           fGroup.add(finMesh);
-          tagPickable(finMesh, 'facade');
+          tagPickable(finMesh, 'facade', {
+            targetId: sm.side,
+            instanceKey: `facade-${sm.side}-f${f}`,
+            facadeSide: sm.side,
+            facadeSpan: sm.span,
+            facadeFloor: f,
+          });
 
           // Plinth accent strip at ground floor base
           if (f === 0) {
@@ -234,7 +254,13 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             );
             plMesh.rotation.y = sm.rotY;
             fGroup.add(plMesh);
-            tagPickable(plMesh, 'facade');
+            tagPickable(plMesh, 'facade', {
+              targetId: sm.side,
+              instanceKey: `facade-${sm.side}-f0`,
+              facadeSide: sm.side,
+              facadeSpan: sm.span,
+              facadeFloor: 0,
+            });
           }
         }
 
@@ -258,9 +284,12 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 activeClips,
                 isNightLed,
                 frameColorHex: winColor.hex,
-                frameRoughness: winProfile.material === 'ALU' ? 0.26 : 0.44,
-                frameMetalness: winProfile.material === 'ALU' ? 0.78 : 0.14,
+                frameMap: matWindowFrame.map ?? undefined,
+                frameBumpMap: matWindowFrame.bumpMap ?? undefined,
+                frameRoughness: matWindowFrame.roughness,
+                frameMetalness: matWindowFrame.metalness,
                 glassTintHex: glazing.tintHex,
+                shadingDropRatio: config.shadingDropRatio ?? 0.22,
                 joineryMixers,
                 companionDisposers: joineryDisposers,
               },
@@ -1447,9 +1476,12 @@ function buildWindowAssembly(
     activeClips: THREE.Plane[];
     isNightLed: boolean;
     frameColorHex: string;
+    frameMap?: THREE.Texture;
+    frameBumpMap?: THREE.Texture;
     frameRoughness: number;
     frameMetalness: number;
     glassTintHex: string;
+    shadingDropRatio?: number;
     joineryMixers: THREE.AnimationMixer[];
     companionDisposers: (() => void)[];
   },
@@ -1458,6 +1490,53 @@ function buildWindowAssembly(
   const fThick = 0.085;
   const fDepth = Math.max(0.11, wallT * 0.45);
   const zPos = wallT * 0.15;
+  const shadingDrop = Math.min(1, Math.max(0, glbOpts?.shadingDropRatio ?? 0.22));
+
+  // Helper to mount interactive external shading (ALU roller shutters or Raffstore louvres 0–100% drop!)
+  const addExternalShading = () => {
+    if (shading === 'none') return;
+    const boxZ = wallT / 2 + facadeInsT + 0.03;
+    const box = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(width + 0.04, 0.18, 0.14)),
+      frameMat,
+    );
+    box.position.set(0, height - 0.06, boxZ);
+    g.add(box);
+
+    const maxDropH = Math.max(0.18, height - 0.18);
+    const dropH = maxDropH * shadingDrop;
+    if (dropH <= 0.04) return;
+
+    if (shading === 'raffstore') {
+      const slatStep = 0.085;
+      const slatCount = Math.max(2, Math.min(28, Math.floor(dropH / slatStep)));
+      const slatGeom = trackGeom(new THREE.BoxGeometry(width - 0.06, 0.022, 0.07));
+      for (let i = 0; i < slatCount; i++) {
+        const slat = new THREE.Mesh(slatGeom, frameMat);
+        slat.position.set(0, height - 0.18 - i * slatStep, boxZ + 0.02);
+        slat.rotation.x = 0.35 + shadingDrop * 0.45;
+        slat.castShadow = true;
+        g.add(slat);
+      }
+    } else if (shading === 'alu_shutters') {
+      // Solid corrugated roller-shutter curtain dropping proportionally from shutter box
+      const curtain = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(width - 0.05, dropH, 0.032)),
+        frameMat,
+      );
+      curtain.position.set(0, height - 0.15 - dropH / 2, boxZ + 0.015);
+      curtain.castShadow = true;
+      g.add(curtain);
+      // Subtle horizontal shutter slat ribs
+      const ribCount = Math.max(2, Math.min(14, Math.floor(dropH / 0.12)));
+      const ribGeom = trackGeom(new THREE.BoxGeometry(width - 0.04, 0.012, 0.042));
+      for (let r = 0; r < ribCount; r++) {
+        const rib = new THREE.Mesh(ribGeom, frameMat);
+        rib.position.set(0, height - 0.2 - r * (dropH / ribCount), boxZ + 0.018);
+        g.add(rib);
+      }
+    }
+  };
 
   // Try mounting real Blender-exported animated GLB joinery (Feal TERMO 85 / PVC Deceuninck 76)
   // For panoramic lift-and-slide glass walls ('sliding_wall'), render crisp multi-panel sliding tracks below!
@@ -1471,6 +1550,8 @@ function buildWindowAssembly(
       clippingPlanes: glbOpts.activeClips,
       isNightLed: glbOpts.isNightLed,
       frameColorHex: glbOpts.frameColorHex,
+      frameMap: glbOpts.frameMap,
+      frameBumpMap: glbOpts.frameBumpMap,
       frameRoughness: glbOpts.frameRoughness,
       frameMetalness: glbOpts.frameMetalness,
       glassTintHex: glbOpts.glassTintHex,
@@ -1540,8 +1621,13 @@ function buildWindowAssembly(
     guideRail.position.set(0, fThick * 0.55 + 0.008, zPos);
     g.add(guideRail);
 
+    const slideRatio = Math.min(1, Math.max(0, opening.slideOpenRatio ?? 0));
+    const maxSlideTravel = (innerW / panels) * 0.88;
+
     for (let p = 0; p < panels; p++) {
-      const px = -innerW / 2 + (p + 0.5) * (innerW / panels);
+      const basePx = -innerW / 2 + (p + 0.5) * (innerW / panels);
+      // Active right-most sash glides smoothly left along track when opened!
+      const px = p === panels - 1 ? basePx - maxSlideTravel * slideRatio : basePx;
       // Stagger alternating sashes slightly in Z for authentic lift-and-slide depth
       const pz = zPos + (p % 2 === 0 ? -0.026 : 0.026);
       const py = fThick * 0.55 + innerH / 2;
@@ -1575,26 +1661,7 @@ function buildWindowAssembly(
     }
 
     // Optional External Shading above sliding wall
-    if (shading !== 'none') {
-      const boxZ = wallT / 2 + facadeInsT + 0.03;
-      const box = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(width + 0.04, 0.18, 0.14)),
-        frameMat,
-      );
-      box.position.set(0, height - 0.06, boxZ);
-      g.add(box);
-      if (shading === 'raffstore') {
-        for (let i = 0; i < 4; i++) {
-          const slat = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(width - 0.06, 0.025, 0.07)),
-            frameMat,
-          );
-          slat.position.set(0, height - 0.22 - i * 0.08, boxZ + 0.02);
-          slat.rotation.x = 0.45;
-          g.add(slat);
-        }
-      }
-    }
+    addExternalShading();
   } else {
     if (!usedBlenderGlb) {
       // Center mullion for wide windows
@@ -1632,27 +1699,7 @@ function buildWindowAssembly(
     }
 
     // Optional External Shading (Shutters box or Raffstore louvre slats!)
-    if (shading !== 'none') {
-      const boxZ = wallT / 2 + facadeInsT + 0.03;
-      const box = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(width + 0.04, 0.18, 0.14)),
-        frameMat,
-      );
-      box.position.set(0, height - 0.06, boxZ);
-      g.add(box);
-
-      if (shading === 'raffstore') {
-        for (let i = 0; i < 4; i++) {
-          const slat = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(width - 0.06, 0.025, 0.07)),
-            frameMat,
-          );
-          slat.position.set(0, height - 0.22 - i * 0.08, boxZ + 0.02);
-          slat.rotation.x = 0.45;
-          g.add(slat);
-        }
-      }
-    }
+    addExternalShading();
   }
 
   return g;

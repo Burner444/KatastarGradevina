@@ -2,10 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { BUILDING_PRESETS } from '../../data/presets';
 import { computeBom } from '../bom';
 import {
+  addOpeningOnFacade,
+  analyzeOpeningSolarLoad,
   closeOpeningById,
   convertOpeningKind,
+  duplicateOpeningAdjacent,
+  mirrorOpeningOpposite,
   updateOpeningById,
 } from '../openingEditor';
+import { computeConfigPriceDeltaEur, formatPriceDeltaEur } from '../partPriceDelta';
 import { evaluateStructure } from '../structural';
 import type { BalconyRailingId, BuildingConfig } from '../../types/building';
 
@@ -13,7 +18,7 @@ function getBaseConfig(): BuildingConfig {
   return structuredClone(BUILDING_PRESETS.villa.config);
 }
 
-describe('Per-opening 3D editor & balcony railing BOM', () => {
+describe('Per-opening 3D editor, click-to-add, Porsche price deltas & railing BOM', () => {
   it('converts a standard window into a panoramic sliding glass wall with zero sill', () => {
     const cfg = getBaseConfig();
     const winOp = cfg.floorplan.openings.find((o) => o.kind === 'window');
@@ -56,6 +61,35 @@ describe('Per-opening 3D editor & balcony railing BOM', () => {
     expect(updated.widthM).toBeLessThanOrEqual(2.4);
   });
 
+  it('adds a new opening at exact clicked facade position, duplicates adjacent, and mirrors opposite', () => {
+    const cfg = getBaseConfig();
+    const startCount = cfg.floorplan.openings.length;
+
+    const added = addOpeningOnFacade(
+      cfg.floorplan,
+      'east',
+      'sliding_wall',
+      0.62,
+      cfg.lengthM,
+      cfg.floorHeightM,
+      'ground',
+    );
+    expect(added.floorplan.openings.length).toBe(startCount + 1);
+    const created = added.floorplan.openings.find((o) => o.id === added.createdId)!;
+    expect(created.side).toBe('east');
+    expect(created.kind).toBe('sliding_wall');
+    expect(created.positionRatio).toBeCloseTo(0.62, 2);
+
+    const dup = duplicateOpeningAdjacent(added.floorplan, created.id, cfg.lengthM);
+    expect(dup.createdId).toBeTruthy();
+    expect(dup.floorplan.openings.length).toBe(startCount + 2);
+
+    const mir = mirrorOpeningOpposite(dup.floorplan, created.id);
+    expect(mir.createdId).toBeTruthy();
+    const mirrored = mir.floorplan.openings.find((o) => o.id === mir.createdId)!;
+    expect(mirrored.side).toBe('west');
+  });
+
   it('closes a clicked opening completely without disturbing sibling openings', () => {
     const cfg = getBaseConfig();
     const initialCount = cfg.floorplan.openings.length;
@@ -65,18 +99,70 @@ describe('Per-opening 3D editor & balcony railing BOM', () => {
     expect(next.openings.some((o) => o.id === targetId)).toBe(false);
   });
 
-  it('updates dimensions and floor scope on a single targeted opening', () => {
+  it('updates dimensions, slideOpenRatio and floor scope on a single targeted opening', () => {
     const cfg = getBaseConfig();
     const targetId = cfg.floorplan.openings[0].id;
     const next = updateOpeningById(cfg.floorplan, targetId, {
       widthM: 2.6,
       positionRatio: 0.35,
       floors: 'upper',
+      slideOpenRatio: 0.75,
     });
     const updated = next.openings.find((o) => o.id === targetId)!;
     expect(updated.widthM).toBe(2.6);
     expect(updated.positionRatio).toBe(0.35);
     expect(updated.floors).toBe('upper');
+    expect(updated.slideOpenRatio).toBe(0.75);
+  });
+
+  it('analyzes Zadar summer solar load higher on unshaded west facade than north facade', () => {
+    const cfg: BuildingConfig = { ...getBaseConfig(), shading: 'none' };
+    const westInsight = analyzeOpeningSolarLoad(
+      {
+        id: 'w1',
+        side: 'west',
+        positionRatio: 0.5,
+        widthM: 3.2,
+        heightM: 2.3,
+        sillHeightM: 0,
+        kind: 'sliding_wall',
+        floors: 'ground',
+      },
+      cfg,
+    );
+    const northInsight = analyzeOpeningSolarLoad(
+      {
+        id: 'n1',
+        side: 'north',
+        positionRatio: 0.5,
+        widthM: 3.2,
+        heightM: 2.3,
+        sillHeightM: 0,
+        kind: 'sliding_wall',
+        floors: 'ground',
+      },
+      cfg,
+    );
+    expect(westInsight.peakSummerSolarWM2).toBeGreaterThan(northInsight.peakSummerSolarWM2 * 2);
+    expect(westInsight.estimatedCostEur).toBeGreaterThan(1000);
+  });
+
+  it('computes accurate Porsche-style price deltas (+€ / -€) for railing and opening upgrades', () => {
+    const cfg: BuildingConfig = {
+      ...getBaseConfig(),
+      floors: 2,
+      hasBalcony: true,
+      balconyDepthM: 1.8,
+      balconyRailing: 'glass',
+    };
+    const structural = evaluateStructure(cfg);
+    const deltaToSolid = computeConfigPriceDeltaEur(cfg, structural, {
+      balconyRailing: 'solid_wall',
+    });
+    expect(deltaToSolid).toBeLessThan(0);
+    expect(formatPriceDeltaEur(deltaToSolid)).toContain('−');
+    expect(formatPriceDeltaEur(0)).toBe('0 €');
+    expect(formatPriceDeltaEur(2450)).toContain('+');
   });
 
   it('prices all 4 balcony railing styles cleanly in the Zadar BOM', () => {

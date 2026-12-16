@@ -1,5 +1,15 @@
-import React from 'react';
-import { ArrowUpRight, Trash2, X } from 'lucide-react';
+import React, { useMemo } from 'react';
+import {
+  ArrowUpRight,
+  Copy,
+  FlipHorizontal2,
+  Focus,
+  Plus,
+  RotateCcw,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   CONCRETE_CLASSES,
   FACADE_COLOR_SWATCHES,
@@ -17,22 +27,30 @@ import {
   WINDOW_PROFILES,
 } from '../data/materials';
 import {
+  addOpeningOnFacade,
+  analyzeOpeningSolarLoad,
   closeOpeningById,
   convertOpeningKind,
+  duplicateOpeningAdjacent,
   FACADE_SIDE_LABELS,
+  mirrorOpeningOpposite,
   OPENING_KIND_LABELS,
   updateOpeningById,
 } from '../engine/openingEditor';
+import { computeConfigPriceDeltaEur, formatPriceDeltaEur } from '../engine/partPriceDelta';
 import type {
   BalconyRailingId,
   BalconySide,
   BuildingConfig,
   ConcreteClassId,
   FacadeInsulationId,
+  FacadeSide,
   FoundationTypeId,
   GlazingId,
   HvacSystemId,
   MasonryId,
+  MediterraneanFenceStyle,
+  MediterraneanGardenConfig,
   OpeningKind,
   PhysicsReport,
   PickablePartId,
@@ -42,6 +60,7 @@ import type {
   ShadingId,
   SideAttachment,
   SlabTypeId,
+  SolarEvConfig,
   StructuralReport,
   WaterproofingId,
   WindowColorId,
@@ -51,11 +70,17 @@ import type {
 interface PartQuickInspectorProps {
   part: PickablePartId;
   targetId?: string;
+  facadeSide?: FacadeSide;
+  clickRatio?: number;
+  facadeFloor?: number;
   config: BuildingConfig;
   structural: StructuralReport;
   physics: PhysicsReport;
   isDarkStage: boolean;
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
+  onSelectOpeningId?: (openingId: string) => void;
+  onFocusElement?: () => void;
+  onResetCamera?: () => void;
   onOpenFullPhase: (phase: number) => void;
   onClose: () => void;
 }
@@ -73,6 +98,9 @@ export const PART_META: Record<PickablePartId, { title: string; phase: number }>
   pool: { title: 'Bazen i sunčalište', phase: 0 },
   pergola: { title: 'Bioklimatska pergola', phase: 0 },
   garage: { title: 'Pripojena garaža', phase: 0 },
+  fence: { title: 'Dvorišna ograda i kapija', phase: 0 },
+  solar: { title: 'Fotonaponska elektrana (PV)', phase: 8 },
+  kitchen: { title: 'Ljetna kuhinja i komin', phase: 0 },
 };
 
 const RAILING_OPTIONS: Array<{ id: BalconyRailingId; label: string; desc: string }> = [
@@ -82,14 +110,48 @@ const RAILING_OPTIONS: Array<{ id: BalconyRailingId; label: string; desc: string
   { id: 'steel_bars', label: 'Čelična rešetka', desc: 'Vertikalne crne šipke RAL 9005' },
 ];
 
+const FENCE_OPTIONS: Array<{ id: MediterraneanFenceStyle; label: string; desc: string }> = [
+  { id: 'dry_stone', label: 'Zadarski suhozid', desc: 'Puni benkovački kamen + kapa' },
+  { id: 'dry_stone_alu', label: 'Suhozid + ALU', desc: 'Kameni sokl + antracit lamele' },
+  { id: 'modern_alu', label: 'Moderna ALU', desc: 'Betonski sokl + antracit letvice' },
+];
+
+const DEFAULT_MED_GARDEN: MediterraneanGardenConfig = {
+  enabled: true,
+  fenceStyle: 'dry_stone_alu',
+  hasSlidingGate: true,
+  gateOpen: false,
+  hasOlivesAndLavender: true,
+  hasOutdoorShower: true,
+  hasSunLoungers: true,
+  hasSummerKitchen: true,
+};
+
+const DEFAULT_SOLAR_EV: SolarEvConfig = {
+  enabled: true,
+  pvKwp: 8,
+  batteryKwh: 10,
+  hasEvCharger: true,
+  evChargerKw: 11,
+  evAnnualKm: 15000,
+  annualConsumptionKwh: 9500,
+  includeFzoeuSubsidy: true,
+};
+
 export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   part,
   targetId,
+  facadeSide,
+  clickRatio,
+  facadeFloor,
   config,
   structural,
   physics,
   isDarkStage,
   onUpdateConfig,
+  onSelectOpeningId,
+  onFocusElement,
+  onResetCamera,
   onOpenFullPhase,
   onClose,
 }) => {
@@ -109,7 +171,69 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
     ? selectedOpening.side === 'south' || selectedOpening.side === 'north'
       ? config.widthM
       : config.lengthM
-    : config.widthM;
+    : facadeSide === 'east' || facadeSide === 'west'
+      ? config.lengthM
+      : config.widthM;
+
+  // Porsche-style live price deltas (+€ / -€) computed only for active part!
+  const openingKindDeltas = useMemo(() => {
+    if (part !== 'window' || !selectedOpening) return null;
+    const kinds: OpeningKind[] = ['window', 'sliding_wall', 'balcony_door', 'entrance_door'];
+    const map: Record<OpeningKind, number> = {
+      window: 0,
+      sliding_wall: 0,
+      balcony_door: 0,
+      entrance_door: 0,
+    };
+    for (const k of kinds) {
+      if (k === selectedOpening.kind) {
+        map[k] = 0;
+      } else {
+        const nextFp = convertOpeningKind(
+          config.floorplan,
+          selectedOpening.id,
+          k,
+          openingWallSpanM,
+          config.floorHeightM,
+        );
+        map[k] = computeConfigPriceDeltaEur(config, structural, { floorplan: nextFp });
+      }
+    }
+    const closeDelta = computeConfigPriceDeltaEur(config, structural, {
+      floorplan: closeOpeningById(config.floorplan, selectedOpening.id),
+    });
+    return { map, closeDelta };
+  }, [part, selectedOpening, config, structural, openingWallSpanM]);
+
+  const openingSolarInsight = useMemo(() => {
+    if (part !== 'window' || !selectedOpening) return null;
+    return analyzeOpeningSolarLoad(selectedOpening, config);
+  }, [part, selectedOpening, config]);
+
+  const railingDeltas = useMemo(() => {
+    if (part !== 'railing') return null;
+    const out: Record<BalconyRailingId, number> = {
+      glass: 0,
+      alu_slats: 0,
+      solid_wall: 0,
+      steel_bars: 0,
+    };
+    const cur = config.balconyRailing ?? 'glass';
+    for (const opt of RAILING_OPTIONS) {
+      out[opt.id] =
+        opt.id === cur
+          ? 0
+          : computeConfigPriceDeltaEur(config, structural, { balconyRailing: opt.id });
+    }
+    return out;
+  }, [part, config, structural]);
+
+  const stoneAccentDelta = useMemo(() => {
+    if (part !== 'facade') return 0;
+    return computeConfigPriceDeltaEur(config, structural, {
+      hasStoneFacadeAccent: !config.hasStoneFacadeAccent,
+    });
+  }, [part, config, structural]);
 
   const metricSummary = (() => {
     switch (part) {
@@ -128,7 +252,9 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
           ? `${OPENING_KIND_LABELS[selectedOpening.kind]} · ${selectedOpening.widthM.toFixed(2)}×${selectedOpening.heightM.toFixed(2)} m · ${FACADE_SIDE_LABELS[selectedOpening.side]}`
           : `U_w = ${physics.uWindow.toFixed(2)} W/m²K · Zvuk ${physics.windowRwDb} dB`;
       case 'facade':
-        return `U_zid = ${physics.uWall.toFixed(2)} W/m²K · Fasada R'_w ${physics.facadeRwDb} dB`;
+        return facadeSide
+          ? `${FACADE_SIDE_LABELS[facadeSide]} · U_zid ${physics.uWall.toFixed(2)} W/m²K`
+          : `U_zid = ${physics.uWall.toFixed(2)} W/m²K · Fasada R'_w ${physics.facadeRwDb} dB`;
       case 'hvac':
         return `Razred ${physics.energyClass} · Grijanje ~${physics.annualHeatingCostEur} €/god`;
       case 'railing': {
@@ -141,37 +267,114 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         return 'Motorizirane ALU lamele · Južna terasa';
       case 'garage':
         return `Širina ${(config.garageWidthM ?? 4.2).toFixed(1)} m · ${(config.garageSide ?? 'west') === 'west' ? 'Zapad' : 'Istok'}`;
+      case 'fence': {
+        const st = config.mediterraneanGarden?.fenceStyle ?? 'dry_stone_alu';
+        const curFence = FENCE_OPTIONS.find((f) => f.id === st);
+        return `${curFence?.label ?? 'Suhozid + ALU'} · Kapija ${config.mediterraneanGarden?.hasSlidingGate ? 'DA' : 'NE'}`;
+      }
+      case 'solar': {
+        const pv = config.solarEv?.pvKwp ?? 8;
+        const bat = config.solarEv?.batteryKwh ?? 10;
+        return `${pv} kWp (~${Math.round(pv * 1450).toLocaleString('hr-HR')} kWh/god Zadar) · Bat. ${bat} kWh`;
+      }
+      case 'kitchen':
+        return 'Dalmatinski komin, granitna radna ploča i sudoper';
     }
   })();
 
   const headerTitle =
     part === 'window' && selectedOpening
       ? `${OPENING_KIND_LABELS[selectedOpening.kind]} (${FACADE_SIDE_LABELS[selectedOpening.side]})`
-      : meta.title;
+      : (part === 'facade' || part === 'wall') && facadeSide
+        ? `${meta.title} · ${FACADE_SIDE_LABELS[facadeSide]}`
+        : meta.title;
+
+  const activeGarden: MediterraneanGardenConfig = {
+    ...DEFAULT_MED_GARDEN,
+    ...(config.mediterraneanGarden ?? {}),
+  };
+
+  const activeSolar: SolarEvConfig = {
+    ...DEFAULT_SOLAR_EV,
+    ...(config.solarEv ?? {}),
+  };
+
+  const handleAddOpeningHere = (kind: OpeningKind) => {
+    const side: FacadeSide = facadeSide ?? 'south';
+    const ratio = clickRatio ?? 0.5;
+    const scope: 'all' | 'ground' | 'upper' =
+      kind === 'entrance_door'
+        ? 'ground'
+        : facadeFloor === 0
+          ? 'ground'
+          : facadeFloor && facadeFloor > 0
+            ? 'upper'
+            : 'all';
+    const { floorplan, createdId } = addOpeningOnFacade(
+      config.floorplan,
+      side,
+      kind,
+      ratio,
+      openingWallSpanM,
+      config.floorHeightM,
+      scope,
+    );
+    onUpdateConfig({ floorplan });
+    onSelectOpeningId?.(createdId);
+  };
 
   return (
     <div
-      className={`absolute top-14 left-4 z-20 w-[min(90vw,330px)] max-h-[calc(100vh-120px)] overflow-y-auto rounded-[6px] p-4 space-y-3 ${dockClass}`}
+      className={`absolute top-14 left-4 z-20 w-[min(92vw,348px)] max-h-[calc(100vh-116px)] overflow-y-auto rounded-[6px] p-4 space-y-3 ${dockClass}`}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Header */}
+      {/* Header with Camera Focus & Reset */}
       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-current/10">
-        <div>
+        <div className="min-w-0">
           <div className="text-[9.5px] font-mono uppercase tracking-[0.11em] text-[#E05A2B] font-semibold">
             3D Odabir · Faza 0{meta.phase}
           </div>
-          <div className="text-[13.5px] font-semibold leading-snug mt-0.5">{headerTitle}</div>
+          <div className="text-[13.5px] font-semibold leading-snug mt-0.5 truncate">{headerTitle}</div>
           <div className={`text-[10.5px] font-mono mt-0.5 ${subText}`}>{metricSummary}</div>
         </div>
-        <button
-          onClick={onClose}
-          title="Zatvori (Esc)"
-          className={`p-1 rounded-[4px] cursor-pointer transition ${
-            isDarkStage ? 'hover:bg-white/10 text-white/70' : 'hover:bg-[#141413]/8 text-[#53524D]'
-          }`}
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          {onFocusElement && (
+            <button
+              type="button"
+              onClick={onFocusElement}
+              title="Približi kameru na odabrani element"
+              className={`p-1.5 rounded-[4px] cursor-pointer transition ${
+                isDarkStage
+                  ? 'hover:bg-white/12 text-white/80 hover:text-[#E05A2B]'
+                  : 'hover:bg-[#141413]/8 text-[#53524D] hover:text-[#B8502A]'
+              }`}
+            >
+              <Focus className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {onResetCamera && (
+            <button
+              type="button"
+              onClick={onResetCamera}
+              title="Vrati puni pogled na objekt"
+              className={`p-1.5 rounded-[4px] cursor-pointer transition ${
+                isDarkStage ? 'hover:bg-white/12 text-white/70' : 'hover:bg-[#141413]/8 text-[#53524D]'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            title="Zatvori (Esc)"
+            className={`p-1.5 rounded-[4px] cursor-pointer transition ${
+              isDarkStage ? 'hover:bg-white/10 text-white/70' : 'hover:bg-[#141413]/8 text-[#53524D]'
+            }`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Contextual Instant Controls */}
@@ -368,7 +571,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   </span>
                 </div>
 
-                {/* 1-click conversion between Window / Balcony Door / Sliding Wall / Entrance Door */}
+                {/* 1-click conversion between Window / Balcony Door / Sliding Wall / Entrance Door + live Porsche price delta */}
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
@@ -379,6 +582,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     ] as Array<[OpeningKind, string]>
                   ).map(([kind, label]) => {
                     const active = selectedOpening.kind === kind;
+                    const delta = openingKindDeltas?.map[kind] ?? 0;
                     return (
                       <button
                         key={kind}
@@ -398,15 +602,74 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                           active
                             ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
                             : isDarkStage
-                              ? 'border-white/15 text-white/80 hover:border-white/40 bg-white/[0.03]'
+                              ? 'border-white/15 text-white/85 hover:border-white/40 bg-white/[0.03]'
                               : 'border-[#141413]/15 text-[#2E2D2A] hover:border-[#141413]/40 bg-white'
                         }`}
                       >
-                        {label}
+                        <div className="leading-tight">{label}</div>
+                        <div
+                          className={`text-[9.5px] font-mono mt-0.5 ${
+                            active
+                              ? 'text-white/85'
+                              : delta > 0
+                                ? 'text-amber-400'
+                                : delta < 0
+                                  ? 'text-emerald-400'
+                                  : subText
+                          }`}
+                        >
+                          {active ? 'Aktivno' : formatPriceDeltaEur(delta)}
+                        </div>
                       </button>
                     );
                   })}
                 </div>
+
+                {/* Live Zadar summer solar gain & single-opening cost insight */}
+                {openingSolarInsight && (
+                  <div
+                    className={`px-2 py-1.5 rounded-[4px] border text-[10px] space-y-0.5 ${
+                      openingSolarInsight.summerRisk === 'high'
+                        ? 'border-amber-500/35 bg-amber-500/10'
+                        : isDarkStage
+                          ? 'border-white/10 bg-white/[0.03]'
+                          : 'border-[#141413]/10 bg-white/80'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono">
+                      <span className="flex items-center gap-1">
+                        <Sun className="w-3 h-3 text-amber-400" />
+                        {openingSolarInsight.totalAreaM2} m² · {openingSolarInsight.peakSummerSolarWM2} W/m²
+                      </span>
+                      <span className="font-semibold">
+                        ~{openingSolarInsight.estimatedCostEur.toLocaleString('hr-HR')} €
+                      </span>
+                    </div>
+                    <div className={`leading-snug ${subText}`}>
+                      {openingSolarInsight.recommendation}
+                    </div>
+                  </div>
+                )}
+
+                {/* Interactive live sliding-wall leaf opener (0..100%) */}
+                {selectedOpening.kind === 'sliding_wall' && (
+                  <RangeSlider
+                    label="Otvori kliznu stijenu u 3D-u"
+                    value={Math.round((selectedOpening.slideOpenRatio ?? 0) * 100)}
+                    min={0}
+                    max={100}
+                    step={5}
+                    unit="%"
+                    isDark={isDarkStage}
+                    onChange={(v) =>
+                      onUpdateConfig({
+                        floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
+                          slideOpenRatio: v / 100,
+                        }),
+                      })
+                    }
+                  />
+                )}
 
                 {/* Live per-opening geometry sliders */}
                 <div className="grid grid-cols-2 gap-2 pt-0.5">
@@ -513,6 +776,46 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   })}
                 </div>
 
+                {/* Duplicate adjacent & Mirror onto opposite facade */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = duplicateOpeningAdjacent(
+                        config.floorplan,
+                        selectedOpening.id,
+                        openingWallSpanM,
+                      );
+                      onUpdateConfig({ floorplan: res.floorplan });
+                      if (res.createdId) onSelectOpeningId?.(res.createdId);
+                    }}
+                    className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium flex items-center justify-center gap-1 cursor-pointer transition ${
+                      isDarkStage
+                        ? 'border-white/15 text-white/80 hover:border-white/40 bg-white/[0.03]'
+                        : 'border-[#141413]/15 text-[#2E2D2A] hover:border-[#141413]/40 bg-white'
+                    }`}
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Dupliciraj pored</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = mirrorOpeningOpposite(config.floorplan, selectedOpening.id);
+                      onUpdateConfig({ floorplan: res.floorplan });
+                      if (res.createdId) onSelectOpeningId?.(res.createdId);
+                    }}
+                    className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium flex items-center justify-center gap-1 cursor-pointer transition ${
+                      isDarkStage
+                        ? 'border-white/15 text-white/80 hover:border-white/40 bg-white/[0.03]'
+                        : 'border-[#141413]/15 text-[#2E2D2A] hover:border-[#141413]/40 bg-white'
+                    }`}
+                  >
+                    <FlipHorizontal2 className="w-3 h-3" />
+                    <span>Zrcali suprotno</span>
+                  </button>
+                </div>
+
                 {/* Close opening completely -> solid wall! */}
                 <button
                   type="button"
@@ -522,10 +825,17 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     });
                     onClose();
                   }}
-                  className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-between cursor-pointer transition"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Zatvori otvor (Puni zid)</span>
+                  <span className="flex items-center gap-1.5">
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Zatvori otvor (Puni zid)</span>
+                  </span>
+                  {openingKindDeltas && (
+                    <span className="font-mono text-[10px]">
+                      {formatPriceDeltaEur(openingKindDeltas.closeDelta)}
+                    </span>
+                  )}
                 </button>
               </div>
             )}
@@ -601,6 +911,22 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 </option>
               </select>
             </FieldLabel>
+            {config.shading !== 'none' && (
+              <RangeSlider
+                label={
+                  config.shading === 'raffstore'
+                    ? 'Spuštenost Raffstore lamela'
+                    : 'Spuštenost ALU roleta'
+                }
+                value={Math.round((config.shadingDropRatio ?? 0.22) * 100)}
+                min={0}
+                max={100}
+                step={5}
+                unit="%"
+                isDark={isDarkStage}
+                onChange={(v) => onUpdateConfig({ shadingDropRatio: v / 100 })}
+              />
+            )}
           </>
         )}
 
@@ -613,6 +939,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               <div className="grid grid-cols-2 gap-1.5">
                 {RAILING_OPTIONS.map((opt) => {
                   const active = (config.balconyRailing ?? 'glass') === opt.id;
+                  const delta = railingDeltas?.[opt.id] ?? 0;
                   return (
                     <button
                       key={opt.id}
@@ -626,13 +953,28 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                             : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
                       }`}
                     >
-                      <div className="text-[11px] font-semibold leading-tight">{opt.label}</div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold leading-tight">{opt.label}</span>
+                      </div>
                       <div
                         className={`text-[9.5px] leading-snug mt-0.5 ${
                           active ? 'text-white/85' : subText
                         }`}
                       >
                         {opt.desc}
+                      </div>
+                      <div
+                        className={`text-[9.5px] font-mono mt-1 ${
+                          active
+                            ? 'text-white/90 font-semibold'
+                            : delta > 0
+                              ? 'text-amber-400'
+                              : delta < 0
+                                ? 'text-emerald-400'
+                                : subText
+                        }`}
+                      >
+                        {active ? 'Aktivno' : formatPriceDeltaEur(delta)}
                       </div>
                     </button>
                   );
@@ -880,10 +1222,306 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
             >
               <span>Benkovački kamen (akcent)</span>
               <span className="font-mono text-[10px]">
-                {config.hasStoneFacadeAccent ? 'UKLJUČENO' : 'ISKLJUČENO'}
+                {config.hasStoneFacadeAccent
+                  ? `UKLJ. (${formatPriceDeltaEur(stoneAccentDelta)})`
+                  : formatPriceDeltaEur(stoneAccentDelta)}
               </span>
             </button>
+
+            {/* Per-facade Benkovac cut-stone cladding selector */}
+            <div className="space-y-1">
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+                Kamen po pojedinoj fasadi
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    ['south', 'Jug'],
+                    ['north', 'Sjever'],
+                    ['east', 'Istok'],
+                    ['west', 'Zapad'],
+                  ] as Array<[FacadeSide, string]>
+                ).map(([s, lbl]) => {
+                  const list = config.facadeStoneSides ?? [];
+                  const active = list.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => {
+                        const next = active
+                          ? list.filter((x) => x !== s)
+                          : [...list, s];
+                        onUpdateConfig({ facadeStoneSides: next });
+                      }}
+                      className={`py-1 rounded-[3px] text-[10.5px] font-medium border cursor-pointer transition ${
+                        active
+                          ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
+                          : isDarkStage
+                            ? 'border-white/15 text-white/75 hover:border-white/40'
+                            : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/40'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </>
+        )}
+
+        {/* Click-to-Add New Opening right at the clicked spot on any exterior facade or wall! */}
+        {(part === 'facade' || part === 'wall') && facadeSide && (
+          <div
+            className={`p-2.5 rounded-[5px] border space-y-2 ${
+              isDarkStage
+                ? 'bg-white/[0.04] border-[#E05A2B]/35'
+                : 'bg-[#FAF8F4] border-[#B8502A]/30'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono uppercase tracking-[0.07em] text-[#E05A2B] font-semibold flex items-center gap-1">
+                <Plus className="w-3 h-3" />
+                Dodaj otvor na ovu točku
+              </span>
+              <span className={`text-[10px] font-mono ${subText}`}>
+                {Math.round((clickRatio ?? 0.5) * 100)}%
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ['window', '+ Prozor'],
+                  ['sliding_wall', '+ Stijena'],
+                  ['balcony_door', '+ Balkon.'],
+                ] as Array<[OpeningKind, string]>
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => handleAddOpeningHere(k)}
+                  className={`py-1.5 px-1.5 rounded-[4px] border text-[10.5px] font-medium cursor-pointer transition ${
+                    isDarkStage
+                      ? 'border-white/20 bg-white/[0.05] text-white hover:border-[#E05A2B] hover:text-[#E05A2B]'
+                      : 'border-[#141413]/15 bg-white text-[#141413] hover:border-[#B8502A] hover:text-[#B8502A]'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {part === 'fence' && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+                Stil dvorišne ograde
+              </div>
+              <div className="space-y-1.5">
+                {FENCE_OPTIONS.map((opt) => {
+                  const active = activeGarden.fenceStyle === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateConfig({
+                          mediterraneanGarden: {
+                            ...activeGarden,
+                            enabled: true,
+                            fenceStyle: opt.id,
+                          },
+                        })
+                      }
+                      className={`w-full p-2 rounded-[4px] border text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
+                          : isDarkStage
+                            ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
+                            : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                      }`}
+                    >
+                      <div className="text-[11px] font-semibold">{opt.label}</div>
+                      <div className={`text-[9.5px] ${active ? 'text-white/85' : subText}`}>
+                        {opt.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateConfig({
+                    mediterraneanGarden: {
+                      ...activeGarden,
+                      enabled: true,
+                      hasSlidingGate: !activeGarden.hasSlidingGate,
+                    },
+                  })
+                }
+                className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium cursor-pointer transition ${
+                  activeGarden.hasSlidingGate
+                    ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
+                    : isDarkStage
+                      ? 'border-white/15 text-white/75'
+                      : 'border-[#141413]/15 text-[#53524D]'
+                }`}
+              >
+                Klizna kapija: {activeGarden.hasSlidingGate ? 'DA' : 'NE'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateConfig({
+                    mediterraneanGarden: {
+                      ...activeGarden,
+                      enabled: true,
+                      gateOpen: !activeGarden.gateOpen,
+                    },
+                  })
+                }
+                className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium cursor-pointer transition ${
+                  activeGarden.gateOpen
+                    ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
+                    : isDarkStage
+                      ? 'border-white/15 text-white/75'
+                      : 'border-[#141413]/15 text-[#53524D]'
+                }`}
+              >
+                Kapija: {activeGarden.gateOpen ? 'OTVORENA' : 'ZATVORENA'}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateConfig({
+                  mediterraneanGarden: {
+                    ...activeGarden,
+                    enabled: true,
+                    hasOlivesAndLavender: !activeGarden.hasOlivesAndLavender,
+                  },
+                })
+              }
+              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+                activeGarden.hasOlivesAndLavender
+                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
+                  : isDarkStage
+                    ? 'border-white/15 text-white/75'
+                    : 'border-[#141413]/15 text-[#53524D]'
+              }`}
+            >
+              <span>Masline i lavanda u dvorištu</span>
+              <span className="font-mono text-[10px]">
+                {activeGarden.hasOlivesAndLavender ? 'UKLJ.' : 'ISKLJ.'}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {part === 'solar' && (
+          <div className="space-y-3">
+            <QuickPills
+              label="Snaga elektrane (kWp)"
+              options={[5, 8, 10, 12, 15]}
+              value={Math.round(activeSolar.pvKwp)}
+              isDark={isDarkStage}
+              onChange={(v) =>
+                onUpdateConfig({
+                  solarEv: { ...activeSolar, enabled: true, pvKwp: v },
+                })
+              }
+            />
+            <QuickPills
+              label="Baterijski spremnik (kWh)"
+              options={[0, 5, 10, 15, 20]}
+              value={activeSolar.batteryKwh}
+              isDark={isDarkStage}
+              onChange={(v) =>
+                onUpdateConfig({
+                  solarEv: { ...activeSolar, enabled: true, batteryKwh: v },
+                })
+              }
+            />
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateConfig({
+                  solarEv: {
+                    ...activeSolar,
+                    enabled: true,
+                    hasEvCharger: !activeSolar.hasEvCharger,
+                  },
+                })
+              }
+              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+                activeSolar.hasEvCharger
+                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
+                  : isDarkStage
+                    ? 'border-white/15 text-white/75'
+                    : 'border-[#141413]/15 text-[#53524D]'
+              }`}
+            >
+              <span>EV Wallbox punjač (11 kW)</span>
+              <span className="font-mono text-[10px]">
+                {activeSolar.hasEvCharger ? 'UKLJ.' : 'ISKLJ.'}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {part === 'kitchen' && (
+          <div className="space-y-2">
+            <p className={`text-[11px] leading-relaxed ${subText}`}>
+              Vanjska dalmatinska ljetna kuhinja (benkovački komin, roštilj, granitna ploča i sudoper).
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateConfig({
+                  mediterraneanGarden: {
+                    ...activeGarden,
+                    enabled: true,
+                    hasOutdoorShower: !activeGarden.hasOutdoorShower,
+                  },
+                })
+              }
+              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+                activeGarden.hasOutdoorShower
+                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
+                  : isDarkStage
+                    ? 'border-white/15 text-white/75'
+                    : 'border-[#141413]/15 text-[#53524D]'
+              }`}
+            >
+              <span>Vanjski solarni tuš uz bazen</span>
+              <span className="font-mono text-[10px]">
+                {activeGarden.hasOutdoorShower ? 'UKLJ.' : 'ISKLJ.'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateConfig({
+                  mediterraneanGarden: {
+                    ...activeGarden,
+                    enabled: true,
+                    hasSummerKitchen: false,
+                  },
+                });
+                onClose();
+              }}
+              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Ukloni ljetnu kuhinju</span>
+            </button>
+          </div>
         )}
 
         {part === 'hvac' && (

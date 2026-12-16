@@ -204,11 +204,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     part: PickablePartId;
     targetId?: string;
     instanceKey?: string;
+    facadeSide?: 'south' | 'north' | 'east' | 'west';
+    clickRatio?: number;
+    facadeFloor?: number;
   } | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<{
     part: PickablePartId;
     targetId?: string;
     instanceKey?: string;
+    facadeSide?: 'south' | 'north' | 'east' | 'west';
+    clickRatio?: number;
+    facadeFloor?: number;
   } | null>(null);
   const [sceneRev, setSceneRev] = useState(0);
   const selectionHighlightRef = useRef<THREE.Group | null>(null);
@@ -1356,11 +1362,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return clearHighlight;
   }, [selectedTarget, hoveredTarget, sceneRev, inspection.walkthroughActive]);
 
-  // Raycast helper (respects active section clipping planes)
+  // Raycast helper (respects active section clipping planes + captures exact clicked facade side & ratio!)
   const pickTargetAtPointer = (
     clientX: number,
     clientY: number,
-  ): { part: PickablePartId; targetId?: string; instanceKey?: string } | null => {
+  ): {
+    part: PickablePartId;
+    targetId?: string;
+    instanceKey?: string;
+    facadeSide?: 'south' | 'north' | 'east' | 'west';
+    clickRatio?: number;
+    facadeFloor?: number;
+  } | null => {
     const container = mountRef.current;
     const camera = cameraRef.current;
     const handles = handlesRef.current;
@@ -1399,14 +1412,74 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
       const part = hit.object.userData.pickPart as PickablePartId | undefined;
       if (part) {
+        const facadeSide = hit.object.userData.facadeSide as
+          | 'south'
+          | 'north'
+          | 'east'
+          | 'west'
+          | undefined;
+        const facadeSpan = hit.object.userData.facadeSpan as number | undefined;
+        const facadeFloor = hit.object.userData.facadeFloor as number | undefined;
+        let clickRatio: number | undefined;
+        if (facadeSide && facadeSpan && facadeSpan > 0.5) {
+          const localPt = hit.object.worldToLocal(hit.point.clone());
+          const signedOffset =
+            facadeSide === 'north' || facadeSide === 'east' ? -localPt.x : localPt.x;
+          clickRatio = Math.min(0.86, Math.max(0.14, 0.5 + signedOffset / facadeSpan));
+        }
         return {
           part,
           targetId: hit.object.userData.pickTargetId as string | undefined,
           instanceKey: hit.object.userData.pickInstanceKey as string | undefined,
+          facadeSide,
+          clickRatio,
+          facadeFloor,
         };
       }
     }
     return null;
+  };
+
+  /** Porsche-style smooth zoom camera directly onto the selected 3D segment! */
+  const focusSelectedInCamera = () => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    const handles = handlesRef.current;
+    if (!cam || !ctrl || !handles || !selectedTarget) return;
+
+    let targetObj: THREE.Object3D | null = null;
+    for (const obj of handles.pickableMeshes) {
+      if (selectedTarget.instanceKey && obj.userData.pickInstanceKey === selectedTarget.instanceKey) {
+        targetObj = (obj.userData.highlightRoot as THREE.Object3D) ?? obj;
+        break;
+      }
+      if (!targetObj && selectedTarget.targetId && obj.userData.pickTargetId === selectedTarget.targetId) {
+        targetObj = (obj.userData.highlightRoot as THREE.Object3D) ?? obj;
+      }
+    }
+    if (!targetObj) {
+      const match = handles.pickableMeshes.find((o) => o.userData.pickPart === selectedTarget.part);
+      if (match) targetObj = (match.userData.highlightRoot as THREE.Object3D) ?? match;
+    }
+    if (!targetObj) return;
+
+    handles.root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(targetObj);
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const dist = Math.max(4.4, Math.min(18, sphere.radius * 2.65));
+
+    const viewDir = cam.position.clone().sub(ctrl.target);
+    if (viewDir.lengthSq() < 0.01) viewDir.set(1, 0.45, 1);
+    viewDir.normalize();
+    // Keep camera gently elevated above ground for crisp architectural close-up
+    viewDir.y = Math.max(0.18, Math.min(0.65, viewDir.y));
+    viewDir.normalize();
+
+    ctrl.target.copy(center);
+    cam.position.copy(center).addScaledVector(viewDir, dist);
+    ctrl.update();
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1804,11 +1877,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <PartQuickInspector
           part={selectedTarget.part}
           targetId={selectedTarget.targetId}
+          facadeSide={selectedTarget.facadeSide}
+          clickRatio={selectedTarget.clickRatio}
+          facadeFloor={selectedTarget.facadeFloor}
           config={config}
           structural={structural}
           physics={physics}
           isDarkStage={isDarkStage}
           onUpdateConfig={onUpdateConfig}
+          onSelectOpeningId={(openingId) =>
+            setSelectedTarget({ part: 'window', targetId: openingId })
+          }
+          onFocusElement={focusSelectedInCamera}
+          onResetCamera={() => setCameraPreset('iso')}
           onOpenFullPhase={onJumpToPhase}
           onClose={() => setSelectedTarget(null)}
         />

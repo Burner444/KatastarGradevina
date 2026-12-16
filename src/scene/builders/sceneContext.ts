@@ -134,7 +134,15 @@ export interface SceneBuildContext {
   tagPickable: (
     obj: THREE.Object3D,
     part: PickablePartId,
-    meta?: { targetId?: string; instanceKey?: string; highlightRoot?: THREE.Object3D },
+    meta?: {
+      targetId?: string;
+      instanceKey?: string;
+      highlightRoot?: THREE.Object3D;
+      facadeSide?: 'south' | 'north' | 'east' | 'west';
+      facadeSpan?: number;
+      facadeFloor?: number;
+      preserveExisting?: boolean;
+    },
   ) => void;
   addRebarRod: (x: number, y: number, z: number, sx: number, sy: number, sz: number) => void;
 }
