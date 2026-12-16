@@ -19,6 +19,7 @@ import {
   MapPin,
   Moon,
   Mountain,
+  Radar,
   Scale,
   Scissors,
   Search,
@@ -56,6 +57,7 @@ interface CommandPaletteModalProps {
   onOpenCostInflation: () => void;
   onOpenBankDossier: () => void;
   onOpenLandScout: () => void;
+  onOpenLandScanner: () => void;
   onOpenOptimizer: () => void;
   onOpenCompare: () => void;
   onOpenCutAndFill: () => void;
@@ -88,6 +90,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenCostInflation,
   onOpenBankDossier,
   onOpenLandScout,
+  onOpenLandScanner,
   onOpenOptimizer,
   onOpenCompare,
   onOpenCutAndFill,
@@ -216,6 +219,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         keywords: 'banka kredit dossier pdf transe elaborat',
         icon: <FileText className="w-4 h-4 text-emerald-400" />,
         run: onOpenBankDossier,
+      },
+      {
+        id: 'landscanner',
+        group: 'Katastar & Investicija',
+        label: 'Zadar / HR Land Scanner — Automatski lovac na parcele',
+        subtitle: 'Skeniraj zonu (Kožino, Diklo, Bibinje...) iz DGU katastra i rangiraj po dobiti i ROI-u',
+        shortcut: 'Z',
+        keywords: 'land scanner skener lovac parcele neizgradjene zona kozino diklo bibinje dgu roi dobit',
+        icon: <Radar className="w-4 h-4 text-[#D4522E]" />,
+        run: onOpenLandScanner,
       },
       {
         id: 'landscout',

@@ -20,6 +20,7 @@ import {
   Moon,
   Mountain,
   PanelLeft,
+  Radar,
   Redo2,
   Scale,
   Scissors,
@@ -80,6 +81,9 @@ const FloorplanEditorModal = lazy(() =>
 );
 const LandScoutModal = lazy(() =>
   import('./components/LandScoutModal').then((m) => ({ default: m.LandScoutModal })),
+);
+const LandScannerModal = lazy(() =>
+  import('./components/LandScannerModal').then((m) => ({ default: m.LandScannerModal })),
 );
 const LayerExplorerModal = lazy(() =>
   import('./components/LayerExplorerModal').then((m) => ({ default: m.LayerExplorerModal })),
@@ -208,6 +212,7 @@ export function App() {
   const [showTender, setShowTender] = useState(false);
   const [showComplex, setShowComplex] = useState(false);
   const [showLandScout, setShowLandScout] = useState(false);
+  const [showLandScanner, setShowLandScanner] = useState(false);
   const [showOptimizer, setShowOptimizer] = useState(false);
   const [showSolarRoi, setShowSolarRoi] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -721,6 +726,7 @@ export function App() {
         else if (showShareModal) setShowShareModal(false);
         else if (showSolarRoi) setShowSolarRoi(false);
         else if (showLandScout) setShowLandScout(false);
+        else if (showLandScanner) setShowLandScanner(false);
         else if (showOptimizer) setShowOptimizer(false);
         else if (showComplex) setShowComplex(false);
         else if (showTender) setShowTender(false);
@@ -781,6 +787,8 @@ export function App() {
         setShowCostInflation((v) => !v);
       } else if (e.key.toLowerCase() === 'j') {
         setShowEDozvolaRoadmap((v) => !v);
+      } else if (e.key.toLowerCase() === 'z') {
+        setShowLandScanner((v) => !v);
       } else if (e.key.toLowerCase() === 'k') {
         setLayerExplorerState((s) => ({ ...s, open: !s.open }));
       } else if (e.key.toLowerCase() === 'x') {
@@ -834,6 +842,7 @@ export function App() {
     showShareModal,
     showSolarRoi,
     showLandScout,
+    showLandScanner,
     showOptimizer,
     showComplex,
     showTender,
@@ -1054,6 +1063,12 @@ export function App() {
                       Katastar, Porezi &amp; Investicija
                     </div>
                     {[
+                      {
+                        label: 'Zadar Land Scanner (Lovac)',
+                        key: 'Z',
+                        icon: <Radar className="w-3.5 h-3.5 text-[#D4522E]" />,
+                        onClick: () => setShowLandScanner(true),
+                      },
                       {
                         label: 'Parcelacija & Okrupnjavanje',
                         key: 'U',
@@ -1459,6 +1474,7 @@ export function App() {
                 onOpenTender={() => setShowTender(true)}
                 onOpenComplex={() => setShowComplex(true)}
                 onOpenLandScout={() => setShowLandScout(true)}
+                onOpenLandScanner={() => setShowLandScanner(true)}
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenZadarPermits={() => setShowZadarPermits(true)}
@@ -1603,6 +1619,7 @@ export function App() {
                 onOpenTender={() => setShowTender(true)}
                 onOpenComplex={() => setShowComplex(true)}
                 onOpenLandScout={() => setShowLandScout(true)}
+                onOpenLandScanner={() => setShowLandScanner(true)}
                 onOpenOptimizer={() => setShowOptimizer(true)}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenZadarPermits={() => setShowZadarPermits(true)}
@@ -1723,6 +1740,7 @@ export function App() {
           onOpenCostInflation={() => setShowCostInflation(true)}
           onOpenBankDossier={() => setShowBankDossier(true)}
           onOpenLandScout={() => setShowLandScout(true)}
+          onOpenLandScanner={() => setShowLandScanner(true)}
           onOpenOptimizer={() => setShowOptimizer(true)}
           onOpenCompare={() => {
             setCompareInitialB(null);
@@ -2124,6 +2142,24 @@ export function App() {
           config={config}
           onApplySolarEv={(solarEv) => handleUpdateConfig({ solarEv })}
           onClose={() => setShowSolarRoi(false)}
+        />
+      )}
+
+      {/* ZADAR / HR LAND SCANNER — AUTOMATIC VACANT PARCEL HUNTER & ROI RANKER */}
+      {showLandScanner && (
+        <LandScannerModal
+          onLoadParcelTo3D={(nextCfg, zone, openAdvisor) => {
+            setZadarZone(zone);
+            setConfig(structuredClone(nextCfg));
+            setActiveSavedId(null);
+            setCurrentPhase(8);
+            setShowLandScanner(false);
+            setMobilePane('viewport');
+            if (openAdvisor) {
+              setShowParcelAdvisor(true);
+            }
+          }}
+          onClose={() => setShowLandScanner(false)}
         />
       )}
 

@@ -15,6 +15,7 @@ import {
   Landmark,
   Layers,
   Mountain,
+  Radar,
   Scale,
   Scissors,
   ShieldAlert,
@@ -85,6 +86,7 @@ interface EngineeringDashboardProps {
   onOpenTender?: () => void;
   onOpenComplex?: () => void;
   onOpenLandScout?: () => void;
+  onOpenLandScanner?: () => void;
   onOpenOptimizer?: () => void;
   onOpenSolarRoi?: () => void;
   onOpenZadarPermits?: () => void;
@@ -135,6 +137,7 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
   onOpenTender,
   onOpenComplex,
   onOpenLandScout,
+  onOpenLandScanner,
   onOpenOptimizer,
   onOpenSolarRoi,
   onOpenZadarPermits,
@@ -1209,6 +1212,20 @@ export const EngineeringDashboard: React.FC<EngineeringDashboardProps> = ({
                         Vrh: -{Math.round(cashflowPreview.peakCapitalRequiredEur / 1000)} k€ (Mj.{cashflowPreview.peakCapitalMonthIndex})
                       </span>
                     </div>
+                  </button>
+                )}
+
+                {onOpenLandScanner && (
+                  <button
+                    type="button"
+                    onClick={onOpenLandScanner}
+                    className="w-full py-2 px-3 rounded-[4px] bg-[#D4522E]/[0.11] hover:bg-[#D4522E]/[0.18] border border-[#D4522E]/40 text-[#141413] text-xs font-semibold flex items-center justify-between transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Radar className="w-3.5 h-3.5 text-[#D4522E]" />
+                      Zadar / HR Land Scanner (Lovac na parcele)
+                    </span>
+                    <span className="font-mono text-[10px] text-[#D4522E]">Z</span>
                   </button>
                 )}
 
