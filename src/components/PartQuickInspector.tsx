@@ -116,7 +116,25 @@ export const PART_META: Record<PickablePartId, { title: string; phase: number }>
   chimney: { title: 'Dimnjak i kamin', phase: 5 },
 };
 
-const ROOM_FLOOR_OPTIONS: Array<{ id: RoomFloorFinishId; label: string; desc: string; swatch: string }> = [
+const RAILING_OPTIONS: Array<{ id: BalconyRailingId; label: string; desc: string }> = [
+  { id: 'glass', label: 'Staklena VSG', desc: 'Kaljeno laminirano staklo 8+8 mm' },
+  { id: 'alu_slats', label: 'ALU letvice', desc: 'Horizontalne antracit lamele' },
+  { id: 'solid_wall', label: 'Puni zid / AB', desc: 'Ožbukani parapet + kamena kapa' },
+  { id: 'steel_bars', label: 'Čelična rešetka', desc: 'Vertikalne crne šipke RAL 9005' },
+];
+
+const FENCE_OPTIONS: Array<{ id: MediterraneanFenceStyle; label: string; desc: string }> = [
+  { id: 'dry_stone', label: 'Zadarski suhozid', desc: 'Puni benkovački kamen + kapa' },
+  { id: 'dry_stone_alu', label: 'Suhozid + ALU', desc: 'Kameni sokl + antracit lamele' },
+  { id: 'modern_alu', label: 'Moderna ALU', desc: 'Betonski sokl + antracit letvice' },
+];
+
+const ROOM_FLOOR_OPTIONS: Array<{
+  id: RoomFloorFinishId;
+  label: string;
+  desc: string;
+  swatch: string;
+}> = [
   { id: 'oak_parquet', label: 'Hrastov parket', desc: 'Troslojni četkani hrast', swatch: '#b88e5c' },
   { id: 'travertine', label: 'Travertin kamen', desc: 'Mediteranski brušeni kamen', swatch: '#e5dac6' },
   { id: 'microcement', label: 'Mikrocement', desc: 'Bešavni moderni pod', swatch: '#b9b6ae' },
@@ -135,26 +153,6 @@ const CHIMNEY_CLADDING_OPTIONS: Array<{ id: ChimneyCladdingId; label: string; de
   { id: 'anthracite', label: 'Antracit lim', desc: 'Tamnosivi aluminijski opšav' },
   { id: 'stone', label: 'Benkovački kamen', desc: 'Klesani dalmatinski kamen' },
   { id: 'plaster', label: 'Fasadna žbuka', desc: 'U boji glavne fasade' },
-];
-
-const DEFAULT_NIGHT_LIGHTING: NightLightingConfig = {
-  kelvin: 2700,
-  facadeLed: true,
-  poolLed: true,
-  gardenBollards: true,
-};
-
-const RAILING_OPTIONS: Array<{ id: BalconyRailingId; label: string; desc: string }> = [
-  { id: 'glass', label: 'Staklena VSG', desc: 'Kaljeno laminirano staklo 8+8 mm' },
-  { id: 'alu_slats', label: 'ALU letvice', desc: 'Horizontalne antracit lamele' },
-  { id: 'solid_wall', label: 'Puni zid / AB', desc: 'Ožbukani parapet + kamena kapa' },
-  { id: 'steel_bars', label: 'Čelična rešetka', desc: 'Vertikalne crne šipke RAL 9005' },
-];
-
-const FENCE_OPTIONS: Array<{ id: MediterraneanFenceStyle; label: string; desc: string }> = [
-  { id: 'dry_stone', label: 'Zadarski suhozid', desc: 'Puni benkovački kamen + kapa' },
-  { id: 'dry_stone_alu', label: 'Suhozid + ALU', desc: 'Kameni sokl + antracit lamele' },
-  { id: 'modern_alu', label: 'Moderna ALU', desc: 'Betonski sokl + antracit letvice' },
 ];
 
 const DEFAULT_MED_GARDEN: MediterraneanGardenConfig = {
@@ -179,6 +177,28 @@ const DEFAULT_SOLAR_EV: SolarEvConfig = {
   includeFzoeuSubsidy: true,
 };
 
+const DEFAULT_NIGHT_LIGHTING: NightLightingConfig = {
+  kelvin: 2700,
+  facadeLed: true,
+  poolLed: true,
+  gardenBollards: true,
+};
+
+// Unified Porsche Obsidian Studio styles — immune to dark/light CSS override clashes!
+const PANEL_SHELL =
+  'bg-[#10131A]/95 backdrop-blur-xl border border-white/14 text-[#F3F4F6] shadow-[0_24px_60px_rgba(0,0,0,0.72)]';
+const SECTION_BOX = 'p-2.5 rounded-[6px] bg-[#161A23] border border-white/10 space-y-2.5';
+const SUB_TEXT = 'text-[#9CA3AF]';
+const SELECT_CLASS =
+  'w-full px-2.5 py-1.5 rounded-[5px] bg-[#1B202C] border border-white/14 text-xs text-[#F3F4F6] cursor-pointer focus:outline-none focus:border-[#E05A2B]';
+const OPTION_CLASS = 'bg-[#141821] text-[#F3F4F6]';
+const BTN_IDLE =
+  'bg-[#1D222F] hover:bg-[#262D3D] border-white/12 text-[#F3F4F6] hover:border-white/28';
+const BTN_ACTIVE_ACCENT = 'bg-[#E05A2B] border-[#E05A2B] text-white font-semibold';
+const BTN_ACTIVE_LIGHT = 'bg-[#F3F4F6] border-[#F3F4F6] text-[#10131A] font-semibold';
+const BTN_DANGER =
+  'w-full py-1.5 px-2.5 rounded-[5px] border border-red-400/35 bg-red-500/12 hover:bg-red-500/22 text-red-300 text-[11px] font-medium flex items-center justify-between cursor-pointer transition';
+
 export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   part,
   targetId,
@@ -189,7 +209,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   config,
   structural,
   physics,
-  isDarkStage,
   onUpdateConfig,
   onToggleNightLed,
   onSelectOpeningId,
@@ -199,11 +218,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   onClose,
 }) => {
   const meta = PART_META[part];
-  const dockClass = isDarkStage ? 'spatial-dock-dark text-white' : 'spatial-dock text-[#141413]';
-  const subText = isDarkStage ? 'text-white/60' : 'text-[#6B6A64]';
-  const selectClass = isDarkStage
-    ? 'w-full px-2.5 py-1.5 rounded-[4px] bg-white/10 border border-white/15 text-xs text-white cursor-pointer'
-    : 'w-full px-2.5 py-1.5 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-xs text-[#141413] cursor-pointer';
 
   const selectedOpening =
     part === 'window' && targetId
@@ -218,7 +232,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       ? config.lengthM
       : config.widthM;
 
-  // Porsche-style live price deltas (+€ / -€) computed only for active part!
   const openingKindDeltas = useMemo(() => {
     if (part !== 'window' || !selectedOpening) return null;
     const kinds: OpeningKind[] = ['window', 'sliding_wall', 'balcony_door', 'entrance_door'];
@@ -356,7 +369,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       case 'velux':
         return `Aktivno ${config.veluxCount} kom · krovni prozori na južnoj plohi`;
       case 'chimney':
-        return `Schiedel dimnjak + kamin · obloga: ${CHIMNEY_CLADDING_OPTIONS.find((c) => c.id === (config.chimneyCladding ?? 'anthracite'))?.label ?? 'Antracit'}`;
+        return `Schiedel dimnjak + kamin · ${CHIMNEY_CLADDING_OPTIONS.find((c) => c.id === (config.chimneyCladding ?? 'anthracite'))?.label ?? 'Antracit'}`;
     }
   })();
 
@@ -410,17 +423,19 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
   return (
     <div
-      className={`absolute top-14 left-4 z-20 w-[min(92vw,348px)] max-h-[calc(100vh-116px)] overflow-y-auto rounded-[6px] p-4 space-y-3 ${dockClass}`}
+      className={`absolute top-[86px] left-4 z-20 w-[min(92vw,344px)] max-h-[calc(100%-174px)] overflow-y-auto rounded-[8px] p-3.5 space-y-2.5 ${PANEL_SHELL}`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       {/* Header with Camera Focus & Reset */}
-      <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-current/10">
+      <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
         <div className="min-w-0">
-          <div className="text-[9.5px] font-mono uppercase tracking-[0.11em] text-[#E05A2B] font-semibold">
+          <div className="text-[9.5px] font-mono uppercase tracking-[0.11em] text-[#E8663A] font-semibold">
             3D Odabir · Faza 0{meta.phase}
           </div>
-          <div className="text-[13.5px] font-semibold leading-snug mt-0.5 truncate">{headerTitle}</div>
-          <div className={`text-[10.5px] font-mono mt-0.5 ${subText}`}>{metricSummary}</div>
+          <div className="text-[13.5px] font-semibold leading-snug mt-0.5 text-[#F3F4F6] truncate">
+            {headerTitle}
+          </div>
+          <div className={`text-[10.5px] font-mono mt-0.5 ${SUB_TEXT}`}>{metricSummary}</div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {onFocusElement && (
@@ -428,11 +443,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               type="button"
               onClick={onFocusElement}
               title="Približi kameru na odabrani element"
-              className={`p-1.5 rounded-[4px] cursor-pointer transition ${
-                isDarkStage
-                  ? 'hover:bg-white/12 text-white/80 hover:text-[#E05A2B]'
-                  : 'hover:bg-[#141413]/8 text-[#53524D] hover:text-[#B8502A]'
-              }`}
+              className="p-1.5 rounded-[5px] cursor-pointer transition text-white/75 hover:text-[#E8663A] hover:bg-white/10"
             >
               <Focus className="w-3.5 h-3.5" />
             </button>
@@ -442,9 +453,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               type="button"
               onClick={onResetCamera}
               title="Vrati puni pogled na objekt"
-              className={`p-1.5 rounded-[4px] cursor-pointer transition ${
-                isDarkStage ? 'hover:bg-white/12 text-white/70' : 'hover:bg-[#141413]/8 text-[#53524D]'
-              }`}
+              className="p-1.5 rounded-[5px] cursor-pointer transition text-white/70 hover:text-white hover:bg-white/10"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -453,9 +462,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
             type="button"
             onClick={onClose}
             title="Zatvori (Esc)"
-            className={`p-1.5 rounded-[4px] cursor-pointer transition ${
-              isDarkStage ? 'hover:bg-white/10 text-white/70' : 'hover:bg-[#141413]/8 text-[#53524D]'
-            }`}
+            className="p-1.5 rounded-[5px] cursor-pointer transition text-white/70 hover:text-white hover:bg-white/10"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -466,27 +473,27 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       <div className="space-y-2.5 text-xs">
         {part === 'foundation' && (
           <>
-            <FieldLabel text="Tip temeljenja" subText={subText}>
+            <FieldLabel text="Tip temeljenja">
               <select
                 value={config.foundationType}
                 onChange={(e) => onUpdateConfig({ foundationType: e.target.value as FoundationTypeId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(FOUNDATION_TYPES).map((f) => (
-                  <option key={f.id} value={f.id} className="text-[#141413] bg-white">
+                  <option key={f.id} value={f.id} className={OPTION_CLASS}>
                     {f.name}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel text="Klasa betona" subText={subText}>
+            <FieldLabel text="Klasa betona">
               <select
                 value={config.concreteClass}
                 onChange={(e) => onUpdateConfig({ concreteClass: e.target.value as ConcreteClassId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(CONCRETE_CLASSES).map((c) => (
-                  <option key={c.id} value={c.id} className="text-[#141413] bg-white">
+                  <option key={c.id} value={c.id} className={OPTION_CLASS}>
                     {c.name}
                   </option>
                 ))}
@@ -497,14 +504,14 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'waterproofing' && (
           <>
-            <FieldLabel text="Hidroizolacija" subText={subText}>
+            <FieldLabel text="Hidroizolacija">
               <select
                 value={config.waterproofing}
                 onChange={(e) => onUpdateConfig({ waterproofing: e.target.value as WaterproofingId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(WATERPROOFINGS).map((w) => (
-                  <option key={w.id} value={w.id} className="text-[#141413] bg-white">
+                  <option key={w.id} value={w.id} className={OPTION_CLASS}>
                     {w.name}
                   </option>
                 ))}
@@ -514,14 +521,13 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               label="Debljina XPS (mm)"
               options={[0, 80, 100, 120, 160, 200]}
               value={config.foundationXpsThicknessMm}
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ foundationXpsThicknessMm: v })}
             />
           </>
         )}
 
         {part === 'wall' && (
-          <FieldLabel text="Nosivi zid (stvarna debljina)" subText={subText}>
+          <FieldLabel text="Nosivi zid (stvarna debljina)">
             <select
               value={config.masonry}
               onChange={(e) => {
@@ -535,10 +541,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 }
                 onUpdateConfig(patch);
               }}
-              className={selectClass}
+              className={SELECT_CLASS}
             >
               {Object.values(MASONRY_CATALOG).map((m) => (
-                <option key={m.id} value={m.id} className="text-[#141413] bg-white">
+                <option key={m.id} value={m.id} className={OPTION_CLASS}>
                   {m.name} ({m.brand})
                 </option>
               ))}
@@ -548,14 +554,14 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'slab' && (
           <>
-            <FieldLabel text="Međukatna konstrukcija" subText={subText}>
+            <FieldLabel text="Međukatna konstrukcija">
               <select
                 value={config.slabType}
                 onChange={(e) => onUpdateConfig({ slabType: e.target.value as SlabTypeId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(SLAB_TYPES).map((s) => (
-                  <option key={s.id} value={s.id} className="text-[#141413] bg-white">
+                  <option key={s.id} value={s.id} className={OPTION_CLASS}>
                     {s.name}
                   </option>
                 ))}
@@ -565,7 +571,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               label="Debljina ploče (mm)"
               options={[160, 180, 200, 220, 240, 260]}
               value={config.slabThicknessMm}
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ slabThicknessMm: v })}
             />
           </>
@@ -573,7 +578,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'roof' && (
           <>
-            <FieldLabel text="Oblik krova" subText={subText}>
+            <FieldLabel text="Oblik krova">
               <select
                 value={config.roofShape}
                 onChange={(e) => {
@@ -592,36 +597,36 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   }
                   onUpdateConfig(patch);
                 }}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(ROOF_SHAPES).map((r) => (
-                  <option key={r.id} value={r.id} className="text-[#141413] bg-white">
+                  <option key={r.id} value={r.id} className={OPTION_CLASS}>
                     {r.name}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel text="Krovni pokrov" subText={subText}>
+            <FieldLabel text="Krovni pokrov">
               <select
                 value={config.roofCovering}
                 onChange={(e) => onUpdateConfig({ roofCovering: e.target.value as RoofCoveringId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(ROOF_COVERINGS).map((rc) => (
-                  <option key={rc.id} value={rc.id} className="text-[#141413] bg-white">
+                  <option key={rc.id} value={rc.id} className={OPTION_CLASS}>
                     {rc.name}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel text="Krovna izolacija" subText={subText}>
+            <FieldLabel text="Krovna izolacija">
               <select
                 value={config.roofInsulation}
                 onChange={(e) => onUpdateConfig({ roofInsulation: e.target.value as RoofInsulationId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(ROOF_INSULATIONS).map((ri) => (
-                  <option key={ri.id} value={ri.id} className="text-[#141413] bg-white">
+                  <option key={ri.id} value={ri.id} className={OPTION_CLASS}>
                     {ri.name}
                   </option>
                 ))}
@@ -631,7 +636,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               label="Debljina krovne izolacije (mm)"
               options={[140, 160, 200, 240, 280, 320]}
               value={config.roofInsulationThicknessMm}
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ roofInsulationThicknessMm: v })}
             />
           </>
@@ -640,23 +644,17 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         {part === 'window' && (
           <>
             {selectedOpening && (
-              <div
-                className={`p-2.5 rounded-[5px] border space-y-2.5 ${
-                  isDarkStage
-                    ? 'bg-white/[0.04] border-[#E05A2B]/40'
-                    : 'bg-[#FAF8F4] border-[#B8502A]/35'
-                }`}
-              >
+              <div className={`${SECTION_BOX} border-[#E05A2B]/35`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#E05A2B] font-semibold">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#E8663A] font-semibold">
                     Zamijeni ovaj otvor
                   </span>
-                  <span className={`text-[10px] font-mono ${subText}`}>
-                    ID #{selectedOpening.id.slice(0, 6)}
+                  <span className={`text-[10px] font-mono ${SUB_TEXT}`}>
+                    #{selectedOpening.id.slice(0, 8)}
                   </span>
                 </div>
 
-                {/* 1-click conversion between Window / Balcony Door / Sliding Wall / Entrance Door + live Porsche price delta */}
+                {/* 1-click conversion with Porsche price deltas */}
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
@@ -683,24 +681,20 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                             ),
                           })
                         }
-                        className={`px-2 py-1.5 rounded-[4px] text-[11px] font-medium transition cursor-pointer border text-left ${
-                          active
-                            ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
-                            : isDarkStage
-                              ? 'border-white/15 text-white/85 hover:border-white/40 bg-white/[0.03]'
-                              : 'border-[#141413]/15 text-[#2E2D2A] hover:border-[#141413]/40 bg-white'
+                        className={`px-2.5 py-1.5 rounded-[5px] text-[11px] font-medium transition cursor-pointer border text-left ${
+                          active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                         }`}
                       >
                         <div className="leading-tight">{label}</div>
                         <div
                           className={`text-[9.5px] font-mono mt-0.5 ${
                             active
-                              ? 'text-white/85'
+                              ? 'text-white/90'
                               : delta > 0
-                                ? 'text-amber-400'
+                                ? 'text-amber-300'
                                 : delta < 0
                                   ? 'text-emerald-400'
-                                  : subText
+                                  : SUB_TEXT
                           }`}
                         >
                           {active ? 'Aktivno' : formatPriceDeltaEur(delta)}
@@ -713,48 +707,46 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 {/* Live Zadar summer solar gain & single-opening cost insight */}
                 {openingSolarInsight && (
                   <div
-                    className={`px-2 py-1.5 rounded-[4px] border text-[10px] space-y-0.5 ${
+                    className={`px-2.5 py-2 rounded-[5px] border text-[10.5px] space-y-0.5 ${
                       openingSolarInsight.summerRisk === 'high'
-                        ? 'border-amber-500/35 bg-amber-500/10'
-                        : isDarkStage
-                          ? 'border-white/10 bg-white/[0.03]'
-                          : 'border-[#141413]/10 bg-white/80'
+                        ? 'border-amber-400/35 bg-amber-500/10'
+                        : 'border-white/10 bg-[#11151E]'
                     }`}
                   >
-                    <div className="flex items-center justify-between font-mono">
-                      <span className="flex items-center gap-1">
-                        <Sun className="w-3 h-3 text-amber-400" />
-                        {openingSolarInsight.totalAreaM2} m² · {openingSolarInsight.peakSummerSolarWM2} W/m²
+                    <div className="flex items-center justify-between font-mono text-[#F3F4F6]">
+                      <span className="flex items-center gap-1.5">
+                        <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>
+                          {openingSolarInsight.totalAreaM2} m² · {openingSolarInsight.peakSummerSolarWM2} W/m²
+                        </span>
                       </span>
-                      <span className="font-semibold">
+                      <span className="font-semibold text-white">
                         ~{openingSolarInsight.estimatedCostEur.toLocaleString('hr-HR')} €
                       </span>
                     </div>
-                    <div className={`leading-snug ${subText}`}>
+                    <div className={`text-[10px] leading-snug ${SUB_TEXT}`}>
                       {openingSolarInsight.recommendation}
                     </div>
                   </div>
                 )}
 
-                {/* Live Eurocode 2 AB Lintel spec + Opening Collision & Tie-Column Clash Warning */}
+                {/* Eurocode 2 AB Lintel spec + Opening Collision & Tie-Column Clash Warning */}
                 {openingStructFit && (
                   <div
-                    className={`px-2 py-1.5 rounded-[4px] border text-[10px] space-y-1 ${
+                    className={`px-2.5 py-2 rounded-[5px] border text-[10px] space-y-1 ${
                       openingStructFit.hasCollision || openingStructFit.hasCornerEncroachment
-                        ? 'border-red-500/45 bg-red-500/12'
+                        ? 'border-red-400/45 bg-red-500/12'
                         : openingStructFit.needsReinforcedBeam
                           ? 'border-sky-400/35 bg-sky-500/10'
-                          : isDarkStage
-                            ? 'border-white/10 bg-white/[0.03]'
-                            : 'border-[#141413]/10 bg-white/80'
+                          : 'border-white/10 bg-[#11151E]'
                     }`}
                   >
-                    <div className="font-mono text-[9.5px] leading-snug">
+                    <div className="font-mono text-[10px] text-[#E5E7EB] leading-snug">
                       {openingStructFit.lintelSpec}
                     </div>
                     {openingStructFit.warnings.map((w, idx) => (
-                      <div key={idx} className="flex items-start gap-1 text-red-400 leading-snug">
-                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                      <div key={idx} className="flex items-start gap-1.5 text-red-300 leading-snug">
+                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5 text-red-400" />
                         <span>{w}</span>
                       </div>
                     ))}
@@ -768,7 +760,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                             }),
                           })
                         }
-                        className="w-full mt-1 py-1 px-2 rounded-[3px] bg-[#E05A2B] hover:bg-[#c94e23] text-white text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition"
+                        className="w-full mt-1 py-1.5 px-2 rounded-[4px] bg-[#E05A2B] hover:bg-[#c94e23] text-white text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition"
                       >
                         <Wand2 className="w-3 h-3" />
                         <span>
@@ -788,7 +780,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     max={100}
                     step={5}
                     unit="%"
-                    isDark={isDarkStage}
                     onChange={(v) =>
                       onUpdateConfig({
                         floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
@@ -800,7 +791,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 )}
 
                 {/* Live per-opening geometry sliders */}
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 pt-0.5">
                   <RangeSlider
                     label="Širina"
                     value={selectedOpening.widthM}
@@ -808,7 +799,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     max={Math.max(2.0, Math.min(5.2, Number((openingWallSpanM - 1.0).toFixed(1))))}
                     step={0.1}
                     unit="m"
-                    isDark={isDarkStage}
                     onChange={(v) =>
                       onUpdateConfig({
                         floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
@@ -824,7 +814,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     max={Math.max(1.8, Number((config.floorHeightM - 0.3).toFixed(1)))}
                     step={0.1}
                     unit="m"
-                    isDark={isDarkStage}
                     onChange={(v) =>
                       onUpdateConfig({
                         floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
@@ -840,7 +829,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     max={1.6}
                     step={0.1}
                     unit="m"
-                    isDark={isDarkStage}
                     onChange={(v) =>
                       onUpdateConfig({
                         floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
@@ -856,7 +844,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     max={88}
                     step={2}
                     unit="%"
-                    isDark={isDarkStage}
                     onChange={(v) =>
                       onUpdateConfig({
                         floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
@@ -867,8 +854,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   />
                 </div>
 
-                {/* Floor scope selector for this opening */}
-                <div className="flex items-center gap-1">
+                {/* Floor scope selector */}
+                <div className="grid grid-cols-3 gap-1 pt-0.5">
                   {(
                     [
                       ['all', 'Sve etaže'],
@@ -888,14 +875,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                             }),
                           })
                         }
-                        className={`flex-1 py-1 rounded-[3px] text-[10px] font-medium transition cursor-pointer border ${
-                          active
-                            ? isDarkStage
-                              ? 'bg-white text-[#141413] border-white font-semibold'
-                              : 'bg-[#141413] text-white border-[#141413] font-semibold'
-                            : isDarkStage
-                              ? 'border-white/15 text-white/70 hover:border-white/40'
-                              : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/40'
+                        className={`py-1.5 rounded-[4px] text-[10.5px] font-medium transition cursor-pointer border ${
+                          active ? BTN_ACTIVE_LIGHT : BTN_IDLE
                         }`}
                       >
                         {lbl}
@@ -904,7 +885,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   })}
                 </div>
 
-                {/* Duplicate adjacent & Mirror onto opposite facade */}
+                {/* Duplicate adjacent & Mirror opposite */}
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -917,13 +898,9 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       onUpdateConfig({ floorplan: res.floorplan });
                       if (res.createdId) onSelectOpeningId?.(res.createdId);
                     }}
-                    className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium flex items-center justify-center gap-1 cursor-pointer transition ${
-                      isDarkStage
-                        ? 'border-white/15 text-white/80 hover:border-white/40 bg-white/[0.03]'
-                        : 'border-[#141413]/15 text-[#2E2D2A] hover:border-[#141413]/40 bg-white'
-                    }`}
+                    className={`py-1.5 px-2 rounded-[5px] border text-[10.5px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition ${BTN_IDLE}`}
                   >
-                    <Copy className="w-3 h-3" />
+                    <Copy className="w-3 h-3 text-[#9CA3AF]" />
                     <span>Dupliciraj pored</span>
                   </button>
                   <button
@@ -933,18 +910,14 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       onUpdateConfig({ floorplan: res.floorplan });
                       if (res.createdId) onSelectOpeningId?.(res.createdId);
                     }}
-                    className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium flex items-center justify-center gap-1 cursor-pointer transition ${
-                      isDarkStage
-                        ? 'border-white/15 text-white/80 hover:border-white/40 bg-white/[0.03]'
-                        : 'border-[#141413]/15 text-[#2E2D2A] hover:border-[#141413]/40 bg-white'
-                    }`}
+                    className={`py-1.5 px-2 rounded-[5px] border text-[10.5px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition ${BTN_IDLE}`}
                   >
-                    <FlipHorizontal2 className="w-3 h-3" />
+                    <FlipHorizontal2 className="w-3 h-3 text-[#9CA3AF]" />
                     <span>Zrcali suprotno</span>
                   </button>
                 </div>
 
-                {/* Close opening completely -> solid wall! */}
+                {/* Close opening completely -> solid wall */}
                 <button
                   type="button"
                   onClick={() => {
@@ -953,14 +926,14 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     });
                     onClose();
                   }}
-                  className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-between cursor-pointer transition"
+                  className={BTN_DANGER}
                 >
                   <span className="flex items-center gap-1.5">
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Zatvori otvor (Puni zid)</span>
                   </span>
                   {openingKindDeltas && (
-                    <span className="font-mono text-[10px]">
+                    <span className="font-mono text-[10px] text-red-200">
                       {formatPriceDeltaEur(openingKindDeltas.closeDelta)}
                     </span>
                   )}
@@ -969,12 +942,12 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
             )}
 
             {/* Global Joinery Color, Profile, Glazing & Shading */}
-            <div className="space-y-2 pt-0.5">
+            <div className="space-y-1.5 pt-0.5">
               <div className="flex items-center justify-between">
-                <span className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+                <span className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                   Boja profila stolarije
                 </span>
-                <span className="text-[10.5px] font-medium">
+                <span className="text-[10.5px] font-medium text-[#F3F4F6]">
                   {WINDOW_COLORS[config.windowColor].name}
                 </span>
               </div>
@@ -987,8 +960,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     onClick={() => onUpdateConfig({ windowColor: wc.id as WindowColorId })}
                     className={`w-7 h-7 rounded-[4px] border cursor-pointer transition ${
                       config.windowColor === wc.id
-                        ? 'ring-2 ring-[#E05A2B] ring-offset-1 ring-offset-transparent border-transparent scale-105'
-                        : 'border-black/25 hover:scale-105'
+                        ? 'ring-2 ring-[#E05A2B] ring-offset-1 ring-offset-[#10131A] border-transparent scale-105'
+                        : 'border-white/20 hover:scale-105'
                     }`}
                     style={{ backgroundColor: wc.hex }}
                   />
@@ -996,45 +969,45 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               </div>
             </div>
 
-            <FieldLabel text="Profil stolarije" subText={subText}>
+            <FieldLabel text="Profil stolarije">
               <select
                 value={config.windowProfile}
                 onChange={(e) => onUpdateConfig({ windowProfile: e.target.value as WindowProfileId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(WINDOW_PROFILES).map((wp) => (
-                  <option key={wp.id} value={wp.id} className="text-[#141413] bg-white">
+                  <option key={wp.id} value={wp.id} className={OPTION_CLASS}>
                     {wp.name} ({wp.material})
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel text="IZO Staklo" subText={subText}>
+            <FieldLabel text="IZO Staklo">
               <select
                 value={config.glazing}
                 onChange={(e) => onUpdateConfig({ glazing: e.target.value as GlazingId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(GLAZINGS).map((g) => (
-                  <option key={g.id} value={g.id} className="text-[#141413] bg-white">
+                  <option key={g.id} value={g.id} className={OPTION_CLASS}>
                     {g.name}
                   </option>
                 ))}
               </select>
             </FieldLabel>
-            <FieldLabel text="Vanjska sjenila" subText={subText}>
+            <FieldLabel text="Vanjska sjenila">
               <select
                 value={config.shading}
                 onChange={(e) => onUpdateConfig({ shading: e.target.value as ShadingId })}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
-                <option value="none" className="text-[#141413] bg-white">
+                <option value="none" className={OPTION_CLASS}>
                   Bez sjenila
                 </option>
-                <option value="alu_shutters" className="text-[#141413] bg-white">
+                <option value="alu_shutters" className={OPTION_CLASS}>
                   ALU rolete u kutiji
                 </option>
-                <option value="raffstore" className="text-[#141413] bg-white">
+                <option value="raffstore" className={OPTION_CLASS}>
                   Raffstore vanjske žaluzine
                 </option>
               </select>
@@ -1051,7 +1024,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 max={100}
                 step={5}
                 unit="%"
-                isDark={isDarkStage}
                 onChange={(v) => onUpdateConfig({ shadingDropRatio: v / 100 })}
               />
             )}
@@ -1061,7 +1033,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         {part === 'railing' && (
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Tip balkonske ograde
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1073,33 +1045,23 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => onUpdateConfig({ balconyRailing: opt.id })}
-                      className={`p-2 rounded-[4px] border text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
-                          : isDarkStage
-                            ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
-                            : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                      className={`p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                        active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] font-semibold leading-tight">{opt.label}</span>
-                      </div>
-                      <div
-                        className={`text-[9.5px] leading-snug mt-0.5 ${
-                          active ? 'text-white/85' : subText
-                        }`}
-                      >
+                      <div className="text-[11px] font-semibold leading-tight">{opt.label}</div>
+                      <div className={`text-[9.5px] leading-snug mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
                         {opt.desc}
                       </div>
                       <div
                         className={`text-[9.5px] font-mono mt-1 ${
                           active
-                            ? 'text-white/90 font-semibold'
+                            ? 'text-white/95 font-semibold'
                             : delta > 0
-                              ? 'text-amber-400'
+                              ? 'text-amber-300'
                               : delta < 0
                                 ? 'text-emerald-400'
-                                : subText
+                                : SUB_TEXT
                         }`}
                       >
                         {active ? 'Aktivno' : formatPriceDeltaEur(delta)}
@@ -1111,10 +1073,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
             </div>
 
             <div className="space-y-1">
-              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Strana balkona
               </div>
-              <div className="flex gap-1">
+              <div className="grid grid-cols-3 gap-1">
                 {(
                   [
                     ['south', 'Jug'],
@@ -1128,14 +1090,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       key={s}
                       type="button"
                       onClick={() => onUpdateConfig({ balconySide: s })}
-                      className={`flex-1 py-1.5 rounded-[3px] text-[11px] font-medium border cursor-pointer transition ${
-                        active
-                          ? isDarkStage
-                            ? 'bg-white text-[#141413] border-white font-semibold'
-                            : 'bg-[#141413] text-white border-[#141413] font-semibold'
-                          : isDarkStage
-                            ? 'border-white/20 text-white/75 hover:border-white/45'
-                            : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/45'
+                      className={`py-1.5 rounded-[4px] text-[11px] font-medium border cursor-pointer transition ${
+                        active ? BTN_ACTIVE_LIGHT : BTN_IDLE
                       }`}
                     >
                       {lbl}
@@ -1152,7 +1108,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               max={2.6}
               step={0.1}
               unit="m"
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ balconyDepthM: v })}
             />
 
@@ -1162,7 +1117,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 onUpdateConfig({ hasBalcony: false });
                 onClose();
               }}
-              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className={`${BTN_DANGER} justify-center gap-1.5`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni balkon s objekta</span>
@@ -1179,7 +1134,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               max={14.0}
               step={0.5}
               unit="m"
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ poolLengthM: v })}
             />
             <RangeSlider
@@ -1189,7 +1143,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               max={6.0}
               step={0.2}
               unit="m"
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ poolWidthM: v })}
             />
             <button
@@ -1198,7 +1151,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 onUpdateConfig({ hasPool: false });
                 onClose();
               }}
-              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className={`${BTN_DANGER} justify-center gap-1.5`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni bazen</span>
@@ -1208,7 +1161,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'pergola' && (
           <div className="space-y-2.5">
-            <p className={`text-[11px] leading-relaxed ${subText}`}>
+            <p className={`text-[11px] leading-relaxed ${SUB_TEXT}`}>
               Bioklimatska aluminijska pergola nad južnom terasom s rotirajućim lamelama za zaštitu od ljetnog sunca u Zadru.
             </p>
             <button
@@ -1217,7 +1170,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 onUpdateConfig({ hasPergola: false });
                 onClose();
               }}
-              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className={`${BTN_DANGER} justify-center gap-1.5`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni pergolu</span>
@@ -1228,10 +1181,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         {part === 'garage' && (
           <div className="space-y-3">
             <div className="space-y-1">
-              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Strana garaže
               </div>
-              <div className="flex gap-1">
+              <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
                     ['west', 'Zapad'],
@@ -1244,14 +1197,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       key={s}
                       type="button"
                       onClick={() => onUpdateConfig({ garageSide: s })}
-                      className={`flex-1 py-1.5 rounded-[3px] text-[11px] font-medium border cursor-pointer transition ${
-                        active
-                          ? isDarkStage
-                            ? 'bg-white text-[#141413] border-white font-semibold'
-                            : 'bg-[#141413] text-white border-[#141413] font-semibold'
-                          : isDarkStage
-                            ? 'border-white/20 text-white/75 hover:border-white/45'
-                            : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/45'
+                      className={`py-1.5 rounded-[4px] text-[11px] font-medium border cursor-pointer transition ${
+                        active ? BTN_ACTIVE_LIGHT : BTN_IDLE
                       }`}
                     >
                       {lbl}
@@ -1267,7 +1214,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               max={6.5}
               step={0.1}
               unit="m"
-              isDark={isDarkStage}
               onChange={(v) => onUpdateConfig({ garageWidthM: v })}
             />
             <button
@@ -1276,7 +1222,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 onUpdateConfig({ hasGarage: false });
                 onClose();
               }}
-              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className={`${BTN_DANGER} justify-center gap-1.5`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni garažu</span>
@@ -1286,7 +1232,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'facade' && (
           <>
-            <FieldLabel text="Fasadna izolacija (ETICS)" subText={subText}>
+            <FieldLabel text="Fasadna izolacija (ETICS)">
               <select
                 value={config.facadeInsulation}
                 onChange={(e) => {
@@ -1301,10 +1247,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                           : config.facadeInsulationThicknessMm,
                   });
                 }}
-                className={selectClass}
+                className={SELECT_CLASS}
               >
                 {Object.values(FACADE_INSULATIONS).map((fi) => (
-                  <option key={fi.id} value={fi.id} className="text-[#141413] bg-white">
+                  <option key={fi.id} value={fi.id} className={OPTION_CLASS}>
                     {fi.name} (Požar {fi.fireClass})
                   </option>
                 ))}
@@ -1315,37 +1261,40 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 label="Debljina fasade (mm)"
                 options={[80, 100, 120, 140, 160, 180, 200]}
                 value={config.facadeInsulationThicknessMm}
-                isDark={isDarkStage}
                 onChange={(v) => onUpdateConfig({ facadeInsulationThicknessMm: v })}
               />
             )}
-            <div className="flex items-center gap-1.5 pt-0.5">
-              {FACADE_COLOR_SWATCHES.map((sw) => (
-                <button
-                  key={sw.hex}
-                  type="button"
-                  title={sw.name}
-                  onClick={() => onUpdateConfig({ facadeColorHex: sw.hex })}
-                  className={`w-6 h-6 rounded-[3px] border cursor-pointer transition ${
-                    config.facadeColorHex.toLowerCase() === sw.hex.toLowerCase()
-                      ? 'ring-2 ring-[#E05A2B] border-transparent'
-                      : 'border-black/20'
-                  }`}
-                  style={{ backgroundColor: sw.hex }}
-                />
-              ))}
+            <div className="space-y-1.5">
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                Boja završne žbuke
+              </div>
+              <div className="flex items-center gap-1.5">
+                {FACADE_COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.hex}
+                    type="button"
+                    title={sw.name}
+                    onClick={() => onUpdateConfig({ facadeColorHex: sw.hex })}
+                    className={`w-6 h-6 rounded-[4px] border cursor-pointer transition ${
+                      config.facadeColorHex.toLowerCase() === sw.hex.toLowerCase()
+                        ? 'ring-2 ring-[#E05A2B] ring-offset-1 ring-offset-[#10131A] border-transparent scale-105'
+                        : 'border-white/20 hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: sw.hex }}
+                  />
+                ))}
+              </div>
             </div>
+
             <button
               type="button"
               onClick={() =>
                 onUpdateConfig({ hasStoneFacadeAccent: !config.hasStoneFacadeAccent })
               }
-              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+              className={`w-full py-1.5 px-2.5 rounded-[5px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
                 config.hasStoneFacadeAccent
-                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
-                  : isDarkStage
-                    ? 'border-white/15 text-white/80 hover:border-white/35'
-                    : 'border-[#141413]/15 text-[#3F3E3A] hover:border-[#141413]/40'
+                  ? 'bg-[#E05A2B]/18 border-[#E05A2B] text-[#FDBA9E]'
+                  : BTN_IDLE
               }`}
             >
               <span>Benkovački kamen (akcent)</span>
@@ -1356,9 +1305,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               </span>
             </button>
 
-            {/* Per-facade Benkovac cut-stone cladding selector */}
-            <div className="space-y-1">
-              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+            <div className="space-y-1.5">
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Kamen po pojedinoj fasadi
               </div>
               <div className="grid grid-cols-4 gap-1">
@@ -1377,17 +1325,11 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       key={s}
                       type="button"
                       onClick={() => {
-                        const next = active
-                          ? list.filter((x) => x !== s)
-                          : [...list, s];
+                        const next = active ? list.filter((x) => x !== s) : [...list, s];
                         onUpdateConfig({ facadeStoneSides: next });
                       }}
-                      className={`py-1 rounded-[3px] text-[10.5px] font-medium border cursor-pointer transition ${
-                        active
-                          ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
-                          : isDarkStage
-                            ? 'border-white/15 text-white/75 hover:border-white/40'
-                            : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/40'
+                      className={`py-1.5 rounded-[4px] text-[10.5px] font-medium border cursor-pointer transition ${
+                        active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                       }`}
                     >
                       {lbl}
@@ -1399,25 +1341,19 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
           </>
         )}
 
-        {/* Click-to-Add New Opening right at the clicked spot on any exterior facade or wall! */}
+        {/* Click-to-Add New Opening right at the clicked spot on any exterior facade or wall */}
         {(part === 'facade' || part === 'wall') && facadeSide && (
-          <div
-            className={`p-2.5 rounded-[5px] border space-y-2 ${
-              isDarkStage
-                ? 'bg-white/[0.04] border-[#E05A2B]/35'
-                : 'bg-[#FAF8F4] border-[#B8502A]/30'
-            }`}
-          >
+          <div className={`${SECTION_BOX} border-[#E05A2B]/35`}>
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-[0.07em] text-[#E05A2B] font-semibold flex items-center gap-1">
+              <span className="text-[10px] font-mono uppercase tracking-[0.07em] text-[#E8663A] font-semibold flex items-center gap-1">
                 <Plus className="w-3 h-3" />
                 Dodaj otvor na ovu točku
               </span>
-              <span className={`text-[10px] font-mono ${subText}`}>
+              <span className={`text-[10px] font-mono ${SUB_TEXT}`}>
                 {Math.round((clickRatio ?? 0.5) * 100)}%
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
                   ['window', '+ Prozor'],
@@ -1429,11 +1365,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   key={k}
                   type="button"
                   onClick={() => handleAddOpeningHere(k)}
-                  className={`py-1.5 px-1.5 rounded-[4px] border text-[10.5px] font-medium cursor-pointer transition ${
-                    isDarkStage
-                      ? 'border-white/20 bg-white/[0.05] text-white hover:border-[#E05A2B] hover:text-[#E05A2B]'
-                      : 'border-[#141413]/15 bg-white text-[#141413] hover:border-[#B8502A] hover:text-[#B8502A]'
-                  }`}
+                  className={`py-1.5 px-1.5 rounded-[5px] border text-[10.5px] font-medium cursor-pointer transition ${BTN_IDLE} hover:border-[#E05A2B] hover:text-[#FDBA9E]`}
                 >
                   {lbl}
                 </button>
@@ -1443,9 +1375,9 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         )}
 
         {part === 'fence' && (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="space-y-1.5">
-              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Stil dvorišne ograde
               </div>
               <div className="space-y-1.5">
@@ -1464,16 +1396,12 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                           },
                         })
                       }
-                      className={`w-full p-2 rounded-[4px] border text-left transition cursor-pointer ${
-                        active
-                          ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
-                          : isDarkStage
-                            ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
-                            : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                      className={`w-full p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                        active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                       }`}
                     >
                       <div className="text-[11px] font-semibold">{opt.label}</div>
-                      <div className={`text-[9.5px] ${active ? 'text-white/85' : subText}`}>
+                      <div className={`text-[9.5px] ${active ? 'text-white/85' : SUB_TEXT}`}>
                         {opt.desc}
                       </div>
                     </button>
@@ -1493,12 +1421,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     },
                   })
                 }
-                className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium cursor-pointer transition ${
+                className={`py-1.5 px-2 rounded-[5px] border text-[10.5px] font-medium cursor-pointer transition ${
                   activeGarden.hasSlidingGate
-                    ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
-                    : isDarkStage
-                      ? 'border-white/15 text-white/75'
-                      : 'border-[#141413]/15 text-[#53524D]'
+                    ? 'bg-[#E05A2B]/18 border-[#E05A2B] text-[#FDBA9E]'
+                    : BTN_IDLE
                 }`}
               >
                 Klizna kapija: {activeGarden.hasSlidingGate ? 'DA' : 'NE'}
@@ -1514,12 +1440,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     },
                   })
                 }
-                className={`py-1.5 px-2 rounded-[4px] border text-[10.5px] font-medium cursor-pointer transition ${
+                className={`py-1.5 px-2 rounded-[5px] border text-[10.5px] font-medium cursor-pointer transition ${
                   activeGarden.gateOpen
-                    ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
-                    : isDarkStage
-                      ? 'border-white/15 text-white/75'
-                      : 'border-[#141413]/15 text-[#53524D]'
+                    ? 'bg-[#E05A2B]/18 border-[#E05A2B] text-[#FDBA9E]'
+                    : BTN_IDLE
                 }`}
               >
                 Kapija: {activeGarden.gateOpen ? 'OTVORENA' : 'ZATVORENA'}
@@ -1536,12 +1460,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   },
                 })
               }
-              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+              className={`w-full py-1.5 px-2.5 rounded-[5px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
                 activeGarden.hasOlivesAndLavender
-                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
-                  : isDarkStage
-                    ? 'border-white/15 text-white/75'
-                    : 'border-[#141413]/15 text-[#53524D]'
+                  ? 'bg-[#E05A2B]/18 border-[#E05A2B] text-[#FDBA9E]'
+                  : BTN_IDLE
               }`}
             >
               <span>Masline i lavanda u dvorištu</span>
@@ -1558,7 +1480,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               label="Snaga elektrane (kWp)"
               options={[5, 8, 10, 12, 15]}
               value={Math.round(activeSolar.pvKwp)}
-              isDark={isDarkStage}
               onChange={(v) =>
                 onUpdateConfig({
                   solarEv: { ...activeSolar, enabled: true, pvKwp: v },
@@ -1569,7 +1490,6 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               label="Baterijski spremnik (kWh)"
               options={[0, 5, 10, 15, 20]}
               value={activeSolar.batteryKwh}
-              isDark={isDarkStage}
               onChange={(v) =>
                 onUpdateConfig({
                   solarEv: { ...activeSolar, enabled: true, batteryKwh: v },
@@ -1587,12 +1507,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   },
                 })
               }
-              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+              className={`w-full py-1.5 px-2.5 rounded-[5px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
                 activeSolar.hasEvCharger
-                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
-                  : isDarkStage
-                    ? 'border-white/15 text-white/75'
-                    : 'border-[#141413]/15 text-[#53524D]'
+                  ? 'bg-[#E05A2B]/18 border-[#E05A2B] text-[#FDBA9E]'
+                  : BTN_IDLE
               }`}
             >
               <span>EV Wallbox punjač (11 kW)</span>
@@ -1604,8 +1522,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         )}
 
         {part === 'kitchen' && (
-          <div className="space-y-2">
-            <p className={`text-[11px] leading-relaxed ${subText}`}>
+          <div className="space-y-2.5">
+            <p className={`text-[11px] leading-relaxed ${SUB_TEXT}`}>
               Vanjska dalmatinska ljetna kuhinja (benkovački komin, roštilj, granitna ploča i sudoper).
             </p>
             <button
@@ -1619,12 +1537,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                   },
                 })
               }
-              className={`w-full py-1.5 px-2.5 rounded-[4px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
+              className={`w-full py-1.5 px-2.5 rounded-[5px] border text-[11px] font-medium cursor-pointer transition flex items-center justify-between ${
                 activeGarden.hasOutdoorShower
-                  ? 'bg-[#E05A2B]/15 border-[#E05A2B] text-[#E05A2B]'
-                  : isDarkStage
-                    ? 'border-white/15 text-white/75'
-                    : 'border-[#141413]/15 text-[#53524D]'
+                  ? 'bg-[#E05A2B]/18 border-[#E05A2B] text-[#FDBA9E]'
+                  : BTN_IDLE
               }`}
             >
               <span>Vanjski solarni tuš uz bazen</span>
@@ -1644,7 +1560,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 });
                 onClose();
               }}
-              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className={`${BTN_DANGER} justify-center gap-1.5`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni ljetnu kuhinju</span>
@@ -1656,7 +1572,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
           <div className="space-y-3">
             {selectedRoom && (
               <div className="space-y-1.5">
-                <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+                <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                   Podna obloga sobe ({selectedRoom.name})
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -1675,22 +1591,18 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                             ),
                           })
                         }
-                        className={`p-2 rounded-[4px] border text-left transition cursor-pointer ${
-                          active
-                            ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
-                            : isDarkStage
-                              ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
-                              : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                        className={`p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                          active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
                           <span
-                            className="w-3 h-3 rounded-[2px] border border-black/20 shrink-0"
+                            className="w-3 h-3 rounded-[2px] border border-black/25 shrink-0"
                             style={{ backgroundColor: opt.swatch }}
                           />
                           <span className="text-[11px] font-semibold leading-tight">{opt.label}</span>
                         </div>
-                        <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/85' : subText}`}>
+                        <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
                           {opt.desc}
                         </div>
                       </button>
@@ -1701,7 +1613,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
             )}
 
             <div className="space-y-1.5">
-              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Boja unutarnjih zidova (interijer)
               </div>
               <div className="flex items-center gap-1.5">
@@ -1713,8 +1625,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     onClick={() => onUpdateConfig({ interiorWallColorHex: sw.hex })}
                     className={`w-7 h-7 rounded-[4px] border cursor-pointer transition ${
                       (config.interiorWallColorHex ?? '#f3f1eb').toLowerCase() === sw.hex.toLowerCase()
-                        ? 'ring-2 ring-[#E05A2B] border-transparent scale-105'
-                        : 'border-black/25 hover:scale-105'
+                        ? 'ring-2 ring-[#E05A2B] ring-offset-1 ring-offset-[#10131A] border-transparent scale-105'
+                        : 'border-white/25 hover:scale-105'
                     }`}
                     style={{ backgroundColor: sw.hex }}
                   />
@@ -1726,7 +1638,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'velux' && (
           <div className="space-y-2.5">
-            <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+            <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
               Broj krovnih prozora (Velux)
             </div>
             <div className="grid grid-cols-4 gap-1.5">
@@ -1741,24 +1653,20 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                       onUpdateConfig({ veluxCount: cnt });
                       if (cnt === 0) onClose();
                     }}
-                    className={`py-2 px-1 rounded-[4px] border text-center cursor-pointer transition ${
-                      active
-                        ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
-                        : isDarkStage
-                          ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
-                          : 'border-[#141413]/15 bg-white text-[#141413] hover:border-[#141413]/40'
+                    className={`py-2 px-1 rounded-[5px] border text-center cursor-pointer transition ${
+                      active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                     }`}
                   >
                     <div className="text-xs font-mono">{cnt === 0 ? 'Bez' : `${cnt}×`}</div>
                     <div
                       className={`text-[9px] font-mono mt-0.5 ${
                         active
-                          ? 'text-white/85'
+                          ? 'text-white/90'
                           : delta > 0
-                            ? 'text-amber-400'
+                            ? 'text-amber-300'
                             : delta < 0
                               ? 'text-emerald-400'
-                              : subText
+                              : SUB_TEXT
                       }`}
                     >
                       {active ? 'Akt.' : formatPriceDeltaEur(delta)}
@@ -1772,7 +1680,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'chimney' && (
           <div className="space-y-2.5">
-            <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+            <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
               Obloga dimnjaka iznad krova
             </div>
             <div className="space-y-1.5">
@@ -1783,16 +1691,12 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onUpdateConfig({ chimneyCladding: opt.id })}
-                    className={`w-full p-2 rounded-[4px] border text-left transition cursor-pointer ${
-                      active
-                        ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
-                        : isDarkStage
-                          ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
-                          : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                    className={`w-full p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                      active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                     }`}
                   >
                     <div className="text-[11px] font-semibold">{opt.label}</div>
-                    <div className={`text-[9.5px] ${active ? 'text-white/85' : subText}`}>
+                    <div className={`text-[9.5px] ${active ? 'text-white/85' : SUB_TEXT}`}>
                       {opt.desc}
                     </div>
                   </button>
@@ -1805,7 +1709,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 onUpdateConfig({ hasChimney: false });
                 onClose();
               }}
-              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+              className={`${BTN_DANGER} justify-center gap-1.5`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni dimnjak i kamin</span>
@@ -1813,30 +1717,22 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
           </div>
         )}
 
-        {/* Night LED Lighting Zone & Kelvin Controls (accessible on Facade, Pool & Fence!) */}
+        {/* Night LED Lighting Zone & Kelvin Controls */}
         {(part === 'facade' || part === 'pool' || part === 'fence') && (
-          <div
-            className={`p-2.5 rounded-[5px] border space-y-2 ${
-              isDarkStage
-                ? 'bg-white/[0.03] border-white/12'
-                : 'bg-[#F8F6F1] border-[#141413]/12'
-            }`}
-          >
+          <div className={SECTION_BOX}>
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono uppercase tracking-[0.07em] font-semibold flex items-center gap-1 text-amber-400">
-                <Lightbulb className="w-3 h-3" />
+              <span className="text-[10px] font-mono uppercase tracking-[0.07em] font-semibold flex items-center gap-1.5 text-amber-300">
+                <Lightbulb className="w-3.5 h-3.5" />
                 Noćna LED rasvjeta & Kelvin
               </span>
               {onToggleNightLed && (
                 <button
                   type="button"
                   onClick={onToggleNightLed}
-                  className={`px-2 py-0.5 rounded-[3px] text-[9.5px] font-mono cursor-pointer border transition ${
+                  className={`px-2 py-0.5 rounded-[4px] text-[9.5px] font-mono cursor-pointer border transition ${
                     isNightLed
-                      ? 'bg-amber-400/20 border-amber-400 text-amber-300'
-                      : isDarkStage
-                        ? 'border-white/20 text-white/70 hover:border-white/50'
-                        : 'border-[#141413]/20 text-[#53524D] hover:border-[#141413]/50'
+                      ? 'bg-amber-400/20 border-amber-400 text-amber-200 font-semibold'
+                      : BTN_IDLE
                   }`}
                 >
                   {isNightLed ? 'NOĆ UKLJ.' : 'UPALI NOĆ'}
@@ -1861,12 +1757,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                         nightLighting: { ...activeNightLighting, kelvin: k },
                       })
                     }
-                    className={`py-1 px-1 rounded-[3px] text-[9.5px] font-medium border cursor-pointer transition ${
-                      active
-                        ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
-                        : isDarkStage
-                          ? 'border-white/15 text-white/75 hover:border-white/40'
-                          : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/40'
+                    className={`py-1.5 px-1 rounded-[4px] text-[9.5px] font-medium border cursor-pointer transition ${
+                      active ? BTN_ACTIVE_ACCENT : BTN_IDLE
                     }`}
                   >
                     {lbl}
@@ -1895,12 +1787,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                         },
                       })
                     }
-                    className={`py-1 rounded-[3px] text-[10px] font-medium border cursor-pointer transition ${
+                    className={`py-1.5 rounded-[4px] text-[10px] font-medium border cursor-pointer transition ${
                       on
-                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
-                        : isDarkStage
-                          ? 'border-white/15 text-white/50'
-                          : 'border-[#141413]/15 text-[#7A7972]'
+                        ? 'bg-amber-500/18 border-amber-400/60 text-amber-200'
+                        : 'bg-[#1A1F2B] border-white/10 text-[#7A8191]'
                     }`}
                   >
                     {lbl}: {on ? 'DA' : 'NE'}
@@ -1912,14 +1802,14 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         )}
 
         {part === 'hvac' && (
-          <FieldLabel text="Sustav grijanja i OIE" subText={subText}>
+          <FieldLabel text="Sustav grijanja i OIE">
             <select
               value={config.hvacSystem}
               onChange={(e) => onUpdateConfig({ hvacSystem: e.target.value as HvacSystemId })}
-              className={selectClass}
+              className={SELECT_CLASS}
             >
               {Object.values(HVAC_SYSTEMS).map((hv) => (
-                <option key={hv.id} value={hv.id} className="text-[#141413] bg-white">
+                <option key={hv.id} value={hv.id} className={OPTION_CLASS}>
                   {hv.name}
                 </option>
               ))}
@@ -1930,16 +1820,15 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
       {/* Footer jump to full phase */}
       <button
+        type="button"
         onClick={() => {
           onOpenFullPhase(meta.phase);
           onClose();
         }}
-        className={`w-full pt-2.5 border-t border-current/10 flex items-center justify-between text-[11px] font-medium cursor-pointer transition ${
-          isDarkStage ? 'text-white/80 hover:text-white' : 'text-[#53524D] hover:text-[#141413]'
-        }`}
+        className="w-full pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-medium cursor-pointer transition text-white/80 hover:text-white"
       >
         <span>Otvori sve opcije Faze 0{meta.phase}</span>
-        <ArrowUpRight className="w-3.5 h-3.5 text-[#B8502A]" />
+        <ArrowUpRight className="w-3.5 h-3.5 text-[#E8663A]" />
       </button>
     </div>
   );
@@ -1947,11 +1836,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
 const FieldLabel: React.FC<{
   text: string;
-  subText: string;
   children: React.ReactNode;
-}> = ({ text, subText, children }) => (
+}> = ({ text, children }) => (
   <label className="block space-y-1">
-    <span className={`text-[10px] uppercase tracking-[0.07em] block ${subText}`}>{text}</span>
+    <span className={`text-[10px] uppercase tracking-[0.07em] block ${SUB_TEXT}`}>{text}</span>
     {children}
   </label>
 );
@@ -1960,13 +1848,10 @@ const QuickPills: React.FC<{
   label: string;
   options: number[];
   value: number;
-  isDark: boolean;
   onChange: (v: number) => void;
-}> = ({ label, options, value, isDark, onChange }) => (
-  <div className="space-y-1">
-    <div className={`text-[10px] uppercase tracking-[0.07em] ${isDark ? 'text-white/60' : 'text-[#6B6A64]'}`}>
-      {label}
-    </div>
+}> = ({ label, options, value, onChange }) => (
+  <div className="space-y-1.5">
+    <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>{label}</div>
     <div className="flex flex-wrap gap-1">
       {options.map((opt) => {
         const active = value === opt;
@@ -1975,14 +1860,8 @@ const QuickPills: React.FC<{
             key={opt}
             type="button"
             onClick={() => onChange(opt)}
-            className={`px-2 py-1 rounded-[3px] text-[10.5px] font-mono transition cursor-pointer border ${
-              active
-                ? isDark
-                  ? 'bg-white text-[#141413] border-white font-semibold'
-                  : 'bg-[#141413] text-[#F6F5F1] border-[#141413] font-semibold'
-                : isDark
-                  ? 'border-white/20 text-white/80 hover:border-white/50'
-                  : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/45'
+            className={`px-2 py-1 rounded-[4px] text-[10.5px] font-mono transition cursor-pointer border ${
+              active ? BTN_ACTIVE_LIGHT : BTN_IDLE
             }`}
           >
             {opt}
@@ -2000,15 +1879,12 @@ const RangeSlider: React.FC<{
   max: number;
   step: number;
   unit: string;
-  isDark: boolean;
   onChange: (v: number) => void;
-}> = ({ label, value, min, max, step, unit, isDark, onChange }) => (
-  <label className="block space-y-1">
+}> = ({ label, value, min, max, step, unit, onChange }) => (
+  <label className="block space-y-1.5">
     <div className="flex items-center justify-between text-[10px]">
-      <span className={`uppercase tracking-[0.06em] ${isDark ? 'text-white/60' : 'text-[#6B6A64]'}`}>
-        {label}
-      </span>
-      <span className="font-mono font-semibold">
+      <span className={`uppercase tracking-[0.06em] ${SUB_TEXT}`}>{label}</span>
+      <span className="font-mono font-semibold text-[#F3F4F6]">
         {step < 1 ? value.toFixed(1) : value} {unit}
       </span>
     </div>
@@ -2019,7 +1895,7 @@ const RangeSlider: React.FC<{
       step={step}
       value={Math.min(max, Math.max(min, value))}
       onChange={(e) => onChange(parseFloat(e.target.value))}
-      className="w-full accent-[#E05A2B] h-1.5 cursor-pointer"
+      className="slider-dark w-full cursor-pointer"
     />
   </label>
 );
