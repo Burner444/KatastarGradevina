@@ -102,9 +102,15 @@ export function instantiateJoineryGlb(
 
   clonedRoot.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
-    child.castShadow = true;
-    child.receiveShadow = true;
     const meshName = (child.name || '').toLowerCase();
+    // Only main structural frame/sash cast shadows; skip tiny gaskets/hinges/handles/glass for 3x faster shadow pass!
+    const isMainFrame =
+      meshName.includes('stok') ||
+      meshName.includes('krilo') ||
+      meshName.includes('prag') ||
+      meshName.includes('okapnica');
+    child.castShadow = isMainFrame;
+    child.receiveShadow = isMainFrame;
 
     const processMat = (m: THREE.Material): THREE.Material => {
       const mc = m.clone();

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useDeferredValue, useMemo } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -218,6 +218,8 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   onClose,
 }) => {
   const meta = PART_META[part];
+  // Defer heavy multi-BOM price delta comparisons while dragging sliders so 3D & UI stay butter-smooth!
+  const deferredCfg = useDeferredValue(config);
 
   const selectedOpening =
     part === 'window' && targetId
@@ -233,7 +235,15 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       : config.widthM;
 
   const openingKindDeltas = useMemo(() => {
-    if (part !== 'window' || !selectedOpening) return null;
+    const defOpening =
+      part === 'window' && targetId
+        ? deferredCfg.floorplan.openings.find((o) => o.id === targetId)
+        : undefined;
+    if (!defOpening) return null;
+    const defSpan =
+      defOpening.side === 'south' || defOpening.side === 'north'
+        ? deferredCfg.widthM
+        : deferredCfg.lengthM;
     const kinds: OpeningKind[] = ['window', 'sliding_wall', 'balcony_door', 'entrance_door'];
     const map: Record<OpeningKind, number> = {
       window: 0,
@@ -242,24 +252,24 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       entrance_door: 0,
     };
     for (const k of kinds) {
-      if (k === selectedOpening.kind) {
+      if (k === defOpening.kind) {
         map[k] = 0;
       } else {
         const nextFp = convertOpeningKind(
-          config.floorplan,
-          selectedOpening.id,
+          deferredCfg.floorplan,
+          defOpening.id,
           k,
-          openingWallSpanM,
-          config.floorHeightM,
+          defSpan,
+          deferredCfg.floorHeightM,
         );
-        map[k] = computeConfigPriceDeltaEur(config, structural, { floorplan: nextFp });
+        map[k] = computeConfigPriceDeltaEur(deferredCfg, structural, { floorplan: nextFp });
       }
     }
-    const closeDelta = computeConfigPriceDeltaEur(config, structural, {
-      floorplan: closeOpeningById(config.floorplan, selectedOpening.id),
+    const closeDelta = computeConfigPriceDeltaEur(deferredCfg, structural, {
+      floorplan: closeOpeningById(deferredCfg.floorplan, defOpening.id),
     });
     return { map, closeDelta };
-  }, [part, selectedOpening, config, structural, openingWallSpanM]);
+  }, [part, targetId, deferredCfg, structural]);
 
   const openingSolarInsight = useMemo(() => {
     if (part !== 'window' || !selectedOpening) return null;
@@ -286,12 +296,12 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
     const out: Record<number, number> = {};
     for (const c of [0, 2, 4, 6]) {
       out[c] =
-        c === config.veluxCount
+        c === deferredCfg.veluxCount
           ? 0
-          : computeConfigPriceDeltaEur(config, structural, { veluxCount: c });
+          : computeConfigPriceDeltaEur(deferredCfg, structural, { veluxCount: c });
     }
     return out;
-  }, [part, config, structural]);
+  }, [part, deferredCfg, structural]);
 
   const railingDeltas = useMemo(() => {
     if (part !== 'railing') return null;
@@ -301,22 +311,22 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       solid_wall: 0,
       steel_bars: 0,
     };
-    const cur = config.balconyRailing ?? 'glass';
+    const cur = deferredCfg.balconyRailing ?? 'glass';
     for (const opt of RAILING_OPTIONS) {
       out[opt.id] =
         opt.id === cur
           ? 0
-          : computeConfigPriceDeltaEur(config, structural, { balconyRailing: opt.id });
+          : computeConfigPriceDeltaEur(deferredCfg, structural, { balconyRailing: opt.id });
     }
     return out;
-  }, [part, config, structural]);
+  }, [part, deferredCfg, structural]);
 
   const stoneAccentDelta = useMemo(() => {
     if (part !== 'facade') return 0;
-    return computeConfigPriceDeltaEur(config, structural, {
-      hasStoneFacadeAccent: !config.hasStoneFacadeAccent,
+    return computeConfigPriceDeltaEur(deferredCfg, structural, {
+      hasStoneFacadeAccent: !deferredCfg.hasStoneFacadeAccent,
     });
-  }, [part, config, structural]);
+  }, [part, deferredCfg, structural]);
 
   const metricSummary = (() => {
     switch (part) {

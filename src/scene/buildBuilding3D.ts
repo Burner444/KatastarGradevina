@@ -449,19 +449,15 @@ export function buildBuildingScene(
         transparent: false,
       })
     : trackMat(
-        new THREE.MeshPhysicalMaterial({
+        new THREE.MeshStandardMaterial({
           color: new THREE.Color(isNightLed ? '#ffdaa0' : glazing.tintHex),
           emissive: new THREE.Color(isNightLed ? '#ffad47' : '#000000'),
           emissiveIntensity: isNightLed ? 0.82 : 0,
           transparent: true,
-          opacity: isXray ? 0.12 : isNightLed ? 0.8 : 0.34,
-          roughness: 0.03,
-          metalness: isNightLed ? 0.06 : 0.18,
-          reflectivity: 0.98,
-          ior: 1.52,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.03,
-          envMapIntensity: isNightLed ? 1.15 : 2.45,
+          opacity: isXray ? 0.12 : isNightLed ? 0.8 : 0.36,
+          roughness: 0.05,
+          metalness: isNightLed ? 0.08 : 0.22,
+          envMapIntensity: isNightLed ? 1.1 : 2.15,
           side: THREE.DoubleSide,
           clippingPlanes: activeClips,
         }),

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -233,7 +233,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
     return typeof window !== 'undefined' && window.innerWidth < 768 ? 'eco' : 'standard';
   });
-  const [liveFps, setLiveFps] = useState<number>(60);
+  const fpsTextRef = useRef<HTMLSpanElement | null>(null);
+  const fpsDotRef = useRef<HTMLSpanElement | null>(null);
+  const lastHoverRaycastRef = useRef<number>(0);
+  const deferredConfig = useDeferredValue(config);
   const [gpuLabel, setGpuLabel] = useState<string>('WebGL GPU');
   const [xrayMepMetrics, setXrayMepMetrics] = useState<XrayMepMetrics | null>(null);
   renderQualityRef.current = renderQuality;
@@ -727,9 +730,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const composer = new EffectComposer(renderer);
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight)),
-      0.34,
-      0.55,
+      new THREE.Vector2(
+        Math.max(1, Math.floor(container.clientWidth / 2)),
+        Math.max(1, Math.floor(container.clientHeight / 2)),
+      ),
+      0.32,
+      0.5,
       0.86,
     );
     const outputPass = new OutputPass();
@@ -747,7 +753,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       cameraRef.current.updateProjectionMatrix();
       rendererRef.current.setSize(w, h);
       composerRef.current?.setSize(w, h);
-      bloomPassRef.current?.resolution.set(w, h);
+      bloomPassRef.current?.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
     });
     resizeObserver.observe(container);
 
@@ -760,11 +766,23 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      // Pause WebGL rendering when browser tab is hidden to save GPU/battery
+      if (document.hidden) {
+        clock.getDelta();
+        return;
+      }
       fpsFrames++;
       const nowPerf = performance.now();
-      if (nowPerf - fpsLastSample >= 550) {
-        const measured = Math.round((fpsFrames * 1000) / (nowPerf - fpsLastSample));
-        setLiveFps(Math.min(240, Math.max(1, measured)));
+      if (nowPerf - fpsLastSample >= 650) {
+        const measured = Math.min(240, Math.max(1, Math.round((fpsFrames * 1000) / (nowPerf - fpsLastSample))));
+        if (fpsTextRef.current) {
+          fpsTextRef.current.textContent = `${measured} FPS`;
+        }
+        if (fpsDotRef.current) {
+          fpsDotRef.current.className = `w-1.5 h-1.5 rounded-full ${
+            measured >= 50 ? 'bg-[#1B6B40]' : measured >= 30 ? 'bg-[#D9825B]' : 'bg-[#B42318]'
+          }`;
+        }
         fpsFrames = 0;
         fpsLastSample = nowPerf;
       }
@@ -845,13 +863,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             sp.scale.set(s, s, s);
           });
           renderer.shadowMap.needsUpdate = true;
-        } else {
-          h.floorGroups.forEach((fg) => {
+        } else if (Math.abs(h.roofGroup.position.x) > 1e-4 || Math.abs(h.roofGroup.position.z) > 1e-4) {
+          for (let i = 0; i < h.floorGroups.length; i++) {
+            const fg = h.floorGroups[i];
             fg.position.x *= 0.82;
             fg.position.z *= 0.82;
-          });
+          }
           h.roofGroup.position.x *= 0.82;
           h.roofGroup.position.z *= 0.82;
+          if (Math.abs(h.roofGroup.position.x) <= 1e-4 && Math.abs(h.roofGroup.position.z) <= 1e-4) {
+            for (let i = 0; i < h.floorGroups.length; i++) {
+              h.floorGroups[i].position.x = 0;
+              h.floorGroups[i].position.z = 0;
+            }
+            h.roofGroup.position.x = 0;
+            h.roofGroup.position.z = 0;
+          }
         }
 
         if (insp.viewMode === 'simulation' && insp.simulation === 'wind') {
@@ -888,7 +915,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const useArchVizBloom =
         renderQualityRef.current !== 'eco' &&
         insp.viewMode === 'realistic' &&
-        (Boolean(insp.nightMode) || insp.sunHour >= 17.5 || insp.sunHour <= 7.5);
+        (Boolean(insp.nightMode) ||
+          (renderQualityRef.current === 'ultra' && (insp.sunHour >= 17.8 || insp.sunHour <= 7.2)));
 
       if (useArchVizBloom && composerRef.current && bloomPassRef.current) {
         bloomPassRef.current.strength = insp.nightMode ? 0.36 : 0.16;
@@ -1075,7 +1103,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const activePlanes = [clipPlaneYRef.current, clipPlaneXRef.current];
     const built = buildBuildingScene(
-      config,
+      deferredConfig,
       structural,
       physics,
       visiblePhase,
@@ -1084,11 +1112,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     );
 
     const maxH = built.totalHeightM + 1.2;
-    const minY = config.hasBasement ? -3.2 : -1.2;
+    const minY = deferredConfig.hasBasement ? -3.2 : -1.2;
     clipPlaneYRef.current.constant = inspection.enableSectionY
       ? minY + inspection.sectionYRatio * (maxH - minY)
       : 999;
-    const halfW = config.widthM / 2 + 1.5;
+    const halfW = deferredConfig.widthM / 2 + 1.5;
     clipPlaneXRef.current.constant = inspection.enableSectionX
       ? -halfW + inspection.sectionXRatio * (halfW * 2)
       : 999;
@@ -1110,7 +1138,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       rendererRef.current.shadowMap.needsUpdate = true;
     }
   }, [
-    config,
+    deferredConfig,
     structural,
     physics,
     visiblePhase,
@@ -1120,10 +1148,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.showTerrain,
     inspection.showEnvironment,
     inspection.showFurniture,
-    inspection.walkthroughActive,
     inspection.nightMode,
     sunHeatmapDepKey,
-    solar.interiorLampIntensity,
     joineryGlbReady,
   ]);
 
@@ -1508,7 +1534,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       return;
     }
 
-    if (isPointerDownRef.current || inspection.walkthroughActive) return;
+    if (isPointerDownRef.current || inspection.walkthroughActive || selectedTarget) return;
+    const now = performance.now();
+    if (now - lastHoverRaycastRef.current < 75) return;
+    lastHoverRaycastRef.current = now;
     const picked = pickTargetAtPointer(e.clientX, e.clientY);
     if (
       picked?.part !== hoveredTarget?.part ||
@@ -1912,16 +1941,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10.5px] font-mono transition cursor-pointer ${dockClass}`}
           title={`GPU: ${gpuLabel} · Kvaliteta rendera: ${QUALITY_SPECS[renderQuality].label} (klikni za promjenu)`}
         >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              liveFps >= 50
-                ? 'bg-[#1B6B40]'
-                : liveFps >= 30
-                  ? 'bg-[#D9825B]'
-                  : 'bg-[#B42318]'
-            }`}
-          />
-          <span className="font-semibold tabular-nums">{liveFps} FPS</span>
+          <span ref={fpsDotRef} className="w-1.5 h-1.5 rounded-full bg-[#1B6B40]" />
+          <span ref={fpsTextRef} className="font-semibold tabular-nums">
+            60 FPS
+          </span>
           <span className={`w-px h-2.5 ${hairlineSep}`} />
           <Cpu className="w-3 h-3 text-[#B8502A]" />
           <span className="font-sans font-semibold text-[10px]">
