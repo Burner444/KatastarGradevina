@@ -4,11 +4,13 @@ import { computeBom } from '../bom';
 import {
   addOpeningOnFacade,
   analyzeOpeningSolarLoad,
+  analyzeOpeningStructuralFit,
   closeOpeningById,
   convertOpeningKind,
   duplicateOpeningAdjacent,
   mirrorOpeningOpposite,
   updateOpeningById,
+  updateRoomFloorFinish,
 } from '../openingEditor';
 import { computeConfigPriceDeltaEur, formatPriceDeltaEur } from '../partPriceDelta';
 import { evaluateStructure } from '../structural';
@@ -186,5 +188,51 @@ describe('Per-opening 3D editor, click-to-add, Porsche price deltas & railing BO
     }
 
     expect(descriptions.size).toBe(4);
+  });
+
+  it('detects opening collisions, corner tie-column clashes, reinforced AB lintels & auto-fix slots', () => {
+    const ops = [
+      {
+        id: 'opA',
+        side: 'south' as const,
+        positionRatio: 0.5,
+        widthM: 3.4,
+        heightM: 2.3,
+        sillHeightM: 0,
+        kind: 'sliding_wall' as const,
+        floors: 'ground' as const,
+      },
+      {
+        id: 'opB',
+        side: 'south' as const,
+        positionRatio: 0.62,
+        widthM: 1.4,
+        heightM: 1.3,
+        sillHeightM: 0.9,
+        kind: 'window' as const,
+        floors: 'all' as const,
+      },
+    ];
+    const check = analyzeOpeningStructuralFit(ops[0], ops, 12, 250);
+    expect(check.hasCollision).toBe(true);
+    expect(check.needsReinforcedBeam).toBe(true);
+    expect(check.lintelHeightCm).toBeGreaterThanOrEqual(35);
+    expect(check.autoFixPositionRatio).toBeDefined();
+
+    // Corner encroachment check near wall edge
+    const edgeOp = { ...ops[1], id: 'opEdge', positionRatio: 0.05 };
+    const edgeCheck = analyzeOpeningStructuralFit(edgeOp, [edgeOp], 10, 250);
+    expect(edgeCheck.hasCornerEncroachment).toBe(true);
+    expect(edgeCheck.autoFixPositionRatio).toBeGreaterThan(0.1);
+  });
+
+  it('updates individual room floor finish cleanly for 3D Dollhouse editing', () => {
+    const cfg = getBaseConfig();
+    const rooms = cfg.floorplan.rooms ?? [];
+    expect(rooms.length).toBeGreaterThan(0);
+    const targetRoomId = rooms[0].id;
+    const nextFp = updateRoomFloorFinish(cfg.floorplan, targetRoomId, 'travertine');
+    const updated = (nextFp.rooms ?? []).find((r) => r.id === targetRoomId)!;
+    expect(updated.floorFinish).toBe('travertine');
   });
 });

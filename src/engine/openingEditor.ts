@@ -5,6 +5,7 @@ import type {
   FloorplanLayout,
   FloorplanOpening,
   OpeningKind,
+  RoomFloorFinishId,
 } from '../types/building';
 
 export const OPENING_KIND_LABELS: Record<OpeningKind, string> = {
@@ -302,5 +303,146 @@ export function analyzeOpeningSolarLoad(
     summerRisk,
     estimatedCostEur,
     recommendation,
+  };
+}
+
+export interface OpeningStructuralCheck {
+  hasCollision: boolean;
+  hasCornerEncroachment: boolean;
+  warnings: string[];
+  lintelHeightCm: number;
+  lintelSpec: string;
+  needsReinforcedBeam: boolean;
+  /** Suggested safe positionRatio if a collision or corner clash is detected */
+  autoFixPositionRatio?: number;
+}
+
+/**
+ * Checks whether a clicked opening clashes with corner RC tie-columns (kutni serklaži)
+ * or overlaps/crowds an adjacent opening on the same facade & floor,
+ * and computes the required Eurocode 2 RC lintel (AB nadvoj) cross-section & rebar.
+ */
+export function analyzeOpeningStructuralFit(
+  opening: FloorplanOpening,
+  allOpenings: FloorplanOpening[],
+  wallSpanM: number,
+  tieColumnSizeMm: number,
+): OpeningStructuralCheck {
+  const tieM = Math.max(0.2, tieColumnSizeMm / 1000);
+  const minEdgeClearance = tieM + 0.14;
+  const centerX = opening.positionRatio * wallSpanM;
+  const leftEdge = centerX - opening.widthM / 2;
+  const rightEdge = centerX + opening.widthM / 2;
+
+  const warnings: string[] = [];
+  let hasCornerEncroachment = false;
+  let hasCollision = false;
+
+  if (leftEdge < minEdgeClearance || rightEdge > wallSpanM - minEdgeClearance) {
+    hasCornerEncroachment = true;
+    warnings.push(
+      `Otvor ulazi u zonu kutnog AB serklaža (min. ${Math.round(minEdgeClearance * 100)} cm od ruba zida).`,
+    );
+  }
+
+  const floorsOverlap = (a: FloorplanOpening['floors'], b: FloorplanOpening['floors']) =>
+    a === 'all' || b === 'all' || a === b;
+
+  const siblings = allOpenings.filter(
+    (other) =>
+      other.id !== opening.id &&
+      other.side === opening.side &&
+      floorsOverlap(opening.floors, other.floors),
+  );
+
+  for (const sib of siblings) {
+    const sCenter = sib.positionRatio * wallSpanM;
+    const sLeft = sCenter - sib.widthM / 2;
+    const sRight = sCenter + sib.widthM / 2;
+    const pierGap = Math.max(sLeft - rightEdge, leftEdge - sRight);
+    if (pierGap < 0.35) {
+      hasCollision = true;
+      warnings.push(
+        pierGap <= 0
+          ? `Preklapanje sa susjednim otvorom (${OPENING_KIND_LABELS[sib.kind]}) na istoj fasadi!`
+          : `Zidani stupić između otvora je samo ${Math.round(pierGap * 100)} cm (EC8 min. 35 cm).`,
+      );
+      break;
+    }
+  }
+
+  // Compute safe auto-fix positionRatio if any clash exists
+  let autoFixPositionRatio: number | undefined;
+  if (hasCornerEncroachment || hasCollision) {
+    const minRatio = Math.min(0.5, (minEdgeClearance + opening.widthM / 2 + 0.05) / wallSpanM);
+    const maxRatio = Math.max(0.5, 1 - minRatio);
+    // Search candidate ratios along facade for the closest collision-free slot
+    let bestRatio = Math.min(maxRatio, Math.max(minRatio, opening.positionRatio));
+    let bestScore = Infinity;
+    for (let step = 0; step <= 40; step++) {
+      const cand = minRatio + ((maxRatio - minRatio) * step) / 40;
+      const cX = cand * wallSpanM;
+      const cL = cX - opening.widthM / 2;
+      const cR = cX + opening.widthM / 2;
+      let clashes = false;
+      for (const sib of siblings) {
+        const sCenter = sib.positionRatio * wallSpanM;
+        const gap = Math.max(sCenter - sib.widthM / 2 - cR, cL - (sCenter + sib.widthM / 2));
+        if (gap < 0.36) {
+          clashes = true;
+          break;
+        }
+      }
+      if (!clashes) {
+        const dist = Math.abs(cand - opening.positionRatio);
+        if (dist < bestScore) {
+          bestScore = dist;
+          bestRatio = cand;
+        }
+      }
+    }
+    autoFixPositionRatio = Number(bestRatio.toFixed(2));
+  }
+
+  // Eurocode 2 RC Lintel sizing based on clear opening span
+  let lintelHeightCm = 20;
+  let lintelSpec = 'Montažni nadvoj (Porotherm / AB 20 cm)';
+  let needsReinforcedBeam = false;
+  if (opening.widthM >= 4.0) {
+    lintelHeightCm = 45;
+    lintelSpec = 'Pojačana AB greda-nadvoj 25×45 cm · 4Ø16 + vilice Ø8/12';
+    needsReinforcedBeam = true;
+  } else if (opening.widthM >= 2.8) {
+    lintelHeightCm = 35;
+    lintelSpec = 'Pojačani AB nadvoj 25×35 cm · 4Ø14 + vilice Ø8/15';
+    needsReinforcedBeam = true;
+  } else if (opening.widthM >= 1.8) {
+    lintelHeightCm = 25;
+    lintelSpec = 'AB nadvoj 25×25 cm · 4Ø12 + vilice Ø8/20';
+    needsReinforcedBeam = false;
+  }
+
+  return {
+    hasCollision,
+    hasCornerEncroachment,
+    warnings,
+    lintelHeightCm,
+    lintelSpec,
+    needsReinforcedBeam,
+    autoFixPositionRatio,
+  };
+}
+
+/** Updates the interactive 3D floor finish material on a specific room in the floorplan */
+export function updateRoomFloorFinish(
+  floorplan: FloorplanLayout,
+  roomId: string,
+  floorFinish: RoomFloorFinishId,
+): FloorplanLayout {
+  return {
+    ...floorplan,
+    rooms: (floorplan.rooms ?? []).map((rm) =>
+      rm.id === roomId ? { ...rm, floorFinish } : rm,
+    ),
   };
 }

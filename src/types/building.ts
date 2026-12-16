@@ -195,6 +195,20 @@ export type RoomKind =
   | 'hallway'
   | 'storage';
 
+export type RoomFloorFinishId = 'oak_parquet' | 'travertine' | 'microcement' | 'ceramic_tile';
+export type ChimneyCladdingId = 'anthracite' | 'stone' | 'plaster';
+
+export interface NightLightingConfig {
+  /** Color temperature in Kelvin: 2700K warm Mediterranean, 3000K neutral warm, 4000K modern cool white */
+  kelvin: 2700 | 3000 | 4000;
+  /** Exterior up/down facade sconces & cornice LED strips */
+  facadeLed: boolean;
+  /** Underwater turquoise/white pool LED floodlight */
+  poolLed: boolean;
+  /** Driveway garden bollards & entrance pier lanterns */
+  gardenBollards: boolean;
+}
+
 export interface FloorplanRoom {
   id: string;
   name: string;
@@ -209,6 +223,8 @@ export interface FloorplanRoom {
   wRatio?: number;
   hRatio?: number;
   areaM2: number;
+  /** Interactive 3D Dollhouse per-room floor finish material */
+  floorFinish?: RoomFloorFinishId;
 }
 
 export interface FloorplanLayout {
@@ -428,6 +444,11 @@ export interface BuildingConfig {
   poolWidthM?: number; // 3.0..5.0
   hasPergola?: boolean;
   hasChimney?: boolean;
+  chimneyCladding?: ChimneyCladdingId;
+  /** Interior plaster wall paint color visible in Dollhouse & First-Person walk-through */
+  interiorWallColorHex?: string;
+  /** Interactive architectural night lighting zone & Kelvin temperature controls */
+  nightLighting?: NightLightingConfig;
   mediterraneanGarden?: MediterraneanGardenConfig;
   terrainSlopeDeg: number; // 0..30 deg
   slopeDirection: SlopeDirection;
@@ -644,7 +665,10 @@ export type PickablePartId =
   | 'garage'
   | 'fence'
   | 'solar'
-  | 'kitchen';
+  | 'kitchen'
+  | 'room'
+  | 'velux'
+  | 'chimney';
 
 export type SolarSeason = 'summer' | 'equinox' | 'winter';
 

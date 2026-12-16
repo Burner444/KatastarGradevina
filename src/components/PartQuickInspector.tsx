@@ -1,13 +1,16 @@
 import React, { useMemo } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   Copy,
   FlipHorizontal2,
   Focus,
+  Lightbulb,
   Plus,
   RotateCcw,
   Sun,
   Trash2,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +32,7 @@ import {
 import {
   addOpeningOnFacade,
   analyzeOpeningSolarLoad,
+  analyzeOpeningStructuralFit,
   closeOpeningById,
   convertOpeningKind,
   duplicateOpeningAdjacent,
@@ -36,12 +40,14 @@ import {
   mirrorOpeningOpposite,
   OPENING_KIND_LABELS,
   updateOpeningById,
+  updateRoomFloorFinish,
 } from '../engine/openingEditor';
 import { computeConfigPriceDeltaEur, formatPriceDeltaEur } from '../engine/partPriceDelta';
 import type {
   BalconyRailingId,
   BalconySide,
   BuildingConfig,
+  ChimneyCladdingId,
   ConcreteClassId,
   FacadeInsulationId,
   FacadeSide,
@@ -51,12 +57,14 @@ import type {
   MasonryId,
   MediterraneanFenceStyle,
   MediterraneanGardenConfig,
+  NightLightingConfig,
   OpeningKind,
   PhysicsReport,
   PickablePartId,
   RoofCoveringId,
   RoofInsulationId,
   RoofShapeId,
+  RoomFloorFinishId,
   ShadingId,
   SideAttachment,
   SlabTypeId,
@@ -73,11 +81,13 @@ interface PartQuickInspectorProps {
   facadeSide?: FacadeSide;
   clickRatio?: number;
   facadeFloor?: number;
+  isNightLed?: boolean;
   config: BuildingConfig;
   structural: StructuralReport;
   physics: PhysicsReport;
   isDarkStage: boolean;
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
+  onToggleNightLed?: () => void;
   onSelectOpeningId?: (openingId: string) => void;
   onFocusElement?: () => void;
   onResetCamera?: () => void;
@@ -101,6 +111,37 @@ export const PART_META: Record<PickablePartId, { title: string; phase: number }>
   fence: { title: 'Dvorišna ograda i kapija', phase: 0 },
   solar: { title: 'Fotonaponska elektrana (PV)', phase: 8 },
   kitchen: { title: 'Ljetna kuhinja i komin', phase: 0 },
+  room: { title: 'Prostorija (Pod i zidovi)', phase: 8 },
+  velux: { title: 'Krovni prozori (Velux)', phase: 5 },
+  chimney: { title: 'Dimnjak i kamin', phase: 5 },
+};
+
+const ROOM_FLOOR_OPTIONS: Array<{ id: RoomFloorFinishId; label: string; desc: string; swatch: string }> = [
+  { id: 'oak_parquet', label: 'Hrastov parket', desc: 'Troslojni četkani hrast', swatch: '#b88e5c' },
+  { id: 'travertine', label: 'Travertin kamen', desc: 'Mediteranski brušeni kamen', swatch: '#e5dac6' },
+  { id: 'microcement', label: 'Mikrocement', desc: 'Bešavni moderni pod', swatch: '#b9b6ae' },
+  { id: 'ceramic_tile', label: 'Keramika', desc: 'Porculanska 60×120 cm', swatch: '#dfe6ec' },
+];
+
+const INTERIOR_WALL_SWATCHES = [
+  { hex: '#f3f1eb', name: 'Toplo bijela (RAL 9010)' },
+  { hex: '#fafafa', name: 'Čisto bijela' },
+  { hex: '#ebe3d5', name: 'Pješčani bež' },
+  { hex: '#dfe3e6', name: 'Svijetlo siva' },
+  { hex: '#d7dcd3', name: 'Maslinasto siva' },
+];
+
+const CHIMNEY_CLADDING_OPTIONS: Array<{ id: ChimneyCladdingId; label: string; desc: string }> = [
+  { id: 'anthracite', label: 'Antracit lim', desc: 'Tamnosivi aluminijski opšav' },
+  { id: 'stone', label: 'Benkovački kamen', desc: 'Klesani dalmatinski kamen' },
+  { id: 'plaster', label: 'Fasadna žbuka', desc: 'U boji glavne fasade' },
+];
+
+const DEFAULT_NIGHT_LIGHTING: NightLightingConfig = {
+  kelvin: 2700,
+  facadeLed: true,
+  poolLed: true,
+  gardenBollards: true,
 };
 
 const RAILING_OPTIONS: Array<{ id: BalconyRailingId; label: string; desc: string }> = [
@@ -144,11 +185,13 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   facadeSide,
   clickRatio,
   facadeFloor,
+  isNightLed,
   config,
   structural,
   physics,
   isDarkStage,
   onUpdateConfig,
+  onToggleNightLed,
   onSelectOpeningId,
   onFocusElement,
   onResetCamera,
@@ -209,6 +252,33 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
     if (part !== 'window' || !selectedOpening) return null;
     return analyzeOpeningSolarLoad(selectedOpening, config);
   }, [part, selectedOpening, config]);
+
+  const openingStructFit = useMemo(() => {
+    if (part !== 'window' || !selectedOpening) return null;
+    return analyzeOpeningStructuralFit(
+      selectedOpening,
+      config.floorplan.openings,
+      openingWallSpanM,
+      config.tieColumnSizeMm,
+    );
+  }, [part, selectedOpening, config.floorplan.openings, openingWallSpanM, config.tieColumnSizeMm]);
+
+  const selectedRoom =
+    part === 'room' && targetId
+      ? (config.floorplan.rooms ?? []).find((r) => r.id === targetId)
+      : undefined;
+
+  const veluxDeltas = useMemo(() => {
+    if (part !== 'velux') return null;
+    const out: Record<number, number> = {};
+    for (const c of [0, 2, 4, 6]) {
+      out[c] =
+        c === config.veluxCount
+          ? 0
+          : computeConfigPriceDeltaEur(config, structural, { veluxCount: c });
+    }
+    return out;
+  }, [part, config, structural]);
 
   const railingDeltas = useMemo(() => {
     if (part !== 'railing') return null;
@@ -279,15 +349,30 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       }
       case 'kitchen':
         return 'Dalmatinski komin, granitna radna ploča i sudoper';
+      case 'room':
+        return selectedRoom
+          ? `${selectedRoom.areaM2} m² · klikni podnu oblogu ili boju zidova`
+          : 'Interijerni podovi i unutarnja žbuka';
+      case 'velux':
+        return `Aktivno ${config.veluxCount} kom · krovni prozori na južnoj plohi`;
+      case 'chimney':
+        return `Schiedel dimnjak + kamin · obloga: ${CHIMNEY_CLADDING_OPTIONS.find((c) => c.id === (config.chimneyCladding ?? 'anthracite'))?.label ?? 'Antracit'}`;
     }
   })();
 
   const headerTitle =
     part === 'window' && selectedOpening
       ? `${OPENING_KIND_LABELS[selectedOpening.kind]} (${FACADE_SIDE_LABELS[selectedOpening.side]})`
-      : (part === 'facade' || part === 'wall') && facadeSide
-        ? `${meta.title} · ${FACADE_SIDE_LABELS[facadeSide]}`
-        : meta.title;
+      : part === 'room' && selectedRoom
+        ? `${selectedRoom.name} (${selectedRoom.areaM2} m²)`
+        : (part === 'facade' || part === 'wall') && facadeSide
+          ? `${meta.title} · ${FACADE_SIDE_LABELS[facadeSide]}`
+          : meta.title;
+
+  const activeNightLighting: NightLightingConfig = {
+    ...DEFAULT_NIGHT_LIGHTING,
+    ...(config.nightLighting ?? {}),
+  };
 
   const activeGarden: MediterraneanGardenConfig = {
     ...DEFAULT_MED_GARDEN,
@@ -648,6 +733,49 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     <div className={`leading-snug ${subText}`}>
                       {openingSolarInsight.recommendation}
                     </div>
+                  </div>
+                )}
+
+                {/* Live Eurocode 2 AB Lintel spec + Opening Collision & Tie-Column Clash Warning */}
+                {openingStructFit && (
+                  <div
+                    className={`px-2 py-1.5 rounded-[4px] border text-[10px] space-y-1 ${
+                      openingStructFit.hasCollision || openingStructFit.hasCornerEncroachment
+                        ? 'border-red-500/45 bg-red-500/12'
+                        : openingStructFit.needsReinforcedBeam
+                          ? 'border-sky-400/35 bg-sky-500/10'
+                          : isDarkStage
+                            ? 'border-white/10 bg-white/[0.03]'
+                            : 'border-[#141413]/10 bg-white/80'
+                    }`}
+                  >
+                    <div className="font-mono text-[9.5px] leading-snug">
+                      {openingStructFit.lintelSpec}
+                    </div>
+                    {openingStructFit.warnings.map((w, idx) => (
+                      <div key={idx} className="flex items-start gap-1 text-red-400 leading-snug">
+                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                        <span>{w}</span>
+                      </div>
+                    ))}
+                    {openingStructFit.autoFixPositionRatio !== undefined && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateConfig({
+                            floorplan: updateOpeningById(config.floorplan, selectedOpening.id, {
+                              positionRatio: openingStructFit.autoFixPositionRatio!,
+                            }),
+                          })
+                        }
+                        className="w-full mt-1 py-1 px-2 rounded-[3px] bg-[#E05A2B] hover:bg-[#c94e23] text-white text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition"
+                      >
+                        <Wand2 className="w-3 h-3" />
+                        <span>
+                          Automatski poravnaj otvor ({Math.round(openingStructFit.autoFixPositionRatio * 100)}%)
+                        </span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1521,6 +1649,265 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
               <Trash2 className="w-3.5 h-3.5" />
               <span>Ukloni ljetnu kuhinju</span>
             </button>
+          </div>
+        )}
+
+        {part === 'room' && (
+          <div className="space-y-3">
+            {selectedRoom && (
+              <div className="space-y-1.5">
+                <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+                  Podna obloga sobe ({selectedRoom.name})
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ROOM_FLOOR_OPTIONS.map((opt) => {
+                    const active = (selectedRoom.floorFinish ?? 'oak_parquet') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateConfig({
+                            floorplan: updateRoomFloorFinish(
+                              config.floorplan,
+                              selectedRoom.id,
+                              opt.id,
+                            ),
+                          })
+                        }
+                        className={`p-2 rounded-[4px] border text-left transition cursor-pointer ${
+                          active
+                            ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
+                            : isDarkStage
+                              ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
+                              : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="w-3 h-3 rounded-[2px] border border-black/20 shrink-0"
+                            style={{ backgroundColor: opt.swatch }}
+                          />
+                          <span className="text-[11px] font-semibold leading-tight">{opt.label}</span>
+                        </div>
+                        <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/85' : subText}`}>
+                          {opt.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+                Boja unutarnjih zidova (interijer)
+              </div>
+              <div className="flex items-center gap-1.5">
+                {INTERIOR_WALL_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.hex}
+                    type="button"
+                    title={sw.name}
+                    onClick={() => onUpdateConfig({ interiorWallColorHex: sw.hex })}
+                    className={`w-7 h-7 rounded-[4px] border cursor-pointer transition ${
+                      (config.interiorWallColorHex ?? '#f3f1eb').toLowerCase() === sw.hex.toLowerCase()
+                        ? 'ring-2 ring-[#E05A2B] border-transparent scale-105'
+                        : 'border-black/25 hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: sw.hex }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {part === 'velux' && (
+          <div className="space-y-2.5">
+            <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              Broj krovnih prozora (Velux)
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[0, 2, 4, 6].map((cnt) => {
+                const active = config.veluxCount === cnt;
+                const delta = veluxDeltas?.[cnt] ?? 0;
+                return (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => {
+                      onUpdateConfig({ veluxCount: cnt });
+                      if (cnt === 0) onClose();
+                    }}
+                    className={`py-2 px-1 rounded-[4px] border text-center cursor-pointer transition ${
+                      active
+                        ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
+                        : isDarkStage
+                          ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
+                          : 'border-[#141413]/15 bg-white text-[#141413] hover:border-[#141413]/40'
+                    }`}
+                  >
+                    <div className="text-xs font-mono">{cnt === 0 ? 'Bez' : `${cnt}×`}</div>
+                    <div
+                      className={`text-[9px] font-mono mt-0.5 ${
+                        active
+                          ? 'text-white/85'
+                          : delta > 0
+                            ? 'text-amber-400'
+                            : delta < 0
+                              ? 'text-emerald-400'
+                              : subText
+                      }`}
+                    >
+                      {active ? 'Akt.' : formatPriceDeltaEur(delta)}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {part === 'chimney' && (
+          <div className="space-y-2.5">
+            <div className={`text-[10px] uppercase tracking-[0.07em] ${subText}`}>
+              Obloga dimnjaka iznad krova
+            </div>
+            <div className="space-y-1.5">
+              {CHIMNEY_CLADDING_OPTIONS.map((opt) => {
+                const active = (config.chimneyCladding ?? 'anthracite') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ chimneyCladding: opt.id })}
+                    className={`w-full p-2 rounded-[4px] border text-left transition cursor-pointer ${
+                      active
+                        ? 'bg-[#E05A2B] text-white border-[#E05A2B]'
+                        : isDarkStage
+                          ? 'border-white/15 bg-white/[0.03] text-white/85 hover:border-white/40'
+                          : 'border-[#141413]/15 bg-[#F6F5F1] text-[#141413] hover:border-[#141413]/40'
+                    }`}
+                  >
+                    <div className="text-[11px] font-semibold">{opt.label}</div>
+                    <div className={`text-[9.5px] ${active ? 'text-white/85' : subText}`}>
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateConfig({ hasChimney: false });
+                onClose();
+              }}
+              className="w-full py-1.5 px-2.5 rounded-[4px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-400 text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Ukloni dimnjak i kamin</span>
+            </button>
+          </div>
+        )}
+
+        {/* Night LED Lighting Zone & Kelvin Controls (accessible on Facade, Pool & Fence!) */}
+        {(part === 'facade' || part === 'pool' || part === 'fence') && (
+          <div
+            className={`p-2.5 rounded-[5px] border space-y-2 ${
+              isDarkStage
+                ? 'bg-white/[0.03] border-white/12'
+                : 'bg-[#F8F6F1] border-[#141413]/12'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono uppercase tracking-[0.07em] font-semibold flex items-center gap-1 text-amber-400">
+                <Lightbulb className="w-3 h-3" />
+                Noćna LED rasvjeta & Kelvin
+              </span>
+              {onToggleNightLed && (
+                <button
+                  type="button"
+                  onClick={onToggleNightLed}
+                  className={`px-2 py-0.5 rounded-[3px] text-[9.5px] font-mono cursor-pointer border transition ${
+                    isNightLed
+                      ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                      : isDarkStage
+                        ? 'border-white/20 text-white/70 hover:border-white/50'
+                        : 'border-[#141413]/20 text-[#53524D] hover:border-[#141413]/50'
+                  }`}
+                >
+                  {isNightLed ? 'NOĆ UKLJ.' : 'UPALI NOĆ'}
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  [2700, '2700K Toplo'],
+                  [3000, '3000K Neutral'],
+                  [4000, '4000K Hladno'],
+                ] as Array<[2700 | 3000 | 4000, string]>
+              ).map(([k, lbl]) => {
+                const active = activeNightLighting.kelvin === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() =>
+                      onUpdateConfig({
+                        nightLighting: { ...activeNightLighting, kelvin: k },
+                      })
+                    }
+                    className={`py-1 px-1 rounded-[3px] text-[9.5px] font-medium border cursor-pointer transition ${
+                      active
+                        ? 'bg-[#E05A2B] text-white border-[#E05A2B] font-semibold'
+                        : isDarkStage
+                          ? 'border-white/15 text-white/75 hover:border-white/40'
+                          : 'border-[#141413]/15 text-[#53524D] hover:border-[#141413]/40'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  ['facadeLed', 'Fasada'],
+                  ['poolLed', 'Bazen'],
+                  ['gardenBollards', 'Staza'],
+                ] as Array<['facadeLed' | 'poolLed' | 'gardenBollards', string]>
+              ).map(([zoneKey, lbl]) => {
+                const on = activeNightLighting[zoneKey];
+                return (
+                  <button
+                    key={zoneKey}
+                    type="button"
+                    onClick={() =>
+                      onUpdateConfig({
+                        nightLighting: {
+                          ...activeNightLighting,
+                          [zoneKey]: !on,
+                        },
+                      })
+                    }
+                    className={`py-1 rounded-[3px] text-[10px] font-medium border cursor-pointer transition ${
+                      on
+                        ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
+                        : isDarkStage
+                          ? 'border-white/15 text-white/50'
+                          : 'border-[#141413]/15 text-[#7A7972]'
+                    }`}
+                  >
+                    {lbl}: {on ? 'DA' : 'NE'}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

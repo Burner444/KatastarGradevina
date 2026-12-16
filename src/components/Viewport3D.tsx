@@ -1865,7 +1865,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                         ? `${OPENING_KIND_LABELS[op.kind]} (${FACADE_SIDE_LABELS[op.side]})`
                         : PART_META[hoveredTarget.part].title;
                     })()
-                  : PART_META[hoveredTarget.part].title}
+                  : hoveredTarget.part === 'room' && hoveredTarget.targetId
+                    ? (() => {
+                        const rm = (config.floorplan.rooms ?? []).find(
+                          (r) => r.id === hoveredTarget.targetId,
+                        );
+                        return rm ? `${rm.name} (${rm.areaM2} m²)` : PART_META[hoveredTarget.part].title;
+                      })()
+                    : PART_META[hoveredTarget.part].title}
               </span>
             </>
           )}
@@ -1880,11 +1887,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           facadeSide={selectedTarget.facadeSide}
           clickRatio={selectedTarget.clickRatio}
           facadeFloor={selectedTarget.facadeFloor}
+          isNightLed={Boolean(inspection.nightMode)}
           config={config}
           structural={structural}
           physics={physics}
           isDarkStage={isDarkStage}
           onUpdateConfig={onUpdateConfig}
+          onToggleNightLed={() => onUpdateInspection({ nightMode: !inspection.nightMode })}
           onSelectOpeningId={(openingId) =>
             setSelectedTarget({ part: 'window', targetId: openingId })
           }

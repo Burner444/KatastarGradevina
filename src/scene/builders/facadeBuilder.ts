@@ -2,7 +2,11 @@ import * as THREE from "three";
 import { inferRoomKind } from "../../engine/floorplanRooms";
 import type { FacadeSide, FloorplanOpening } from "../../types/building";
 import { instantiateJoineryGlb, type JoineryGlbKind } from "../joineryGlbLoader";
-import { getGarageDoorTexture } from "../textures";
+import {
+  getGarageDoorTexture,
+  getLimestonePavingTexture,
+  getWoodJoineryTexture,
+} from "../textures";
 import { type SceneBuildContext } from "./sceneContext";
 
 function createWallWithOpeningsGeometry(
@@ -168,6 +172,46 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
           facadeFloor: f,
         });
 
+        // Reinforced RC Lintel Beams (AB nadvoji) + B500B rebar above wide openings (>= 2.2 m)!
+        for (const op of localOps) {
+          if (op.width < 2.2) continue;
+          const lintelH = op.width >= 4.0 ? 0.36 : op.width >= 2.8 ? 0.28 : 0.22;
+          const lintelSpan = Math.min(sm.span - 0.2, op.width + 0.5);
+          const lintelY = Math.min(floorH - lintelH / 2 - 0.02, Math.max(0.02, op.sill) + op.height + lintelH / 2);
+
+          // Concrete beam visible in Roh-bau, Section & X-Ray modes
+          if (visiblePhase < 7 || isXray || inspection.viewMode === 'section') {
+            const lintelHolder = new THREE.Group();
+            lintelHolder.position.set(...sm.pos);
+            lintelHolder.rotation.y = sm.rotY;
+            const lintelBeam = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(lintelSpan, lintelH, wallT + 0.015)),
+              matConcrete,
+            );
+            lintelBeam.position.set(op.centerOffset, lintelY, 0);
+            lintelBeam.castShadow = true;
+            lintelHolder.add(lintelBeam);
+            fGroup.add(lintelHolder);
+          }
+
+          // Longitudinal B500B top & bottom lintel rebar bars visible in X-Ray Armatura!
+          const worldLintelY = baseY + lintelY;
+          const cosR = Math.cos(sm.rotY);
+          const sinR = Math.sin(sm.rotY);
+          const wx = sm.pos[0] + op.centerOffset * cosR;
+          const wz = sm.pos[2] - op.centerOffset * sinR;
+          const alongX = sm.side === 'south' || sm.side === 'north';
+          for (const dy of [-lintelH * 0.34, lintelH * 0.34]) {
+            if (alongX) {
+              addRebarRod(wx, worldLintelY + dy, wz - 0.05, lintelSpan, 0.02, 0.02);
+              addRebarRod(wx, worldLintelY + dy, wz + 0.05, lintelSpan, 0.02, 0.02);
+            } else {
+              addRebarRod(wx - 0.05, worldLintelY + dy, wz, 0.02, 0.02, lintelSpan);
+              addRebarRod(wx + 0.05, worldLintelY + dy, wz, 0.02, 0.02, lintelSpan);
+            }
+          }
+        }
+
         // Phase 8: Crisp warm-white interior architectural plaster liner on interior wall face!
         if (visiblePhase >= 8 && !isXray && !isThermal) {
           const intT = 0.016;
@@ -176,7 +220,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             createWallWithOpeningsGeometry(intSpan, floorH - 0.04, intT, localOps),
           );
           const intMat = makeMat({
-            color: '#f3f1eb',
+            color: config.interiorWallColorHex ?? '#f3f1eb',
             roughness: 0.92,
             metalness: 0.0,
           });
@@ -817,6 +861,72 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
           return f === 0 || Boolean(rm.kind);
         });
 
+        // Clickable 3D Per-Room Floor Finish Zones (ideal for Dollhouse / Bez krova mode!)
+        if (floorRooms.length > 0) {
+          const matRoomOak = makeMat({
+            map: getWoodJoineryTexture('#b88e5c', '#6e4722'),
+            color: '#ffffff',
+            roughness: 0.58,
+          });
+          const matRoomTravertine = makeMat({
+            map: getLimestonePavingTexture(2.6, 2.6),
+            color: '#f2eadb',
+            roughness: 0.62,
+          });
+          const matRoomMicrocement = makeMat({
+            color: '#b9b6ae',
+            roughness: 0.44,
+            metalness: 0.04,
+          });
+          const matRoomCeramic = makeMat({
+            color: '#dfe6ec',
+            roughness: 0.28,
+            metalness: 0.06,
+          });
+
+          const innerW = Math.max(2.0, W - wallT * 2.2);
+          const innerL = Math.max(2.0, L - wallT * 2.2);
+
+          for (const rm of floorRooms) {
+            const kind = inferRoomKind(rm);
+            const finish =
+              rm.floorFinish ??
+              (kind === 'bathroom' || kind === 'kitchen'
+                ? 'ceramic_tile'
+                : kind === 'hallway'
+                  ? 'travertine'
+                  : 'oak_parquet');
+            const rmMat =
+              finish === 'travertine'
+                ? matRoomTravertine
+                : finish === 'microcement'
+                  ? matRoomMicrocement
+                  : finish === 'ceramic_tile'
+                    ? matRoomCeramic
+                    : matRoomOak;
+
+            const padW = Math.max(1.4, Math.min(innerW * 0.92, (rm.wRatio ?? 0.34) * innerW));
+            const padL = Math.max(1.4, Math.min(innerL * 0.92, (rm.hRatio ?? 0.34) * innerL));
+            const maxCX = Math.max(0, (innerW - padW) / 2);
+            const maxCZ = Math.max(0, (innerL - padL) / 2);
+            const cx = Math.max(-maxCX, Math.min(maxCX, (rm.x - 0.5) * innerW));
+            const cz = Math.max(-maxCZ, Math.min(maxCZ, (rm.y - 0.5) * innerL));
+
+            const roomPad = new THREE.Mesh(
+              trackGeom(new THREE.BoxGeometry(padW, 0.012, padL)),
+              rmMat,
+            );
+            roomPad.position.set(cx, 0.068, cz);
+            roomPad.receiveShadow = true;
+            fGroup.add(roomPad);
+            tagPickable(roomPad, 'room', {
+              targetId: rm.id,
+              instanceKey: `room-${rm.id}@f${f}`,
+              highlightRoot: roomPad,
+            });
+          }
+        }
+
         const showFurn = inspection.showFurniture !== false;
         if (showFurn && floorRooms.length > 0) {
           const innerHalfW = Math.max(1.2, W / 2 - wallT - 0.95);
@@ -1404,8 +1514,16 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     const chimX = -W * 0.36;
     const chimZ = -L * 0.08;
     const chimTopY = eaveY + roofRidgeRise + 1.15;
-    const chimMat = makeMat({ color: '#383d45', roughness: 0.78, metalness: 0.12 });
+    const chimCladding = config.chimneyCladding ?? 'anthracite';
+    const chimMat =
+      chimCladding === 'stone'
+        ? matStoneFacade
+        : chimCladding === 'plaster'
+          ? matFacadeFinish
+          : makeMat({ color: '#383d45', roughness: 0.78, metalness: 0.12 });
     const steelCapMat = makeMat({ color: '#b5bcc4', metalness: 0.85, roughness: 0.22 });
+
+    const chimneyGroup = new THREE.Group();
 
     // Exterior visible chimney shaft rising cleanly through roof
     const shaftStart = Math.max(0.1, eaveY - 0.5);
@@ -1416,7 +1534,7 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     );
     shaft.position.set(chimX, shaftStart + shaftH / 2, chimZ);
     shaft.castShadow = true;
-    buildingRig.add(shaft);
+    chimneyGroup.add(shaft);
 
     // Stainless steel flue & rain cap
     const flue = new THREE.Mesh(
@@ -1424,14 +1542,20 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
       steelCapMat,
     );
     flue.position.set(chimX, chimTopY + 0.16, chimZ);
-    buildingRig.add(flue);
+    chimneyGroup.add(flue);
 
     const rainHood = new THREE.Mesh(
       trackGeom(new THREE.ConeGeometry(0.26, 0.14, 14)),
       steelCapMat,
     );
     rainHood.position.set(chimX, chimTopY + 0.4, chimZ);
-    buildingRig.add(rainHood);
+    chimneyGroup.add(rainHood);
+
+    buildingRig.add(chimneyGroup);
+    tagPickable(chimneyGroup, 'chimney', {
+      targetId: 'chimney',
+      highlightRoot: chimneyGroup,
+    });
 
     // Modern Interior Hearth & Glowing Fireplace inside Ground Floor Living Room!
     if (visiblePhase >= 8 && !isXray && !isThermal) {

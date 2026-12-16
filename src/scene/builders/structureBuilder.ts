@@ -474,6 +474,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
 
         // VELUX roof windows on lower-south slope (kept cleanly separated from PV array!)
         if (sideSign === 1 && config.veluxCount > 0) {
+          const veluxGroup = new THREE.Group();
           const vCount = Math.min(config.veluxCount, Math.floor(W / 2.2));
           const veluxShiftDown = hvac.hasSolarPv ? slopeHalfLen * 0.22 : 0;
           for (let v = 0; v < vCount; v++) {
@@ -490,7 +491,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
             );
             vf.position.set(vx, vy, vz);
             vf.rotation.x = pitchRad;
-            roofGroup.add(vf);
+            veluxGroup.add(vf);
 
             const vg = new THREE.Mesh(
               trackGeom(new THREE.BoxGeometry(0.78, 0.15, 0.98)),
@@ -498,8 +499,10 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
             );
             vg.position.copy(vf.position);
             vg.rotation.x = pitchRad;
-            roofGroup.add(vg);
+            veluxGroup.add(vg);
           }
+          roofGroup.add(veluxGroup);
+          tagPickable(veluxGroup, 'velux', { targetId: 'velux', highlightRoot: veluxGroup });
         }
 
         // Solar PV panels on upper-south slope (zero overlap with VELUX!)

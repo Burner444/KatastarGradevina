@@ -381,22 +381,23 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       // Animated shimmering Mediterranean turquoise water surface (+ Underwater LED Glow in Night Mode!)
       const waterBumpTex = createWaterRippleBumpTexture();
       waterBumpTextures.push(waterBumpTex);
+      const poolLedEnabled = isNightLed && (config.nightLighting?.poolLed ?? true);
       const waterMat = trackMat(
         new THREE.MeshPhysicalMaterial({
-          color: new THREE.Color(isNightLed ? '#22e4f0' : '#1fa3c7'),
-          emissive: new THREE.Color(isNightLed ? '#0ea5c6' : '#000000'),
-          emissiveIntensity: isNightLed ? 1.2 : 0,
+          color: new THREE.Color(poolLedEnabled ? '#22e4f0' : '#1fa3c7'),
+          emissive: new THREE.Color(poolLedEnabled ? '#0ea5c6' : '#000000'),
+          emissiveIntensity: poolLedEnabled ? 1.2 : 0,
           bumpMap: waterBumpTex,
           bumpScale: 0.045,
           transparent: true,
-          opacity: isNightLed ? 0.86 : 0.66,
+          opacity: poolLedEnabled ? 0.86 : 0.66,
           roughness: 0.05,
           metalness: 0.08,
           reflectivity: 0.96,
           ior: 1.333,
           clearcoat: 1.0,
           clearcoatRoughness: 0.05,
-          envMapIntensity: isNightLed ? 1.2 : 2.25,
+          envMapIntensity: poolLedEnabled ? 1.2 : 2.25,
         }),
       );
       const waterMesh = new THREE.Mesh(
@@ -407,7 +408,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       waterMesh.userData.poolW = pL - 0.04;
       waterMesh.userData.poolD = pW - 0.04;
       waterMesh.userData.topOffsetY = 0.225;
-      if (isNightLed) {
+      if (poolLedEnabled) {
         const poolLedLight = new THREE.PointLight('#22e8f6', 3.8, 16, 1.5);
         poolLedLight.position.set(0, 0.45, 0);
         poolGroup.add(poolLedLight);
@@ -702,19 +703,28 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       });
     }
 
-    // ARCHITECTURAL NIGHT LED LIGHTING (21:30 — Warm 2700K Up/Down Facade Sconces, Soffit LED Strips & Terrace Glow)
-    if (isNightLed && visiblePhase >= 7) {
+    // ARCHITECTURAL NIGHT LED LIGHTING (21:30 — Selectable 2700K/3000K/4000K Facade Sconces, Soffit LED Strips & Terrace Glow)
+    const facadeLedEnabled = isNightLed && (config.nightLighting?.facadeLed ?? true);
+    if (facadeLedEnabled && visiblePhase >= 7) {
+      const nlKelvin = config.nightLighting?.kelvin ?? 2700;
+      const ledPalette =
+        nlKelvin === 4000
+          ? { lens: '#eef6ff', emissive: '#cde6ff', beam: '#d8ecff', point: '#dff0ff' }
+          : nlKelvin === 3000
+            ? { lens: '#ffefd0', emissive: '#ffc470', beam: '#ffd494', point: '#ffc87a' }
+            : { lens: '#ffe4b5', emissive: '#ff9d3b', beam: '#ffb354', point: '#ffa84a' };
+
       const ledGroup = new THREE.Group();
       const matSconceBody = makeMat({ color: '#1f2329', roughness: 0.4, metalness: 0.65 });
       const matWarmLed = makeMat({
-        color: '#ffe4b5',
-        emissive: '#ffae42',
+        color: ledPalette.lens,
+        emissive: ledPalette.emissive,
         emissiveIntensity: 2.2,
         roughness: 0.2,
       });
       const matBeamCone = trackMat(
         new THREE.MeshBasicMaterial({
-          color: '#ffbe66',
+          color: ledPalette.beam,
           transparent: true,
           opacity: 0.16,
           depthWrite: false,
@@ -782,12 +792,12 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         ledGroup.add(bStrip);
       }
 
-      // Warm exterior point lights casting golden architectural glow on patio & entrance
-      const southPatioLight = new THREE.PointLight('#ffb95c', 3.2, 16, 1.5);
+      // Exterior point lights casting Kelvin-tuned architectural glow on patio & entrance
+      const southPatioLight = new THREE.PointLight(ledPalette.point, 3.2, 16, 1.5);
       southPatioLight.position.set(0, 2.6, southFaceZ + 1.8);
       ledGroup.add(southPatioLight);
 
-      const northEntryLight = new THREE.PointLight('#ffc470', 2.4, 13, 1.6);
+      const northEntryLight = new THREE.PointLight(ledPalette.point, 2.4, 13, 1.6);
       northEntryLight.position.set(0, 2.5, northFaceZ - 1.4);
       ledGroup.add(northEntryLight);
 
@@ -1698,11 +1708,15 @@ function buildArchitecturalEnvironment(
       const gateZ = -parcelZ;
       const pierMat = fenceStyle === 'modern_alu' ? matModernPlinth : matFencePlinth;
       const pierXs = [-gapHalfW, gapHalfW, gapHalfW - 1.25];
+      const gardenBollardsOn = isNightLed && (config.nightLighting?.gardenBollards ?? true);
+      const gardenKelvin = config.nightLighting?.kelvin ?? 2700;
+      const gardenGlowHex =
+        gardenKelvin === 4000 ? '#cfe7ff' : gardenKelvin === 3000 ? '#ffc875' : '#ffae42';
       const matLampGlow = trackMat(
         new THREE.MeshStandardMaterial({
-          color: '#fff4d6',
-          emissive: '#ffae42',
-          emissiveIntensity: isNightLed ? 2.6 : 0.35,
+          color: gardenKelvin === 4000 ? '#f0f7ff' : '#fff4d6',
+          emissive: gardenGlowHex,
+          emissiveIntensity: gardenBollardsOn ? 2.6 : 0.2,
           roughness: 0.25,
         }),
       );
