@@ -2,10 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Check,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
+  Eye,
   Globe,
+  Link2,
+  Loader2,
   Mail,
   MessageCircle,
   QrCode,
@@ -14,7 +18,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { BuildingConfig, InspectionSettings, ZadarZoneId } from '../types/building';
+import type { BomReport, BuildingConfig, InspectionSettings, ZadarZoneId } from '../types/building';
+import {
+  buildShortPublicUrl,
+  ensureCloudAccountForQuickShare,
+  saveCloudProject,
+  slugifyProjectTitle,
+} from '../utils/cloudProjects';
 import {
   buildShareProjectLink,
   getDefaultShareBaseUrl,
@@ -29,6 +39,7 @@ interface ShareProjectModalProps {
   includePermits: boolean;
   priceOverrides: Record<string, number>;
   inspection: InspectionSettings;
+  bom: BomReport;
   onClose: () => void;
 }
 
@@ -38,6 +49,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   includePermits,
   priceOverrides,
   inspection,
+  bom,
   onClose,
 }) => {
   const runningLocally = useMemo(() => isLocalOrigin(window.location.origin), []);
@@ -46,6 +58,17 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   const [includeViewState, setIncludeViewState] = useState<boolean>(true);
   const [includePricing, setIncludePricing] = useState<boolean>(true);
   const [senderNote, setSenderNote] = useState<string>('');
+
+  // Short Cloud Link (/p/vila-diklo) state
+  const [slugInput, setSlugInput] = useState<string>(() => slugifyProjectTitle(config.projectName));
+  const [publishingShort, setPublishingShort] = useState(false);
+  const [shortLinkError, setShortLinkError] = useState<string | null>(null);
+  const [publishedShort, setPublishedShort] = useState<{
+    slug: string;
+    url: string;
+    views: number;
+    updated: boolean;
+  } | null>(null);
 
   const [generated, setGenerated] = useState<GeneratedShareLink | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -56,6 +79,9 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const overridesCount = Object.keys(priceOverrides).length;
 
+  // Active URL prefers published short Cloud link (/p/vila-diklo), falling back to offline compressed URL
+  const activeUrl = publishedShort?.url ?? generated?.url ?? '';
+
   // Persist custom public base URL when working locally
   useEffect(() => {
     if (runningLocally && /^https?:\/\//i.test(baseUrl.trim()) && !isLocalOrigin(baseUrl)) {
@@ -63,7 +89,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
     }
   }, [baseUrl, runningLocally]);
 
-  // Regenerate compressed share link + high-contrast QR code whenever options change
+  // Regenerate offline compressed fallback link whenever options change
   useEffect(() => {
     let cancelled = false;
     const generate = async () => {
@@ -78,28 +104,8 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
         presentationMode,
         senderNote,
       });
-      if (cancelled) return;
-      setGenerated(link);
-
-      try {
-        const dataUrl = await QRCode.toDataURL(link.url, {
-          errorCorrectionLevel: link.hashLength > 1500 ? 'L' : 'M',
-          margin: 2,
-          width: 320,
-          color: {
-            dark: '#141413',
-            light: '#FCFBF8',
-          },
-        });
-        if (!cancelled) {
-          setQrDataUrl(dataUrl);
-          setQrError(null);
-        }
-      } catch {
-        if (!cancelled) {
-          setQrDataUrl(null);
-          setQrError('Projekt je prevelik za QR kod — koristite gumb „Kopiraj link” ili WhatsApp.');
-        }
+      if (!cancelled) {
+        setGenerated(link);
       }
     };
     void generate();
@@ -119,16 +125,108 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
     senderNote,
   ]);
 
-  const handleCopy = async () => {
-    if (!generated) return;
+  // Regenerate crisp QR code whenever activeUrl changes (short URL = ultra clean sparse QR!)
+  useEffect(() => {
+    if (!activeUrl) return;
+    let cancelled = false;
+    const buildQr = async () => {
+      try {
+        const isShort = Boolean(publishedShort);
+        const dataUrl = await QRCode.toDataURL(activeUrl, {
+          errorCorrectionLevel: isShort ? 'H' : activeUrl.length > 1500 ? 'L' : 'M',
+          margin: 2,
+          width: 320,
+          color: {
+            dark: '#141413',
+            light: '#FCFBF8',
+          },
+        });
+        if (!cancelled) {
+          setQrDataUrl(dataUrl);
+          setQrError(null);
+        }
+      } catch {
+        if (!cancelled) {
+          setQrDataUrl(null);
+          setQrError('Link je prevelik za QR kod — klikni „Objavi kratki link” iznad za čist QR.');
+        }
+      }
+    };
+    void buildQr();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUrl, publishedShort]);
+
+  const handlePublishShortLink = async () => {
+    setPublishingShort(true);
+    setShortLinkError(null);
     try {
-      await navigator.clipboard.writeText(generated.url);
+      const account = await ensureCloudAccountForQuickShare();
+      const desiredSlug = slugifyProjectTitle(slugInput || config.projectName);
+      const locationLabel = config.siteLocation
+        ? `${config.siteLocation.name}${config.siteLocation.parcelNumber ? ` · k.č. ${config.siteLocation.parcelNumber}` : ''}`
+        : 'Zadar';
+      const result = await saveCloudProject({
+        ownerHash: account.ownerHash,
+        ownerLabel: account.label,
+        slug: desiredSlug,
+        title: config.projectName || 'STRUKTURA 3D Projekt',
+        locationLabel,
+        buildingType: config.buildingType,
+        grossAreaM2: Math.round(bom.grossAreaM2),
+        totalEur: Math.round(bom.grandTotalEur),
+        isPublic: true,
+        presentationMode,
+        senderNote: senderNote.trim(),
+        payload: {
+          v: 1,
+          config: structuredClone(config),
+          zadarZone,
+          includePermits,
+          priceOverrides: includePricing ? priceOverrides : {},
+          inspection: includeViewState
+            ? {
+                viewMode: inspection.viewMode,
+                sunHour: inspection.sunHour,
+                sunSeason: inspection.sunSeason,
+                nightMode: inspection.nightMode,
+                showTerrain: inspection.showTerrain,
+                showEnvironment: inspection.showEnvironment,
+              }
+            : undefined,
+          presentationMode,
+          senderNote: senderNote.trim() || undefined,
+        },
+      });
+      const shortUrl = buildShortPublicUrl(result.slug, baseUrl || window.location.origin);
+      setSlugInput(result.slug);
+      setPublishedShort({
+        slug: result.slug,
+        url: shortUrl,
+        views: result.views,
+        updated: result.updated,
+      });
+    } catch (err) {
+      setShortLinkError(
+        err instanceof Error
+          ? err.message
+          : 'Cloudflare D1 nije dostupan u lokalnom dev modu — otvori live link za kratke URL-ove.',
+      );
+    } finally {
+      setPublishingShort(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!activeUrl) return;
+    try {
+      await navigator.clipboard.writeText(activeUrl);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
-      // Fallback copy via textarea
       const ta = document.createElement('textarea');
-      ta.value = generated.url;
+      ta.value = activeUrl;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
@@ -139,14 +237,14 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   };
 
   const handleNativeShare = async () => {
-    if (!generated || !canNativeShare) return;
+    if (!activeUrl || !canNativeShare) return;
     try {
       await navigator.share({
         title: `${config.projectName} — STRUKTURA 3D`,
         text: senderNote.trim()
           ? `${senderNote.trim()} — Otvori interaktivni 3D model:`
           : `Interaktivni 3D model projekta "${config.projectName}" (${config.widthM.toFixed(1)}×${config.lengthM.toFixed(1)} m, ${config.floors} etaž.):`,
-        url: generated.url,
+        url: activeUrl,
       });
       setNativeShared(true);
       window.setTimeout(() => setNativeShared(false), 2500);
@@ -156,19 +254,19 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   };
 
   const handleWhatsApp = () => {
-    if (!generated) return;
+    if (!activeUrl) return;
     const loc = config.siteLocation ? ` (${config.siteLocation.name}, k.č. ${config.siteLocation.parcelNumber})` : '';
     const intro = senderNote.trim()
       ? `${senderNote.trim()}\n`
       : `STRUKTURA 3D — ${config.projectName}${loc}\n`;
-    const msg = `${intro}Pogledajte interaktivni 3D model uživo na mobitelu ili računalu:\n${generated.url}`;
+    const msg = `${intro}Pogledajte interaktivni 3D model uživo na mobitelu ili računalu:\n${activeUrl}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleEmail = () => {
-    if (!generated) return;
+    if (!activeUrl) return;
     const subject = `STRUKTURA 3D — ${config.projectName}`;
-    const body = `${senderNote.trim() ? `${senderNote.trim()}\n\n` : ''}Otvorite interaktivni 3D projekt "${config.projectName}" izravno u pregledniku bez instalacije:\n\n${generated.url}\n`;
+    const body = `${senderNote.trim() ? `${senderNote.trim()}\n\n` : ''}Otvorite interaktivni 3D projekt "${config.projectName}" izravno u pregledniku bez instalacije:\n\n${activeUrl}\n`;
     window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
@@ -176,11 +274,8 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
     if (!qrDataUrl) return;
     const a = document.createElement('a');
     a.href = qrDataUrl;
-    const slug = config.projectName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/gi, '-')
-      .replace(/^-|-$/g, '');
-    a.download = `struktura3d-qr-${slug || 'projekt'}.png`;
+    const slug = publishedShort?.slug || slugifyProjectTitle(config.projectName);
+    a.download = `struktura3d-qr-${slug}.png`;
     a.click();
   };
 
@@ -192,7 +287,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[780px] max-h-[92vh] bg-[#FCFBF8] border border-[#141413]/15 rounded-[6px] shadow-2xl flex flex-col overflow-hidden text-[#141413]"
+        className="w-full max-w-[800px] max-h-[92vh] bg-[#FCFBF8] border border-[#141413]/15 rounded-[6px] shadow-2xl flex flex-col overflow-hidden text-[#141413]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* HEADER */}
@@ -203,7 +298,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-[10px] font-mono uppercase tracking-[0.12em] text-[#87857E]">
-                Javni link · Mobitel na terenu · Prezentacija kupcu
+                Kratki Cloud link (/p/...) · Mobitel na terenu · Prezentacija kupcu
               </div>
               <h2 className="text-base font-semibold tracking-[-0.02em] truncate">
                 Podijeli projekt — {config.projectName}
@@ -222,48 +317,82 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
 
         {/* BODY */}
         <div className="flex-1 overflow-y-auto p-6 grid grid-cols-1 md:grid-cols-[1fr_240px] gap-6">
-          {/* LEFT: LINK, OPTIONS & ACTIONS */}
-          <div className="space-y-5 min-w-0">
-            {/* LIVE HTTPS STATUS BANNER */}
-            <div
-              className={`px-3.5 py-2.5 rounded-[4px] border text-[11.5px] flex items-start gap-2.5 ${
-                effectiveIsLocal
-                  ? 'bg-[#FEF7EE] border-[#9A5807]/25 text-[#7C4706]'
-                  : 'bg-[#EEF7F1] border-[#1B6B40]/25 text-[#1B6B40]'
-              }`}
-            >
-              <Globe className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="space-y-1 min-w-0">
-                {effectiveIsLocal ? (
-                  <>
-                    <div className="font-semibold">
-                      Lokalni način rada ({window.location.host})
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-[#7C4706]/90">
-                      Link trenutno pokazuje na lokalno računalo. Nakon objave na{' '}
-                      <strong>Cloudflare Pages</strong> (ili Firebase / Vercel), ovdje unesi svoju
-                      javnu HTTPS domenu (ili otvori aplikaciju s javnog URL-a) da link radi kupcima i
-                      na mobitelu na terenu u Zadru.
-                    </p>
-                  </>
+          {/* LEFT: SHORT CLOUD LINK, OPTIONS & ACTIONS */}
+          <div className="space-y-4 min-w-0">
+            {/* PRIMARY 1-CLICK CLOUD SHORT LINK CARD (/p/vila-diklo) */}
+            <div className="p-4 rounded-[5px] border border-[#B8502A]/35 bg-[#F6F5F1] space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Cloud className="w-4 h-4 text-[#B8502A] shrink-0" />
+                  <span className="text-xs font-semibold text-[#141413]">
+                    Kratki javni link (Cloudflare D1 · Besplatno)
+                  </span>
+                </div>
+                {publishedShort ? (
+                  <span className="px-2 py-0.5 rounded-[3px] bg-[#1B6B40]/15 text-[#1B6B40] font-mono text-[10px] font-semibold flex items-center gap-1">
+                    <Check className="w-3 h-3" /> Aktivan · <Eye className="w-3 h-3 ml-0.5" /> {publishedShort.views}
+                  </span>
                 ) : (
-                  <>
-                    <div className="font-semibold">
-                      Aktivan javni HTTPS link — radi bez instalacije na mobitelu i računalu
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-[#1B6B40]/90">
-                      Cijeli projekt (3D geometrija, materijali, katastarska čestica, solarni ROI i
-                      cjenik) komprimiran je izravno u link — bez registracije i baze podataka.
-                    </p>
-                  </>
+                  <span className="px-2 py-0.5 rounded-[3px] bg-[#B8502A]/12 text-[#B8502A] font-mono text-[10px] font-semibold">
+                    ~55 znakova umjesto 3.000+
+                  </span>
                 )}
               </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch gap-2">
+                <div className="flex-1 min-w-0 flex items-center rounded-[4px] bg-white border border-[#141413]/15 overflow-hidden focus-within:border-[#B8502A]">
+                  <span className="px-2.5 py-2 text-[11px] font-mono text-[#87857E] bg-[#EFEDE8]/60 border-r border-[#141413]/10 shrink-0">
+                    .../p/
+                  </span>
+                  <input
+                    type="text"
+                    value={slugInput}
+                    onChange={(e) => {
+                      setSlugInput(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'));
+                    }}
+                    placeholder="vila-diklo"
+                    className="flex-1 min-w-0 px-2.5 py-2 text-xs font-mono text-[#141413] bg-transparent focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handlePublishShortLink()}
+                  disabled={publishingShort}
+                  className="px-4 py-2 rounded-[4px] bg-[#B8502A] hover:bg-[#9E4120] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition shrink-0 disabled:opacity-50"
+                >
+                  {publishingShort ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {publishingShort
+                      ? 'Objavljujem...'
+                      : publishedShort
+                        ? 'Ažuriraj kratki link'
+                        : 'Objavi kratki link'}
+                  </span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#53524D] leading-relaxed">
+                Jednim klikom spremi projekt na Cloudflare D1 i dobij čist link tipa{' '}
+                <span className="font-mono text-[#B8502A]">/p/{slugInput || 'vila-diklo'}</span> s
+                ultra-oštrim QR kodom za WhatsApp, Njuškalo i prodajni prospekt.
+              </p>
+
+              {shortLinkError && (
+                <div className="text-[11px] text-[#B42318] font-medium bg-[#FEF2F2] border border-[#B42318]/20 rounded-[4px] px-2.5 py-1.5">
+                  {shortLinkError}
+                </div>
+              )}
             </div>
 
             {/* OPTIONAL PUBLIC DOMAIN OVERRIDE WHEN RUNNING LOCALLY */}
             {runningLocally && (
               <div className="space-y-1.5">
-                <label className="text-[10px] font-mono uppercase tracking-[0.09em] text-[#87857E] block">
+                <label className="text-[10px] font-mono uppercase tracking-[0.09em] text-[#87857E] flex items-center gap-1.5">
+                  <Globe className="w-3 h-3" />
                   Javna HTTPS domena (Cloudflare Workers)
                 </label>
                 <div className="flex items-center gap-2">
@@ -284,6 +413,11 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                     </button>
                   )}
                 </div>
+                {effectiveIsLocal && (
+                  <p className="text-[10.5px] text-[#9A5807]">
+                    U lokalnom modu kratki linkovi rade tek na javnoj Cloudflare Workers adresi.
+                  </p>
+                )}
               </div>
             )}
 
@@ -350,15 +484,23 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
               </div>
             </div>
 
-            {/* GENERATED URL BOX + 1-CLICK COPY */}
+            {/* ACTIVE URL BOX + 1-CLICK COPY */}
             <div className="space-y-2 pt-1">
               <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.09em] text-[#87857E]">
-                <span>Generirani javni link</span>
-                {generated && (
-                  <span>
-                    {generated.hashLength} znakova ·{' '}
-                    {generated.compressed ? 'Deflate kompresija' : 'Base64'}
+                <span>
+                  {publishedShort ? 'Aktivni kratki Cloud link' : 'Offline rezervni link (bez baze)'}
+                </span>
+                {publishedShort ? (
+                  <span className="text-[#1B6B40] font-semibold">
+                    {publishedShort.url.length} znakova · Cloudflare D1
                   </span>
+                ) : (
+                  generated && (
+                    <span>
+                      {generated.hashLength} znakova ·{' '}
+                      {generated.compressed ? 'Deflate' : 'Base64'}
+                    </span>
+                  )
                 )}
               </div>
 
@@ -366,14 +508,14 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                 <input
                   type="text"
                   readOnly
-                  value={generated?.url ?? 'Generiram link...'}
+                  value={activeUrl || 'Generiram link...'}
                   onFocus={(e) => e.target.select()}
                   className="flex-1 min-w-0 px-3 py-2 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/15 text-[11px] font-mono text-[#2A2927]"
                 />
                 <button
                   type="button"
                   onClick={handleCopy}
-                  disabled={!generated}
+                  disabled={!activeUrl}
                   className={`px-3.5 py-2 rounded-[4px] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
                     copied
                       ? 'bg-[#1B6B40] text-white'
@@ -390,7 +532,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                 <button
                   type="button"
                   onClick={handleWhatsApp}
-                  disabled={!generated}
+                  disabled={!activeUrl}
                   className="px-3 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#1B6B40] hover:text-[#1B6B40] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -399,7 +541,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                 <button
                   type="button"
                   onClick={handleEmail}
-                  disabled={!generated}
+                  disabled={!activeUrl}
                   className="px-3 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"
                 >
                   <Mail className="w-3.5 h-3.5" />
@@ -409,16 +551,16 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
                   <button
                     type="button"
                     onClick={handleNativeShare}
-                    disabled={!generated}
+                    disabled={!activeUrl}
                     className="px-3 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#B8502A] hover:text-[#B8502A] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"
                   >
                     <Smartphone className="w-3.5 h-3.5" />
                     {nativeShared ? 'Poslano!' : 'Podijeli (Mobitel)'}
                   </button>
                 )}
-                {generated && (
+                {activeUrl && (
                   <a
-                    href={generated.url}
+                    href={activeUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 rounded-[4px] border border-[#141413]/15 hover:border-[#141413] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition ml-auto"
@@ -431,14 +573,14 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
             </div>
           </div>
 
-          {/* RIGHT: OFFLINE QR CODE CARD */}
+          {/* RIGHT: CRISP QR CODE CARD */}
           <div className="flex flex-col items-center justify-between p-4 rounded-[4px] bg-[#F6F5F1] border border-[#141413]/12 text-center space-y-3">
             <div className="w-full flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.09em] text-[#87857E]">
               <span className="flex items-center gap-1">
                 <QrCode className="w-3.5 h-3.5 text-[#B8502A]" />
-                QR za mobitel
+                {publishedShort ? 'Kratki QR' : 'QR za mobitel'}
               </span>
-              <span>ISO 18004</span>
+              <span>{publishedShort ? 'HD · ECC-H' : 'ISO 18004'}</span>
             </div>
 
             <div className="w-[196px] h-[196px] rounded-[4px] bg-[#FCFBF8] border border-[#141413]/12 flex items-center justify-center p-2">
@@ -456,7 +598,9 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
             </div>
 
             <div className="text-[11px] text-[#53524D] leading-snug">
-              Skeniraj kamerom mobitela na parceli u Zadru ili ubaci QR kod u prodajni prospekt.
+              {publishedShort
+                ? `Kratki QR kod za /p/${publishedShort.slug} — trenutačno skeniranje na parceli ili iz brošure.`
+                : 'Klikni „Objavi kratki link” za ultra-čist QR kod ili skeniraj offline QR kamerom mobitela.'}
             </div>
 
             <button

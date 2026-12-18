@@ -146,6 +146,12 @@ import {
   type SharedProjectPayload,
 } from './utils/shareLink';
 import {
+  extractShortLinkSlugFromPath,
+  fetchCloudProjectBySlug,
+  loadCloudAccount,
+  type CloudProjectFull,
+} from './utils/cloudProjects';
+import {
   deleteSavedProject,
   duplicateSavedProject,
   loadSavedProjects,
@@ -254,6 +260,9 @@ export function App() {
     senderNote?: string;
     presentationMode: boolean;
     saved?: boolean;
+    slug?: string;
+    views?: number;
+    error?: string;
   } | null>(null);
   const [cashflowOverride, setCashflowOverride] = useState<CashflowAssumptions | null>(null);
   const [contractorBidsOverride, setContractorBidsOverride] = useState<ContractorBid[] | null>(null);
@@ -571,6 +580,30 @@ export function App() {
     setShowProjects(false);
   };
 
+  const handleLoadCloudProject = (cloudProject: CloudProjectFull) => {
+    const p = cloudProject.payload;
+    setConfig(structuredClone(p.config));
+    setActiveSavedId(null);
+    setCashflowOverride(null);
+    setContractorBidsOverride(null);
+    setCurrentPhase(8);
+    if (p.zadarZone) setZadarZone(p.zadarZone);
+    if (typeof p.includePermits === 'boolean') setIncludePermits(p.includePermits);
+    if (p.priceOverrides) setPriceOverrides(p.priceOverrides);
+    if (p.inspection) {
+      setInspection((prev) => ({
+        ...prev,
+        viewMode: p.inspection?.viewMode ?? prev.viewMode,
+        sunHour: p.inspection?.sunHour ?? prev.sunHour,
+        sunSeason: p.inspection?.sunSeason ?? prev.sunSeason,
+        nightMode: p.inspection?.nightMode ?? prev.nightMode,
+        showTerrain: p.inspection?.showTerrain ?? prev.showTerrain,
+        showEnvironment: p.inspection?.showEnvironment ?? prev.showEnvironment,
+      }));
+    }
+    setShowProjects(false);
+  };
+
   const handleImportProject = (name: string, importedConfig: BuildingConfig) => {
     const { projects, saved } = upsertSavedProject(name, importedConfig);
     setSavedProjects(projects);
@@ -649,6 +682,61 @@ export function App() {
     };
 
     const loadFromUrl = async () => {
+      // 1. Check Cloudflare D1 short public link first (/p/<slug>)
+      const shortSlug = extractShortLinkSlugFromPath(window.location.pathname);
+      if (shortSlug) {
+        try {
+          const account = loadCloudAccount();
+          const cloudProject = await fetchCloudProjectBySlug(shortSlug, account?.ownerHash);
+          if (!active) return;
+          const p = cloudProject.payload;
+          setConfig(structuredClone(p.config));
+          setActiveSavedId(null);
+          setCashflowOverride(null);
+          setContractorBidsOverride(null);
+          setCurrentPhase(8);
+          if (p.zadarZone) setZadarZone(p.zadarZone);
+          if (typeof p.includePermits === 'boolean') setIncludePermits(p.includePermits);
+          if (p.priceOverrides) setPriceOverrides(p.priceOverrides);
+          if (p.inspection) {
+            setInspection((prev) => ({
+              ...prev,
+              viewMode: p.inspection?.viewMode ?? prev.viewMode,
+              sunHour: p.inspection?.sunHour ?? prev.sunHour,
+              sunSeason: p.inspection?.sunSeason ?? prev.sunSeason,
+              nightMode: p.inspection?.nightMode ?? prev.nightMode,
+              showTerrain: p.inspection?.showTerrain ?? prev.showTerrain,
+              showEnvironment: p.inspection?.showEnvironment ?? prev.showEnvironment,
+            }));
+          }
+          const pm = Boolean(cloudProject.presentationMode ?? p.presentationMode);
+          if (pm) {
+            setConfiguratorOpen(false);
+            setInspectorOpen(false);
+            setMobilePane('viewport');
+          }
+          setSharedBanner({
+            projectName: cloudProject.title || p.config.projectName || 'Cloud projekt',
+            senderNote: cloudProject.senderNote || p.senderNote,
+            presentationMode: pm,
+            slug: cloudProject.slug,
+            views: cloudProject.views,
+          });
+        } catch (err) {
+          if (!active) return;
+          setSharedBanner({
+            projectName: `/p/${shortSlug}`,
+            presentationMode: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : `Kratki link "/p/${shortSlug}" nije pronađen ili je privatan.`,
+          });
+        }
+        return;
+      }
+
+      // 2. Fallback: offline compressed URL token (#p=... or ?p=...)
       const decoded = await decodeSharedProjectFromCurrentUrl();
       if (active && decoded) {
         applySharedPayload(decoded);
@@ -1315,33 +1403,50 @@ export function App() {
         </div>
       </header>
 
-      {/* SHARED PUBLIC LINK RECEIVER BANNER (Buyers / Field Mobile View) */}
+      {/* SHARED PUBLIC LINK RECEIVER BANNER (Buyers / Field Mobile View / Cloud /p/:slug) */}
       {sharedBanner && (
         <div className="shrink-0 px-3 sm:px-5 py-2 bg-[#141413] text-[#F6F5F1] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs z-25">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="px-1.5 py-0.5 rounded-[3px] bg-[#B8502A] text-white font-mono text-[10px] uppercase tracking-[0.08em] shrink-0">
-              Dijeljeni link
+            <span
+              className={`px-1.5 py-0.5 rounded-[3px] text-white font-mono text-[10px] uppercase tracking-[0.08em] shrink-0 ${
+                sharedBanner.error ? 'bg-[#B42318]' : 'bg-[#B8502A]'
+              }`}
+            >
+              {sharedBanner.error
+                ? 'Greška linka'
+                : sharedBanner.slug
+                  ? `/p/${sharedBanner.slug}`
+                  : 'Dijeljeni link'}
             </span>
-            <span className="font-semibold truncate">{sharedBanner.projectName}</span>
-            {sharedBanner.senderNote && (
+            <span className="font-semibold truncate">
+              {sharedBanner.error ? sharedBanner.error : sharedBanner.projectName}
+            </span>
+            {!sharedBanner.error && sharedBanner.senderNote && (
               <span className="text-white/75 truncate hidden md:inline">
                 — {sharedBanner.senderNote}
               </span>
             )}
+            {!sharedBanner.error && typeof sharedBanner.views === 'number' && (
+              <span className="text-white/55 font-mono text-[10px] hidden sm:inline shrink-0">
+                · {sharedBanner.views} pregleda
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                handleSaveProject(sharedBanner.projectName);
-                setSharedBanner((prev) => (prev ? { ...prev, saved: true } : null));
-              }}
-              className="px-2.5 py-1 rounded-[3px] bg-white/12 hover:bg-white/20 text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5 text-[#D9825B]" />
-              <span>{sharedBanner.saved ? 'Spremljeno!' : 'Spremi u projekte'}</span>
-            </button>
-            {!configuratorOpen && (
+            {!sharedBanner.error && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleSaveProject(sharedBanner.projectName);
+                  setSharedBanner((prev) => (prev ? { ...prev, saved: true } : null));
+                }}
+                className="px-2.5 py-1 rounded-[3px] bg-white/12 hover:bg-white/20 text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5 text-[#D9825B]" />
+                <span>{sharedBanner.saved ? 'Spremljeno!' : 'Spremi u projekte'}</span>
+              </button>
+            )}
+            {!configuratorOpen && !sharedBanner.error && (
               <button
                 type="button"
                 onClick={() => setConfiguratorOpen(true)}
@@ -1354,6 +1459,9 @@ export function App() {
               type="button"
               onClick={() => {
                 clearShareTokenFromUrl();
+                if (window.location.pathname.startsWith('/p/')) {
+                  window.history.replaceState(null, '', '/');
+                }
                 setSharedBanner(null);
               }}
               className="p-1 rounded-[3px] text-white/70 hover:text-white hover:bg-white/10 cursor-pointer transition"
@@ -2132,6 +2240,7 @@ export function App() {
           includePermits={includePermits}
           priceOverrides={priceOverrides}
           inspection={inspection}
+          bom={bom}
           onClose={() => setShowShareModal(false)}
         />
       )}
@@ -2249,14 +2358,20 @@ export function App() {
         />
       )}
 
-      {/* PROJECTS ARCHIVE & JSON IMPORT MODAL */}
+      {/* PROJECTS ARCHIVE & CLOUD SYNC MODAL */}
       {showProjects && (
         <ProjectsModal
           currentConfig={config}
           activeSavedId={activeSavedId}
           savedProjects={savedProjects}
+          zadarZone={zadarZone}
+          includePermits={includePermits}
+          priceOverrides={priceOverrides}
+          inspection={inspection}
+          bom={bom}
           onSaveProject={handleSaveProject}
           onLoadProject={handleLoadSavedProject}
+          onLoadCloudProject={handleLoadCloudProject}
           onImportProject={handleImportProject}
           onDeleteProject={handleDeleteSavedProject}
           onDuplicateProject={handleDuplicateSavedProject}
