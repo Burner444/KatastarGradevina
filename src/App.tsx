@@ -28,6 +28,7 @@ import {
   Share2,
   ShieldAlert,
   SlidersHorizontal,
+  Sofa,
   Sparkles,
   Sun,
   Undo2,
@@ -78,6 +79,11 @@ const FinancingCompareModal = lazy(() =>
 );
 const FloorplanEditorModal = lazy(() =>
   import('./components/FloorplanEditorModal').then((m) => ({ default: m.FloorplanEditorModal })),
+);
+const InteriorConfiguratorModal = lazy(() =>
+  import('./components/InteriorConfiguratorModal').then((m) => ({
+    default: m.InteriorConfiguratorModal,
+  })),
 );
 const LandScoutModal = lazy(() =>
   import('./components/LandScoutModal').then((m) => ({ default: m.LandScoutModal })),
@@ -255,6 +261,7 @@ export function App() {
     initialAssembly: LayerAssemblyType;
   }>({ open: false, initialAssembly: 'wall' });
   const [showProjects, setShowProjects] = useState(false);
+  const [showInteriorConfig, setShowInteriorConfig] = useState(false);
   const [sharedBanner, setSharedBanner] = useState<{
     projectName: string;
     senderNote?: string;
@@ -1278,6 +1285,12 @@ export function App() {
                         onClick: () => setShowCutAndFill(true),
                       },
                       {
+                        label: 'Konfigurator interijera & Namještaj',
+                        key: 'I',
+                        icon: <Sofa className="w-3.5 h-3.5 text-[#D4522E]" />,
+                        onClick: () => setShowInteriorConfig(true),
+                      },
+                      {
                         label: '3D Presjek slojeva (Layer Exp.)',
                         key: 'K',
                         icon: <Layers className="w-3.5 h-3.5 text-[#B8502A]" />,
@@ -1542,6 +1555,7 @@ export function App() {
             onOpenLayerExplorer={(assembly = 'wall') =>
               setLayerExplorerState({ open: true, initialAssembly: assembly })
             }
+            onOpenInteriorConfigurator={() => setShowInteriorConfig(true)}
             onRegisterExportActions={handleRegisterViewportActions}
           />
         </section>
@@ -1666,6 +1680,7 @@ export function App() {
               onOpenLayerExplorer={(assembly = 'wall') =>
                 setLayerExplorerState({ open: true, initialAssembly: assembly })
               }
+              onOpenInteriorConfigurator={() => setShowInteriorConfig(true)}
               onRegisterExportActions={handleRegisterViewportActions}
             />
           </div>
@@ -1856,6 +1871,7 @@ export function App() {
           }}
           onOpenCutAndFill={() => setShowCutAndFill(true)}
           onOpenLayerExplorer={() => setLayerExplorerState({ open: true, initialAssembly: 'wall' })}
+          onOpenInteriorConfigurator={() => setShowInteriorConfig(true)}
           onOpenFloorplan={() => setShowFloorplan(true)}
           onOpenFieldAr={() => setShowFieldAr(true)}
           onOpenSolarRoi={() => setShowSolarRoi(true)}
@@ -2377,6 +2393,21 @@ export function App() {
           onDuplicateProject={handleDuplicateSavedProject}
           onCompareWithProject={handleCompareWithSavedProject}
           onClose={() => setShowProjects(false)}
+        />
+      )}
+
+      {/* ROOM-BY-ROOM 3D INTERIOR CONFIGURATOR & TURNKEY FURNITURE BOM MODAL */}
+      {showInteriorConfig && (
+        <InteriorConfiguratorModal
+          config={config}
+          onUpdateConfig={handleUpdateConfig}
+          onEnterRoomWalkthrough={(room) => {
+            setShowInteriorConfig(false);
+            setCurrentPhase(8);
+            setMobilePane('viewport');
+            viewportActionsRef.current?.enterRoomWalkthrough?.(room);
+          }}
+          onClose={() => setShowInteriorConfig(false)}
         />
       )}
 

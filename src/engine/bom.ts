@@ -33,6 +33,12 @@ import type {
   ZadarZoneId,
 } from '../types/building';
 import { getInternalWallsLengthM, getTotalOpeningsStats } from './structural';
+import {
+  calculateInteriorTurnkeyBom,
+  FURNITURE_TIER_META,
+  INTERIOR_STYLES,
+  KITCHEN_LAYOUT_META,
+} from './interiorDesign';
 
 export interface ZadarZoneSpec {
   id: ZadarZoneId;
@@ -837,6 +843,60 @@ export function computeBom(
 
   add('8.06', 8, 'Elektroinstalacije, vodovod i odvodnja (grubi + fini razvod)', 'Schneider / Geberit / Rehau (Zadar)', 'Razvodni ormar, utičnice, rasvjeta, cijevi', netAreaM2, 'm²', 115, 0.8);
   add('8.07', 8, `Strojarski sustav grijanja/hlađenja — ${hvac.name}`, hvac.brand, `SCOP=${hvac.scop}, OIE=${hvac.renewableSharePct}%`, 1, 'kpl', Math.round(hvac.baseCostEur + netAreaM2 * hvac.costPerM2Eur), 0.6);
+
+  if (config.interiorDesign?.includeTurnkeyFurnitureInBom) {
+    const intBom = calculateInteriorTurnkeyBom(config);
+    const styleName = INTERIOR_STYLES[intBom.interior.style].nameHr;
+    const tierName = FURNITURE_TIER_META[intBom.interior.furnitureTier].labelHr;
+    const kitchenLabel = KITCHEN_LAYOUT_META[intBom.interior.kitchenLayout].labelHr;
+
+    add(
+      '8.12',
+      8,
+      `Interijer — ${kitchenLabel} s aparatima i SPA kupaonice (${styleName})`,
+      tierName,
+      `${intBom.rooms.length} prostorija · po mjeri`,
+      1,
+      'kpl',
+      intBom.kitchenAndBathNetEur,
+      1.1,
+    );
+    add(
+      '8.13',
+      8,
+      `Interijer — Namještaj po sobama, garniture, kreveti i ormari (${styleName})`,
+      tierName,
+      `${intBom.totalAreaM2} m² unutarnje površine`,
+      1,
+      'kpl',
+      intBom.furnitureAndJoineryNetEur,
+      1.4,
+    );
+    add(
+      '8.14',
+      8,
+      `Interijer — Dizajnerska rasvjeta i dekorativni završeci po sobama`,
+      'Arhitektonski LED + podovi',
+      `${intBom.totalAreaM2} m² · sobna rasvjeta i akcenti`,
+      1,
+      'kpl',
+      Math.round(intBom.finishesAndLightingNetEur * 0.45),
+      0.35,
+    );
+    if (intBom.staircaseFlights > 0 && intBom.staircaseNetEur > 0) {
+      add(
+        '8.15',
+        8,
+        `Unutarnje dizajnersko stubište — ${intBom.staircaseLabelHr}`,
+        styleName,
+        `${intBom.staircaseFlights}× krak između etaža`,
+        intBom.staircaseFlights,
+        'krak',
+        Math.round(intBom.staircaseNetEur / intBom.staircaseFlights),
+        0.9 * intBom.staircaseFlights,
+      );
+    }
+  }
 
   // --- PHASE 0: ZADAR PERMITS, MUNICIPAL & WATER CONTRIBUTIONS, HEP & VODOVOD ZADAR ---
   const buildingVolumeM3 = Math.round(

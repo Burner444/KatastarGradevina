@@ -27,6 +27,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Smartphone,
+  Sofa,
   Sparkles,
   Sun,
   Sunset,
@@ -62,6 +63,7 @@ interface CommandPaletteModalProps {
   onOpenCompare: () => void;
   onOpenCutAndFill: () => void;
   onOpenLayerExplorer: () => void;
+  onOpenInteriorConfigurator: () => void;
   onOpenFloorplan: () => void;
   onOpenFieldAr: () => void;
   onOpenSolarRoi: () => void;
@@ -95,6 +97,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   onOpenCompare,
   onOpenCutAndFill,
   onOpenLayerExplorer,
+  onOpenInteriorConfigurator,
   onOpenFloorplan,
   onOpenFieldAr,
   onOpenSolarRoi,
@@ -299,6 +302,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         run: onOpenXrayMep,
       },
       {
+        id: 'interior-configurator',
+        group: 'Inženjering & 3D',
+        label: 'Konfigurator interijera po sobama & Namještaj',
+        subtitle: 'Mediteran / Japandi / Kamen & Orah · Kuhinja Otok vs. L · Stubište · Troškovnik',
+        shortcut: 'I',
+        keywords: 'interijer sobe namjestaj kuhinja otok kupaonica stubiste japandi mediteran rasvjeta kljuc u ruke',
+        icon: <Sofa className="w-4 h-4 text-[#D4522E]" />,
+        run: onOpenInteriorConfigurator,
+      },
+      {
         id: 'layers',
         group: 'Inženjering & 3D',
         label: '3D Layer Explorer (Eksplodirani presjek zida i krova)',
@@ -456,6 +469,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       onOpenCompare,
       onOpenCutAndFill,
       onOpenLayerExplorer,
+      onOpenInteriorConfigurator,
       onOpenFloorplan,
       onOpenFieldAr,
       onOpenSolarRoi,

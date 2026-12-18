@@ -40,8 +40,20 @@ import {
   mirrorOpeningOpposite,
   OPENING_KIND_LABELS,
   updateOpeningById,
-  updateRoomFloorFinish,
 } from '../engine/openingEditor';
+import { inferRoomKind } from '../engine/floorplanRooms';
+import {
+  BATHROOM_STYLE_META,
+  getDefaultInteriorConfig,
+  getDisplayInteriorRooms,
+  getEffectiveRoomFloorFinish,
+  getEffectiveRoomLighting,
+  getEffectiveRoomStyle,
+  INTERIOR_LIGHTING_META,
+  INTERIOR_STYLES,
+  KITCHEN_LAYOUT_META,
+  STAIRCASE_STYLE_META,
+} from '../engine/interiorDesign';
 import { computeConfigPriceDeltaEur, formatPriceDeltaEur } from '../engine/partPriceDelta';
 import type {
   BalconyRailingId,
@@ -92,6 +104,7 @@ interface PartQuickInspectorProps {
   onFocusElement?: () => void;
   onResetCamera?: () => void;
   onToggleBuildingGizmo?: () => void;
+  onOpenInteriorConfigurator?: () => void;
   onOpenFullPhase: (phase: number) => void;
   onClose: () => void;
 }
@@ -112,7 +125,8 @@ export const PART_META: Record<PickablePartId, { title: string; phase: number }>
   fence: { title: 'Dvorišna ograda i kapija', phase: 0 },
   solar: { title: 'Fotonaponska elektrana (PV)', phase: 8 },
   kitchen: { title: 'Ljetna kuhinja i komin', phase: 0 },
-  room: { title: 'Prostorija (Pod i zidovi)', phase: 8 },
+  room: { title: 'Interijer sobe (Stil, Pod, Rasvjeta)', phase: 8 },
+  staircase: { title: 'Unutarnje stubište', phase: 8 },
   velux: { title: 'Krovni prozori (Velux)', phase: 5 },
   chimney: { title: 'Dimnjak i kamin', phase: 5 },
 };
@@ -216,6 +230,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   onFocusElement,
   onResetCamera,
   onToggleBuildingGizmo,
+  onOpenInteriorConfigurator,
   onOpenFullPhase,
   onClose,
 }) => {
@@ -288,10 +303,30 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
     );
   }, [part, selectedOpening, config.floorplan.openings, openingWallSpanM, config.tieColumnSizeMm]);
 
+  const activeInterior = getDefaultInteriorConfig(config);
+  const allInteriorRooms = getDisplayInteriorRooms(config);
   const selectedRoom =
     part === 'room' && targetId
-      ? (config.floorplan.rooms ?? []).find((r) => r.id === targetId)
+      ? allInteriorRooms.find((r) => r.id === targetId)
       : undefined;
+
+  const patchRoomInterior = (
+    roomId: string,
+    patch: {
+      floorFinish?: RoomFloorFinishId;
+      interiorStyle?: keyof typeof INTERIOR_STYLES;
+      lightingType?: keyof typeof INTERIOR_LIGHTING_META;
+    },
+  ) => {
+    const base =
+      (config.floorplan.rooms?.length ?? 0) > 0 ? config.floorplan.rooms! : allInteriorRooms;
+    onUpdateConfig({
+      floorplan: {
+        ...config.floorplan,
+        rooms: base.map((r) => (r.id === roomId ? { ...r, ...patch } : r)),
+      },
+    });
+  };
 
   const veluxDeltas = useMemo(() => {
     if (part !== 'velux') return null;
@@ -376,8 +411,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         return 'Dalmatinski komin, granitna radna ploča i sudoper';
       case 'room':
         return selectedRoom
-          ? `${selectedRoom.areaM2} m² · klikni podnu oblogu ili boju zidova`
-          : 'Interijerni podovi i unutarnja žbuka';
+          ? `${selectedRoom.areaM2} m² · ${INTERIOR_STYLES[getEffectiveRoomStyle(selectedRoom, activeInterior)].nameHr}`
+          : 'Interijer po sobama, podovi, rasvjeta i namještaj';
+      case 'staircase':
+        return STAIRCASE_STYLE_META[activeInterior.staircaseStyle].labelHr;
       case 'velux':
         return `Aktivno ${config.veluxCount} kom · krovni prozori na južnoj plohi`;
       case 'chimney':
@@ -1616,45 +1653,164 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
         {part === 'room' && (
           <div className="space-y-3">
             {selectedRoom && (
-              <div className="space-y-1.5">
-                <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
-                  Podna obloga sobe ({selectedRoom.name})
+              <>
+                {/* PER-ROOM INTERIOR STYLE */}
+                <div className={SECTION_BOX}>
+                  <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                    Stil interijera ({selectedRoom.name})
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {Object.values(INTERIOR_STYLES).map((st) => {
+                      const active = getEffectiveRoomStyle(selectedRoom, activeInterior) === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => patchRoomInterior(selectedRoom.id, { interiorStyle: st.id })}
+                          className={`p-2 rounded-[5px] border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
+                            active ? BTN_ACTIVE_ACCENT : BTN_IDLE
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold truncate">{st.nameHr}</div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {st.swatches.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                className="w-3 h-3 rounded-[2px] border border-black/30"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {ROOM_FLOOR_OPTIONS.map((opt) => {
-                    const active = (selectedRoom.floorFinish ?? 'oak_parquet') === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          onUpdateConfig({
-                            floorplan: updateRoomFloorFinish(
-                              config.floorplan,
-                              selectedRoom.id,
-                              opt.id,
-                            ),
-                          })
-                        }
-                        className={`p-2 rounded-[5px] border text-left transition cursor-pointer ${
-                          active ? BTN_ACTIVE_ACCENT : BTN_IDLE
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className="w-3 h-3 rounded-[2px] border border-black/25 shrink-0"
-                            style={{ backgroundColor: opt.swatch }}
-                          />
-                          <span className="text-[11px] font-semibold leading-tight">{opt.label}</span>
-                        </div>
-                        <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
-                          {opt.desc}
-                        </div>
-                      </button>
-                    );
-                  })}
+
+                {/* KITCHEN OR BATHROOM SPECIFIC 3D LAYOUT SWITCH */}
+                {inferRoomKind(selectedRoom) === 'kitchen' && (
+                  <div className={SECTION_BOX}>
+                    <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                      Tip 3D kuhinje
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {Object.values(KITCHEN_LAYOUT_META).map((k) => {
+                        const active = activeInterior.kitchenLayout === k.id;
+                        return (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateConfig({
+                                interiorDesign: { ...activeInterior, kitchenLayout: k.id },
+                              })
+                            }
+                            className={`p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                              active ? BTN_ACTIVE_ACCENT : BTN_IDLE
+                            }`}
+                          >
+                            <div className="text-[11px] font-semibold leading-tight">{k.labelHr}</div>
+                            <div className={`text-[9.5px] font-mono mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
+                              ~{k.baseEur.toLocaleString('hr-HR')} €
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {inferRoomKind(selectedRoom) === 'bathroom' && (
+                  <div className={SECTION_BOX}>
+                    <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                      Stil kupaonice (3D)
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {Object.values(BATHROOM_STYLE_META).map((b) => {
+                        const active = activeInterior.bathroomStyle === b.id;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() =>
+                              onUpdateConfig({
+                                interiorDesign: { ...activeInterior, bathroomStyle: b.id },
+                              })
+                            }
+                            className={`p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                              active ? BTN_ACTIVE_ACCENT : BTN_IDLE
+                            }`}
+                          >
+                            <div className="text-[11px] font-semibold leading-tight">{b.labelHr}</div>
+                            <div className={`text-[9.5px] font-mono mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
+                              ~{b.baseEur.toLocaleString('hr-HR')} €
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* FLOOR FINISH */}
+                <div className="space-y-1.5">
+                  <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                    Podna obloga sobe ({selectedRoom.name})
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {ROOM_FLOOR_OPTIONS.map((opt) => {
+                      const active = getEffectiveRoomFloorFinish(selectedRoom, activeInterior) === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => patchRoomInterior(selectedRoom.id, { floorFinish: opt.id })}
+                          className={`p-2 rounded-[5px] border text-left transition cursor-pointer ${
+                            active ? BTN_ACTIVE_ACCENT : BTN_IDLE
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-3 h-3 rounded-[2px] border border-black/25 shrink-0"
+                              style={{ backgroundColor: opt.swatch }}
+                            />
+                            <span className="text-[11px] font-semibold leading-tight">{opt.label}</span>
+                          </div>
+                          <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
+                            {opt.desc}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+
+                {/* ROOM ARCHITECTURAL LIGHTING */}
+                <div className="space-y-1.5">
+                  <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                    Rasvjeta sobe
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {Object.values(INTERIOR_LIGHTING_META).map((l) => {
+                      const active = getEffectiveRoomLighting(selectedRoom, activeInterior) === l.id;
+                      return (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => patchRoomInterior(selectedRoom.id, { lightingType: l.id })}
+                          className={`p-1.5 rounded-[5px] border text-left transition cursor-pointer ${
+                            active ? BTN_ACTIVE_ACCENT : BTN_IDLE
+                          }`}
+                        >
+                          <div className="text-[10px] font-semibold leading-tight">{l.labelHr}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
             )}
 
             <div className="space-y-1.5">
@@ -1678,6 +1834,67 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 ))}
               </div>
             </div>
+
+            {onOpenInteriorConfigurator && (
+              <button
+                type="button"
+                onClick={onOpenInteriorConfigurator}
+                className="w-full py-2 px-3 rounded-[5px] bg-[#E05A2B] hover:bg-[#c84d22] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <span>Konfigurator interijera & Troškovnik</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {part === 'staircase' && (
+          <div className="space-y-3">
+            <div className={SECTION_BOX}>
+              <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
+                Konstrukcija i stil unutarnjeg stubišta
+              </div>
+              <div className="space-y-1.5">
+                {Object.values(STAIRCASE_STYLE_META).map((s) => {
+                  const active = activeInterior.staircaseStyle === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateConfig({
+                          interiorDesign: { ...activeInterior, staircaseStyle: s.id },
+                        })
+                      }
+                      className={`w-full p-2.5 rounded-[5px] border text-left transition cursor-pointer ${
+                        active ? BTN_ACTIVE_ACCENT : BTN_IDLE
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold">{s.labelHr}</span>
+                        <span className="text-[10px] font-mono">
+                          {s.pricePerFlightEur.toLocaleString('hr-HR')} €/krak
+                        </span>
+                      </div>
+                      <div className={`text-[9.5px] mt-0.5 ${active ? 'text-white/85' : SUB_TEXT}`}>
+                        {s.descHr}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {onOpenInteriorConfigurator && (
+              <button
+                type="button"
+                onClick={onOpenInteriorConfigurator}
+                className="w-full py-2 px-3 rounded-[5px] bg-[#E05A2B] hover:bg-[#c84d22] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <span>Konfigurator interijera & Troškovnik</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         )}
 

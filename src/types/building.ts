@@ -198,6 +198,30 @@ export type RoomKind =
 export type RoomFloorFinishId = 'oak_parquet' | 'travertine' | 'microcement' | 'ceramic_tile';
 export type ChimneyCladdingId = 'anthracite' | 'stone' | 'plaster';
 
+export type InteriorStyleId = 'mediterranean_minimal' | 'japandi' | 'luxury_stone_walnut';
+export type KitchenLayoutId = 'island' | 'l_shape';
+export type StaircaseStyleId = 'floating_oak_glass' | 'concrete_stone';
+export type BathroomStyleId = 'walkin_spa' | 'freestanding_tub';
+export type InteriorLightingId = 'recessed_spot' | 'cove_linear' | 'designer_pendant';
+export type FurnitureTierId = 'standard' | 'custom_carpentry' | 'designer_italian';
+
+export interface InteriorDesignConfig {
+  /** Global architectural interior design style (can be overridden per room!) */
+  style: InteriorStyleId;
+  /** Kitchen 3D geometry & carpentry layout: sculptural island vs. corner L-kitchen */
+  kitchenLayout: KitchenLayoutId;
+  /** Interior staircase 3D geometry: floating oak treads + glass vs. monolithic concrete + stone */
+  staircaseStyle: StaircaseStyleId;
+  /** Bathroom 3D layout: walk-in glass spa shower vs. freestanding sculptural bathtub */
+  bathroomStyle: BathroomStyleId;
+  /** Default interior architectural lighting fixture style */
+  lightingType: InteriorLightingId;
+  /** Furniture & custom carpentry pricing tier in Zadar market */
+  furnitureTier: FurnitureTierId;
+  /** Include interior turnkey finishes & bespoke furniture in main project BOM total */
+  includeTurnkeyFurnitureInBom: boolean;
+}
+
 export interface NightLightingConfig {
   /** Color temperature in Kelvin: 2700K warm Mediterranean, 3000K neutral warm, 4000K modern cool white */
   kelvin: 2700 | 3000 | 4000;
@@ -225,6 +249,10 @@ export interface FloorplanRoom {
   areaM2: number;
   /** Interactive 3D Dollhouse per-room floor finish material */
   floorFinish?: RoomFloorFinishId;
+  /** Optional per-room interior style override (inherits building global interior style if omitted) */
+  interiorStyle?: InteriorStyleId;
+  /** Optional per-room architectural lighting fixture style override */
+  lightingType?: InteriorLightingId;
 }
 
 export interface FloorplanLayout {
@@ -533,6 +561,8 @@ export interface BuildingConfig {
   floorScreed: FloorScreedId;
   hvacSystem: HvacSystemId;
   solarEv?: SolarEvConfig;
+  /** Room-by-room 3D Interior Configurator (styles, kitchen, bath, staircase, lighting & turnkey furniture BOM) */
+  interiorDesign?: InteriorDesignConfig;
 }
 
 export type CheckSeverity = 'pass' | 'warning' | 'error';
@@ -677,6 +707,7 @@ export type PickablePartId =
   | 'solar'
   | 'kitchen'
   | 'room'
+  | 'staircase'
   | 'velux'
   | 'chimney';
 

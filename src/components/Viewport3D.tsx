@@ -26,6 +26,7 @@ import {
   RotateCcw,
   Ruler,
   Smartphone,
+  Sofa,
   Sparkles,
   Sun,
   Sunset,
@@ -59,6 +60,7 @@ import {
   OPENING_KIND_LABELS,
   updateOpeningById,
 } from '../engine/openingEditor';
+import { getDefaultInteriorConfig, INTERIOR_STYLES } from '../engine/interiorDesign';
 import type { XrayMepMetrics } from '../scene/buildXrayMep3D';
 import { preloadJoineryGlbs } from '../scene/joineryGlbLoader';
 import { createSkyEnvironmentRig, type SkyEnvironmentRig } from '../scene/skyEnvironment';
@@ -66,7 +68,9 @@ import { computeSolarState, formatSolarHour } from '../scene/solar';
 import type {
   BomReport,
   BuildingConfig,
+  FloorplanRoom,
   InspectionSettings,
+  InteriorStyleId,
   PhysicsReport,
   PickablePartId,
   SimulationType,
@@ -133,6 +137,7 @@ export interface ViewportExportActions {
   captureRenderPng: (upscale?: number) => string | null;
   exportGlb: () => Promise<void>;
   setDollhouseCut?: (mode: DollhouseCutMode) => void;
+  enterRoomWalkthrough?: (room: FloorplanRoom) => void;
   getCameraPose?: () => { pos: [number, number, number]; target: [number, number, number] } | null;
 }
 
@@ -159,6 +164,7 @@ interface Viewport3DProps {
   onOpenFieldAr?: () => void;
   onOpenPhotoStudio?: () => void;
   onOpenLayerExplorer?: (assembly?: 'wall' | 'roof') => void;
+  onOpenInteriorConfigurator?: () => void;
   onRegisterExportActions?: (actions: ViewportExportActions) => void;
 }
 
@@ -185,6 +191,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onOpenFieldAr,
   onOpenPhotoStudio,
   onOpenLayerExplorer,
+  onOpenInteriorConfigurator,
   onRegisterExportActions,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -416,6 +423,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       },
       setDollhouseCut: (mode: DollhouseCutMode) => {
         handleSelectDollhouse(mode);
+      },
+      enterRoomWalkthrough: (room: FloorplanRoom) => {
+        teleportIntoFloorplanRoom(room);
       },
       getCameraPose: () => {
         const cam = cameraRef.current;
@@ -654,6 +664,38 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     setWalkFloor(isRoofTerrace ? config.floors : Math.min(config.floors - 1, floorIdx));
     setOpenPopover('none');
     onUpdateInspection({ walkthroughActive: true, viewMode: 'realistic' });
+  };
+
+  const teleportIntoFloorplanRoom = (room: FloorplanRoom) => {
+    const floorIdx =
+      room.floor === 'upper' && config.floors > 1 ? 1 : 0;
+    const storyStep = config.floorHeightM + config.slabThicknessMm / 1000;
+    const eyeY = floorIdx * storyStep + 1.65;
+    const fp = fpStateRef.current;
+
+    const innerW = Math.max(2.4, config.widthM - 0.9);
+    const innerL = Math.max(2.4, config.lengthM - 0.9);
+    const rx = (room.x - 0.5) * innerW;
+    const rz = (room.y - 0.5) * innerL;
+
+    // Stand slightly offset from center facing room furniture & windows
+    fp.pos.set(
+      Math.max(-innerW * 0.42, Math.min(innerW * 0.42, rx * 0.85)),
+      eyeY,
+      Math.max(-innerL * 0.42, Math.min(innerL * 0.42, rz + 0.85)),
+    );
+    fp.yaw = rz > 0 ? 0.12 : Math.PI;
+    fp.pitch = -0.1;
+    fp.customEntryPending = true;
+
+    setWalkFloor(floorIdx);
+    setSelectedTarget(null);
+    setOpenPopover('none');
+    onUpdateInspection({
+      walkthroughActive: true,
+      viewMode: 'realistic',
+      showFurniture: true,
+    });
   };
 
   // Helper to teleport inside a room at eye height (1.68 m)
@@ -2714,6 +2756,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             setSelectedTarget(null);
             setBuildingGizmoActive(true);
           }}
+          onOpenInteriorConfigurator={onOpenInteriorConfigurator}
           onOpenFullPhase={onJumpToPhase}
           onClose={() => setSelectedTarget(null)}
         />
@@ -2877,6 +2920,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               </button>
             </>
           )}
+          {onOpenInteriorConfigurator && (
+            <button
+              type="button"
+              onClick={onOpenInteriorConfigurator}
+              className={`px-2 py-1 rounded-[3px] text-[10px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                isDarkStage
+                  ? 'bg-white/12 text-white hover:bg-[#B8502A]'
+                  : 'bg-[#141413]/8 text-[#141413] hover:bg-[#141413] hover:text-white'
+              }`}
+              title="Konfigurator interijera po sobama (stil, kuhinja, kupaonica, stubište i troškovnik)"
+            >
+              <Sofa className="w-3 h-3" />
+              <span>Interijer</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -3022,6 +3080,95 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Live Interior Style / Kitchen / Staircase Quick Switcher inside Walk-Through */}
+            {(() => {
+              const curInt = getDefaultInteriorConfig(config);
+              const patchInt = (patch: Partial<typeof curInt>, syncWall?: InteriorStyleId) => {
+                onUpdateConfig({
+                  interiorDesign: { ...curInt, ...patch },
+                  ...(syncWall ? { interiorWallColorHex: INTERIOR_STYLES[syncWall].wallHex } : {}),
+                });
+              };
+              return (
+                <div className="pt-2 border-t border-current/10 flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {(
+                      [
+                        ['mediterranean_minimal', 'Mediteran'],
+                        ['japandi', 'Japandi'],
+                        ['luxury_stone_walnut', 'Kamen & Orah'],
+                      ] as const
+                    ).map(([stId, lbl]) => {
+                      const active = curInt.style === stId;
+                      return (
+                        <button
+                          key={stId}
+                          type="button"
+                          onClick={() => patchInt({ style: stId }, stId)}
+                          className={`px-2 py-0.5 rounded-[3px] font-medium cursor-pointer transition ${
+                            active
+                              ? 'bg-[#B8502A] text-white'
+                              : isDarkStage
+                                ? 'bg-white/10 text-white/80 hover:bg-white/20'
+                                : 'bg-[#141413]/8 text-[#141413] hover:bg-[#141413]/15'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchInt({
+                          kitchenLayout: curInt.kitchenLayout === 'island' ? 'l_shape' : 'island',
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded-[3px] border cursor-pointer transition ${
+                        isDarkStage
+                          ? 'border-white/20 text-white/85 hover:bg-white/15'
+                          : 'border-[#141413]/15 text-[#141413] hover:bg-[#141413]/8'
+                      }`}
+                      title="Prebaci tip kuhinje: Otok vs. L-kuhinja"
+                    >
+                      Kuhinja: {curInt.kitchenLayout === 'island' ? 'Otok' : 'L-oblik'}
+                    </button>
+                    {config.floors >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patchInt({
+                            staircaseStyle:
+                              curInt.staircaseStyle === 'floating_oak_glass'
+                                ? 'concrete_stone'
+                                : 'floating_oak_glass',
+                          })
+                        }
+                        className={`px-2 py-0.5 rounded-[3px] border cursor-pointer transition ${
+                          isDarkStage
+                            ? 'border-white/20 text-white/85 hover:bg-white/15'
+                            : 'border-[#141413]/15 text-[#141413] hover:bg-[#141413]/8'
+                        }`}
+                        title="Prebaci stubište: Lebdeće drvo + staklo vs. AB + kamen"
+                      >
+                        Stubište: {curInt.staircaseStyle === 'floating_oak_glass' ? 'Lebdeće' : 'AB+Kamen'}
+                      </button>
+                    )}
+                  </div>
+                  {onOpenInteriorConfigurator && (
+                    <button
+                      type="button"
+                      onClick={onOpenInteriorConfigurator}
+                      className="px-2.5 py-0.5 rounded-[3px] bg-[#B8502A] hover:bg-[#9E4120] text-white font-semibold flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Sofa className="w-3 h-3" />
+                      <span>Troškovnik interijera</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Inline Sun-Hour Simulator inside Walk-Through */}
             <div className="pt-2 border-t border-current/10 space-y-2">
