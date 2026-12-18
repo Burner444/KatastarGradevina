@@ -41,6 +41,7 @@ import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbo
 import { computeSunHoursHeatmap } from '../engine/sunHoursHeatmap';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
+import { applyLiveVisualPatch, buildSceneStructureKey } from '../scene/liveVisualPatch';
 import type { XrayMepMetrics } from '../scene/buildXrayMep3D';
 import { preloadJoineryGlbs } from '../scene/joineryGlbLoader';
 import { createSkyEnvironmentRig, type SkyEnvironmentRig } from '../scene/skyEnvironment';
@@ -222,6 +223,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [sunCyclePlaying, setSunCyclePlaying] = useState(false);
   const [rulerActive, setRulerActive] = useState(false);
   const [rulerPoints, setRulerPoints] = useState<[number, number, number][]>([]);
+  const [showDimensions, setShowDimensions] = useState(false);
+  const showDimensionsRef = useRef(false);
+  showDimensionsRef.current = showDimensions;
+
+  const dirtyFramesRef = useRef<number>(12);
+  const requestRender = (frames = 4) => {
+    dirtyFramesRef.current = Math.max(dirtyFramesRef.current, frames);
+  };
 
   // 1. Live FPS & GPU Performance Telemetry + Render Quality Tier (Eko / Standard / Ultra 4K)
   const [renderQuality, setRenderQuality] = useState<RenderQualityTier>(() => {
@@ -237,6 +246,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const fpsDotRef = useRef<HTMLSpanElement | null>(null);
   const lastHoverRaycastRef = useRef<number>(0);
   const deferredConfig = useDeferredValue(config);
+  const latestConfigRef = useRef(config);
+  latestConfigRef.current = config;
+  const sceneStructureKey = useMemo(
+    () => buildSceneStructureKey(deferredConfig),
+    [deferredConfig],
+  );
   const [gpuLabel, setGpuLabel] = useState<string>('WebGL GPU');
   const [xrayMepMetrics, setXrayMepMetrics] = useState<XrayMepMetrics | null>(null);
   renderQualityRef.current = renderQuality;
@@ -310,6 +325,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     timelapsePlaying,
     walkFloor,
     joineryAnimPlaying,
+    sunCyclePlaying,
   });
   animStateRef.current = {
     inspection,
@@ -318,6 +334,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     timelapsePlaying,
     walkFloor,
     joineryAnimPlaying,
+    sunCyclePlaying,
   };
 
   const isDarkStage =
@@ -403,6 +420,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (skyRig) {
       skyRig.cloudsGroup.visible = spec.clouds && !isDarkStage;
     }
+    requestRender(4);
   }, [renderQuality, isDarkStage]);
 
   // Helper to apply Dollhouse floor/roof visibility instantaneously (<1ms, zero rebuild!)
@@ -441,12 +459,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
     }
+    requestRender(4);
   };
 
   useEffect(() => {
     applyDollhouseVisibility(handlesRef.current, dollhouseCut);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dollhouseCut, inspection.walkthroughActive]);
+
+  // Apply 3D Architectural Dimension Lines (Kote) visibility in 0 ms!
+  useEffect(() => {
+    if (handlesRef.current?.dimensionsGroup) {
+      handlesRef.current.dimensionsGroup.visible = showDimensions;
+      requestRender(4);
+    }
+  }, [showDimensions]);
 
   const handleSelectDollhouse = (next: DollhouseCutMode) => {
     setDollhouseCut(next);
@@ -697,6 +724,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     controls.maxDistance = 125;
     controls.target.set(0, 3.0, 0);
     controls.update();
+    controls.addEventListener('change', () => {
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 4);
+    });
+    controls.addEventListener('start', () => {
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 6);
+    });
     controlsRef.current = controls;
 
     // Crisp Mediterranean ArchViz Lighting (Sun + Warm Ground Hemisphere + Sky Fill)
@@ -754,6 +787,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       rendererRef.current.setSize(w, h);
       composerRef.current?.setSize(w, h);
       bloomPassRef.current?.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 4);
     });
     resizeObserver.observe(container);
 
@@ -763,6 +797,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const rightVec = new THREE.Vector3();
     let fpsFrames = 0;
     let fpsLastSample = performance.now();
+    let lastActiveRenderAt = performance.now();
+    let isIdleBadge = false;
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
@@ -771,10 +807,53 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         clock.getDelta();
         return;
       }
-      fpsFrames++;
+
+      const { inspection: insp, structural: str, config: cfg, walkFloor: wf } = animStateRef.current;
+
+      // Always step OrbitControls damping so camera glides silkily to rest, then enter 0% GPU Idle!
+      const camMoved = !insp.walkthroughActive && controls.update();
+      if (camMoved) {
+        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 2);
+      }
+
+      const h = handlesRef.current;
+      const needsSeismicDecay =
+        Boolean(h) &&
+        (Math.abs(h!.roofGroup.position.x) > 1e-4 || Math.abs(h!.roofGroup.position.z) > 1e-4);
+
+      const needsContinuous =
+        insp.walkthroughActive ||
+        insp.viewMode === 'simulation' ||
+        animStateRef.current.joineryAnimPlaying ||
+        animStateRef.current.sunCyclePlaying ||
+        Boolean(controls.autoRotate) ||
+        needsSeismicDecay;
+
       const nowPerf = performance.now();
-      if (nowPerf - fpsLastSample >= 650) {
-        const measured = Math.min(240, Math.max(1, Math.round((fpsFrames * 1000) / (nowPerf - fpsLastSample))));
+
+      if (!needsContinuous && dirtyFramesRef.current <= 0) {
+        clock.getDelta();
+        fpsFrames = 0;
+        fpsLastSample = nowPerf;
+        if (!isIdleBadge && nowPerf - lastActiveRenderAt >= 750) {
+          isIdleBadge = true;
+          if (fpsTextRef.current) fpsTextRef.current.textContent = '0% GPU · Idle';
+          if (fpsDotRef.current) fpsDotRef.current.className = 'w-1.5 h-1.5 rounded-full bg-[#1B6B40]';
+        }
+        return;
+      }
+
+      if (dirtyFramesRef.current > 0) {
+        dirtyFramesRef.current--;
+      }
+      isIdleBadge = false;
+      lastActiveRenderAt = nowPerf;
+      fpsFrames++;
+      if (nowPerf - fpsLastSample >= 600) {
+        const measured = Math.min(
+          240,
+          Math.max(1, Math.round((fpsFrames * 1000) / (nowPerf - fpsLastSample))),
+        );
         if (fpsTextRef.current) {
           fpsTextRef.current.textContent = `${measured} FPS`;
         }
@@ -788,8 +867,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
       const dt = Math.min(0.05, clock.getDelta());
       const t = clock.elapsedTime;
-
-      const { inspection: insp, structural: str, config: cfg, walkFloor: wf } = animStateRef.current;
 
       if (insp.walkthroughActive) {
         const fp = fpStateRef.current;
@@ -837,11 +914,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         camera.rotation.y = fp.yaw;
         camera.rotation.x = fp.pitch;
         camera.rotation.z = 0;
-      } else {
-        controls.update();
       }
 
-      const h = handlesRef.current;
       if (h) {
         if (insp.viewMode === 'simulation' && insp.simulation === 'seismic') {
           const driftAmp =
@@ -1056,6 +1130,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (renderer) {
       renderer.shadowMap.needsUpdate = true;
     }
+    requestRender(4);
   }, [
     inspection.viewMode,
     inspection.walkthroughActive,
@@ -1081,6 +1156,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
     }
+    requestRender(4);
   }, [
     inspection.sectionYRatio,
     inspection.sectionXRatio,
@@ -1090,7 +1166,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     config.hasBasement,
   ]);
 
-  // Rebuild 3D Scene
+  // Rebuild 3D Scene ONLY on structural changes (skips rebuild for colors, shading drop, sliding leaf & night LEDs!)
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -1101,9 +1177,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       handlesRef.current = null;
     }
 
+    const cfgForBuild = latestConfigRef.current;
     const activePlanes = [clipPlaneYRef.current, clipPlaneXRef.current];
     const built = buildBuildingScene(
-      deferredConfig,
+      cfgForBuild,
       structural,
       physics,
       visiblePhase,
@@ -1112,11 +1189,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     );
 
     const maxH = built.totalHeightM + 1.2;
-    const minY = deferredConfig.hasBasement ? -3.2 : -1.2;
+    const minY = cfgForBuild.hasBasement ? -3.2 : -1.2;
     clipPlaneYRef.current.constant = inspection.enableSectionY
       ? minY + inspection.sectionYRatio * (maxH - minY)
       : 999;
-    const halfW = deferredConfig.widthM / 2 + 1.5;
+    const halfW = cfgForBuild.widthM / 2 + 1.5;
     clipPlaneXRef.current.constant = inspection.enableSectionX
       ? -halfW + inspection.sectionXRatio * (halfW * 2)
       : 999;
@@ -1129,6 +1206,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           : 0;
     });
 
+    if (built.dimensionsGroup) {
+      built.dimensionsGroup.visible = showDimensionsRef.current;
+    }
+
     scene.add(built.root);
     handlesRef.current = built;
     setSceneRev((r) => r + 1);
@@ -1137,10 +1218,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (rendererRef.current) {
       rendererRef.current.shadowMap.needsUpdate = true;
     }
+    requestRender(6);
   }, [
-    deferredConfig,
-    structural,
-    physics,
+    sceneStructureKey,
     visiblePhase,
     inspection.viewMode,
     inspection.simulation,
@@ -1151,6 +1231,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.nightMode,
     sunHeatmapDepKey,
     joineryGlbReady,
+  ]);
+
+  // 0.1 ms Live Visual Patch (recolor facade/joinery/interior, drop shutters/Raffstore, glide sliding walls, tune Kelvin LEDs — ZERO scene rebuild!)
+  useEffect(() => {
+    const handles = handlesRef.current;
+    if (!handles) return;
+    applyLiveVisualPatch(handles.livePatchTargets, config, {
+      isNightLed: Boolean(inspection.nightMode) && inspection.viewMode === 'realistic',
+      isThermal: inspection.viewMode === 'thermal',
+      isXray: inspection.viewMode === 'xray_rebar',
+    });
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
+    requestRender(4);
+  }, [
+    config.facadeColorHex,
+    config.windowColor,
+    config.interiorWallColorHex,
+    config.shadingDropRatio,
+    config.nightLighting,
+    config.floorplan.openings,
+    inspection.nightMode,
+    inspection.viewMode,
   ]);
 
   // Zero-rebuild 0ms toggle of individual 3D X-Ray Structural & MEP layers!
@@ -1171,6 +1275,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (groups.water) groups.water.visible = isXrayMode && xl.water;
     if (groups.drainage) groups.drainage.visible = isXrayMode && xl.drainage;
     if (groups.solar) groups.solar.visible = isXrayMode && xl.solar;
+    requestRender(3);
   }, [inspection.viewMode, inspection.xrayLayers]);
 
   // Render Interactive 3D Ruler Markers & Dimension Line (Point A -> Point B + ΔY height helper)
@@ -1230,6 +1335,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     scene.add(grp);
     rulerGroupRef.current = grp;
+    requestRender(3);
   }, [rulerActive, rulerPoints]);
 
   // Escape key clears active 3D segment selection
@@ -1384,6 +1490,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       scene.add(grp);
       selectionHighlightRef.current = grp;
     }
+    requestRender(3);
 
     return clearHighlight;
   }, [selectedTarget, hoveredTarget, sceneRev, inspection.walkthroughActive]);
@@ -3426,6 +3533,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             }`}
           >
             <Ruler className="w-3.5 h-3.5" />
+          </button>
+
+          {/* 3D ARCHITECTURAL DIMENSION LINES & PARCEL SETBACKS (KOTE — 0 ms toggle!) */}
+          <button
+            type="button"
+            onClick={() => setShowDimensions((v) => !v)}
+            title="Prikaži 3D kote objekta (širina, duljina, vijenac, sljeme i razmak od međe)"
+            className={`px-2 py-1 rounded-full text-[10.5px] font-mono font-semibold transition cursor-pointer shrink-0 ${
+              showDimensions
+                ? 'bg-[#E05A2B] text-white'
+                : isDarkStage
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+          >
+            Kote
           </button>
 
           {/* INTERACTIVE 3D BEFORE / AFTER SPLIT-SCREEN COMPARE BUTTON */}

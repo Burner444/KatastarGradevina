@@ -17,7 +17,9 @@ import type {
   StructuralReport,
 } from '../types/building';
 import { computeCutAndFillReport } from '../engine/cutAndFill';
+import { buildDimensionLines3D } from './buildDimensionLines3D';
 import { buildXrayMepSystems, type XrayMepMetrics } from './buildXrayMep3D';
+import type { LiveVisualPatchTargets } from './liveVisualPatch';
 import { buildFloorsAndFacade, buildGarageWingAndChimney } from './builders/facadeBuilder';
 import { buildGardenAndExterior } from './builders/gardenBuilder';
 import { buildComplexCompanions, buildMultiUnitArchitecture } from './builders/multiUnitBuilder';
@@ -77,6 +79,10 @@ export interface BuiltSceneHandles {
   };
   xrayMepMetrics?: XrayMepMetrics;
   totalHeightM: number;
+  /** Live 0.1 ms visual/transform patch targets (recolor, shading drop, sliding leaf, night LED without scene rebuild!) */
+  livePatchTargets: LiveVisualPatchTargets;
+  /** Live 3D architectural dimension lines group (toggled in 0 ms via Kote switch!) */
+  dimensionsGroup?: THREE.Group;
   dispose: () => void;
 }
 
@@ -111,6 +117,18 @@ export function buildBuildingScene(
   const joineryDisposers: Array<() => void> = [];
   const companionDisposers: Array<() => void> = [];
   const rebarTransforms: RebarTransformEntry[] = [];
+  const livePatchTargets: LiveVisualPatchTargets = {
+    facadeFinishMat: null as unknown as THREE.MeshStandardMaterial,
+    windowFrameMat: null as unknown as THREE.MeshStandardMaterial,
+    glbFrameMaterials: [],
+    interiorWallMaterials: [],
+    slidingSashes: [],
+    shadingTargets: [],
+    nightLedRig: {
+      facadeWarmMats: [],
+      facadeLights: [],
+    },
+  };
 
   const tagPickable = (
     obj: THREE.Object3D,
@@ -463,6 +481,9 @@ export function buildBuildingScene(
         }),
       );
 
+  livePatchTargets.facadeFinishMat = matFacadeFinish;
+  livePatchTargets.windowFrameMat = matWindowFrame;
+
   const ctx: SceneBuildContext = {
     config,
     structural,
@@ -486,6 +507,7 @@ export function buildBuildingScene(
     joineryDisposers,
     companionDisposers,
     rebarTransforms,
+    livePatchTargets,
     isXray,
     isThermal,
     isNightLed,
@@ -613,6 +635,18 @@ export function buildBuildingScene(
 
   const totalHeightM = eaveY + ctx.roofRidgeRise;
 
+  // 10. Live 3D Architectural Dimension & Parcel Setback Lines (toggled in 0 ms via "Kote" button!)
+  const dimensionsGroup = buildDimensionLines3D({
+    config,
+    eaveY,
+    ridgeY: totalHeightM,
+    facadeInsT,
+    trackGeom,
+    trackMat,
+    disposableTextures: staticDisposableTextures,
+  });
+  buildingRig.add(dimensionsGroup);
+
   return {
     root,
     buildingRig,
@@ -629,6 +663,8 @@ export function buildBuildingScene(
     xrayLayerGroups,
     xrayMepMetrics,
     totalHeightM,
+    livePatchTargets,
+    dimensionsGroup,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

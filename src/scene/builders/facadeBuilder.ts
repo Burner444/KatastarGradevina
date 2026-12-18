@@ -93,6 +93,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
     makeMat,
     tagPickable,
     addRebarRod,
+    livePatchTargets,
   } = ctx;
 
   // Helper to get active openings on a given side & floor
@@ -224,6 +225,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             roughness: 0.92,
             metalness: 0.0,
           });
+          livePatchTargets.interiorWallMaterials.push(intMat);
           const intMesh = new THREE.Mesh(intGeo, intMat);
           intMesh.position.set(
             sm.pos[0] - sm.normalOut[0] * (wallT / 2 + intT / 2 + 0.002),
@@ -336,6 +338,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 shadingDropRatio: config.shadingDropRatio ?? 0.22,
                 joineryMixers,
                 companionDisposers: joineryDisposers,
+                livePatchTargets,
               },
             );
             // Position opening in wall plane + attach ultra-fast 12-triangle pick hitbox (1,000x faster raycast than GLB!)
@@ -1637,6 +1640,7 @@ function buildWindowAssembly(
     shadingDropRatio?: number;
     joineryMixers: THREE.AnimationMixer[];
     companionDisposers: (() => void)[];
+    livePatchTargets?: SceneBuildContext['livePatchTargets'];
   },
 ): THREE.Group {
   const g = new THREE.Group();
@@ -1645,7 +1649,7 @@ function buildWindowAssembly(
   const zPos = wallT * 0.15;
   const shadingDrop = Math.min(1, Math.max(0, glbOpts?.shadingDropRatio ?? 0.22));
 
-  // Helper to mount interactive external shading (ALU roller shutters or Raffstore louvres 0–100% drop!)
+  // Helper to mount interactive external shading (0.1 ms live-patchable ALU roller shutters & Raffstore louvres!)
   const addExternalShading = () => {
     if (shading === 'none') return;
     const boxZ = wallT / 2 + facadeInsT + 0.03;
@@ -1657,37 +1661,57 @@ function buildWindowAssembly(
     g.add(box);
 
     const maxDropH = Math.max(0.18, height - 0.18);
-    const dropH = maxDropH * shadingDrop;
-    if (dropH <= 0.04) return;
+    const topY = height - 0.15;
 
     if (shading === 'raffstore') {
       const slatStep = 0.085;
-      const slatCount = Math.max(2, Math.min(28, Math.floor(dropH / slatStep)));
+      const maxSlats = Math.max(2, Math.min(28, Math.floor(maxDropH / slatStep)));
+      const visibleCount = shadingDrop <= 0.02 ? 0 : Math.max(1, Math.round(maxSlats * shadingDrop));
       const slatGeom = trackGeom(new THREE.BoxGeometry(width - 0.06, 0.022, 0.07));
-      for (let i = 0; i < slatCount; i++) {
+      const slatsGroup = new THREE.Group();
+      for (let i = 0; i < maxSlats; i++) {
         const slat = new THREE.Mesh(slatGeom, frameMat);
         slat.position.set(0, height - 0.18 - i * slatStep, boxZ + 0.02);
         slat.rotation.x = 0.35 + shadingDrop * 0.45;
         slat.castShadow = true;
-        g.add(slat);
+        slat.visible = i < visibleCount;
+        slatsGroup.add(slat);
       }
+      g.add(slatsGroup);
+      glbOpts?.livePatchTargets?.shadingTargets.push({
+        kind: 'raffstore',
+        group: slatsGroup,
+        maxDropH,
+        topY,
+      });
     } else if (shading === 'alu_shutters') {
-      // Solid corrugated roller-shutter curtain dropping proportionally from shutter box
+      // Single scale-from-top curtain group -> updates smoothly in 0.01 ms with zero geometry rebuild!
+      const curtainGroup = new THREE.Group();
+      curtainGroup.position.set(0, topY, boxZ + 0.015);
       const curtain = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(width - 0.05, dropH, 0.032)),
+        trackGeom(new THREE.BoxGeometry(width - 0.05, maxDropH, 0.032)),
         frameMat,
       );
-      curtain.position.set(0, height - 0.15 - dropH / 2, boxZ + 0.015);
+      curtain.position.set(0, -maxDropH / 2, 0);
       curtain.castShadow = true;
-      g.add(curtain);
-      // Subtle horizontal shutter slat ribs
-      const ribCount = Math.max(2, Math.min(14, Math.floor(dropH / 0.12)));
+      curtainGroup.add(curtain);
+
+      const ribCount = Math.max(3, Math.min(14, Math.floor(maxDropH / 0.14)));
       const ribGeom = trackGeom(new THREE.BoxGeometry(width - 0.04, 0.012, 0.042));
-      for (let r = 0; r < ribCount; r++) {
+      for (let r = 1; r <= ribCount; r++) {
         const rib = new THREE.Mesh(ribGeom, frameMat);
-        rib.position.set(0, height - 0.2 - r * (dropH / ribCount), boxZ + 0.018);
-        g.add(rib);
+        rib.position.set(0, -(r / ribCount) * maxDropH, 0.003);
+        curtainGroup.add(rib);
       }
+      curtainGroup.scale.y = Math.max(0.001, shadingDrop);
+      curtainGroup.visible = shadingDrop > 0.02;
+      g.add(curtainGroup);
+      glbOpts?.livePatchTargets?.shadingTargets.push({
+        kind: 'alu_shutters',
+        group: curtainGroup,
+        maxDropH,
+        topY,
+      });
     }
   };
 
@@ -1713,6 +1737,9 @@ function buildWindowAssembly(
       g.add(inst.group);
       glbOpts.joineryMixers.push(inst.mixer);
       glbOpts.companionDisposers.push(inst.dispose);
+      if (glbOpts.livePatchTargets) {
+        glbOpts.livePatchTargets.glbFrameMaterials.push(...inst.frameMaterials);
+      }
       usedBlenderGlb = true;
     }
   }
@@ -1779,37 +1806,50 @@ function buildWindowAssembly(
 
     for (let p = 0; p < panels; p++) {
       const basePx = -innerW / 2 + (p + 0.5) * (innerW / panels);
-      // Active right-most sash glides smoothly left along track when opened!
-      const px = p === panels - 1 ? basePx - maxSlideTravel * slideRatio : basePx;
+      const isActiveLeaf = p === panels - 1;
+      const targetParent = isActiveLeaf ? new THREE.Group() : g;
+      if (isActiveLeaf) {
+        targetParent.position.x = -maxSlideTravel * slideRatio;
+        g.add(targetParent);
+        glbOpts?.livePatchTargets?.slidingSashes.push({
+          openingId: opening.id,
+          sashGroup: targetParent,
+          maxTravel: maxSlideTravel,
+        });
+      }
       // Stagger alternating sashes slightly in Z for authentic lift-and-slide depth
       const pz = zPos + (p % 2 === 0 ? -0.026 : 0.026);
       const py = fThick * 0.55 + innerH / 2;
 
       // Sash perimeter (top, bottom, left, right)
       const sTop = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(panelW, sashT, 0.055)), frameMat);
-      sTop.position.set(px, py + innerH / 2 - sashT / 2, pz);
+      sTop.position.set(basePx, py + innerH / 2 - sashT / 2, pz);
       const sBot = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(panelW, sashT, 0.055)), frameMat);
-      sBot.position.set(px, py - innerH / 2 + sashT / 2, pz);
+      sBot.position.set(basePx, py - innerH / 2 + sashT / 2, pz);
       const sLeft = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(sashT, innerH, 0.055)), frameMat);
-      sLeft.position.set(px - panelW / 2 + sashT / 2, py, pz);
+      sLeft.position.set(basePx - panelW / 2 + sashT / 2, py, pz);
       const sRight = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(sashT, innerH, 0.055)), frameMat);
-      sRight.position.set(px + panelW / 2 - sashT / 2, py, pz);
+      sRight.position.set(basePx + panelW / 2 - sashT / 2, py, pz);
 
       const sGlass = new THREE.Mesh(
         trackGeom(new THREE.BoxGeometry(panelW - sashT * 2, innerH - sashT * 2, 0.028)),
         glassMat,
       );
-      sGlass.position.set(px, py, pz);
-      g.add(sTop, sBot, sLeft, sRight, sGlass);
+      sGlass.position.set(basePx, py, pz);
+      targetParent.add(sTop, sBot, sLeft, sRight, sGlass);
 
       // Stainless vertical sliding handle on the active sliding leaf
-      if (p === panels - 1) {
+      if (isActiveLeaf) {
         const slideHandle = new THREE.Mesh(
           trackGeom(new THREE.BoxGeometry(0.022, 0.32, 0.045)),
           trackRailMat,
         );
-        slideHandle.position.set(px - panelW / 2 + sashT * 1.15, Math.min(1.12, innerH * 0.48), pz + 0.042);
-        g.add(slideHandle);
+        slideHandle.position.set(
+          basePx - panelW / 2 + sashT * 1.15,
+          Math.min(1.12, innerH * 0.48),
+          pz + 0.042,
+        );
+        targetParent.add(slideHandle);
       }
     }
 

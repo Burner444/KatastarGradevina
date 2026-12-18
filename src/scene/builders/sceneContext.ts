@@ -11,6 +11,7 @@ import {
 } from '../../data/materials';
 import type { CutAndFillReport } from '../../engine/cutAndFill';
 import { sampleSiteElevationAtLocal } from '../../engine/geolocation';
+import type { LiveVisualPatchTargets } from '../liveVisualPatch';
 import type {
   BuildingConfig,
   InspectionSettings,
@@ -68,6 +69,7 @@ export interface SceneBuildContext {
   joineryDisposers: Array<() => void>;
   companionDisposers: Array<() => void>;
   rebarTransforms: RebarTransformEntry[];
+  livePatchTargets: LiveVisualPatchTargets;
 
   // Mode flags
   isXray: boolean;

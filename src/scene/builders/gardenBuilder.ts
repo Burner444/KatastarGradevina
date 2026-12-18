@@ -42,6 +42,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
     trackMat,
     makeMat,
     tagPickable,
+    livePatchTargets,
   } = ctx;
 
   // =========================================================================
@@ -408,10 +409,13 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       waterMesh.userData.poolW = pL - 0.04;
       waterMesh.userData.poolD = pW - 0.04;
       waterMesh.userData.topOffsetY = 0.225;
-      if (poolLedEnabled) {
+      livePatchTargets.nightLedRig.poolWaterMat = waterMat;
+      if (isNightLed) {
         const poolLedLight = new THREE.PointLight('#22e8f6', 3.8, 16, 1.5);
         poolLedLight.position.set(0, 0.45, 0);
+        poolLedLight.visible = poolLedEnabled;
         poolGroup.add(poolLedLight);
+        livePatchTargets.nightLedRig.poolLight = poolLedLight;
       }
       waterMesh.position.y = -0.26;
       poolGroup.add(waterMesh);
@@ -703,9 +707,9 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       });
     }
 
-    // ARCHITECTURAL NIGHT LED LIGHTING (21:30 — Selectable 2700K/3000K/4000K Facade Sconces, Soffit LED Strips & Terrace Glow)
+    // ARCHITECTURAL NIGHT LED LIGHTING (21:30 — Live 0.1ms-patchable 2700K/3000K/4000K Facade Sconces & Strips)
     const facadeLedEnabled = isNightLed && (config.nightLighting?.facadeLed ?? true);
-    if (facadeLedEnabled && visiblePhase >= 7) {
+    if (isNightLed && visiblePhase >= 7) {
       const nlKelvin = config.nightLighting?.kelvin ?? 2700;
       const ledPalette =
         nlKelvin === 4000
@@ -715,6 +719,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
             : { lens: '#ffe4b5', emissive: '#ff9d3b', beam: '#ffb354', point: '#ffa84a' };
 
       const ledGroup = new THREE.Group();
+      ledGroup.visible = facadeLedEnabled;
       const matSconceBody = makeMat({ color: '#1f2329', roughness: 0.4, metalness: 0.65 });
       const matWarmLed = makeMat({
         color: ledPalette.lens,
@@ -731,6 +736,9 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
           side: THREE.DoubleSide,
         }),
       );
+      livePatchTargets.nightLedRig.facadeGroup = ledGroup;
+      livePatchTargets.nightLedRig.facadeWarmMats.push(matWarmLed);
+      livePatchTargets.nightLedRig.facadeBeamMat = matBeamCone;
 
       const addWallSconce = (x: number, y: number, z: number) => {
         const body = new THREE.Mesh(
@@ -795,11 +803,15 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       // Exterior point lights casting Kelvin-tuned architectural glow on patio & entrance
       const southPatioLight = new THREE.PointLight(ledPalette.point, 3.2, 16, 1.5);
       southPatioLight.position.set(0, 2.6, southFaceZ + 1.8);
+      southPatioLight.visible = facadeLedEnabled;
       ledGroup.add(southPatioLight);
 
       const northEntryLight = new THREE.PointLight(ledPalette.point, 2.4, 13, 1.6);
       northEntryLight.position.set(0, 2.5, northFaceZ - 1.4);
+      northEntryLight.visible = facadeLedEnabled;
       ledGroup.add(northEntryLight);
+
+      livePatchTargets.nightLedRig.facadeLights.push(southPatioLight, northEntryLight);
 
       buildingRig.add(ledGroup);
     }
@@ -1429,6 +1441,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       trackGeom,
       trackMat,
       tagPickable,
+      livePatchTargets,
     );
     root.add(envGroup);
   }
@@ -1450,6 +1463,7 @@ function buildArchitecturalEnvironment(
   trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T,
   tagPickable: SceneBuildContext['tagPickable'],
+  livePatchTargets: SceneBuildContext['livePatchTargets'],
 ): THREE.Group {
   const env = new THREE.Group();
   const mg = config.mediterraneanGarden;
@@ -1720,6 +1734,7 @@ function buildArchitecturalEnvironment(
           roughness: 0.25,
         }),
       );
+      livePatchTargets.nightLedRig.gardenGlowMat = matLampGlow;
       const matBeacon = trackMat(
         new THREE.MeshStandardMaterial({
           color: '#f59e0b',

@@ -66,6 +66,7 @@ export function getCachedJoineryGlb(kind: JoineryGlbKind): CachedJoineryGlb | un
 export interface JoineryGlbInstance {
   group: THREE.Group;
   mixer: THREE.AnimationMixer;
+  frameMaterials: THREE.MeshStandardMaterial[];
   dispose: () => void;
 }
 
@@ -99,6 +100,7 @@ export function instantiateJoineryGlb(
 
   const clonedRoot = entry.scene.clone(true);
   const clonedMaterials: THREE.Material[] = [];
+  const frameMaterials: THREE.MeshStandardMaterial[] = [];
 
   clonedRoot.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
@@ -168,6 +170,7 @@ export function instantiateJoineryGlb(
             mc.metalness = options.frameMetalness;
           }
           mc.needsUpdate = true;
+          frameMaterials.push(mc);
         }
       }
       return mc;
@@ -199,6 +202,7 @@ export function instantiateJoineryGlb(
   return {
     group: wrapper,
     mixer,
+    frameMaterials,
     dispose: () => {
       mixer.stopAllAction();
       mixer.uncacheRoot(clonedRoot);

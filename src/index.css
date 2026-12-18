@@ -1,29 +1,43 @@
 @import "tailwindcss";
 
 :root {
-  /* Light Studio Mode (Porsche Showroom Light) */
+  /* Light Studio Mode (Porsche Showroom Light) — Semantic Design Tokens */
+  --bg-canvas: #f5f5f7;
+  --bg-panel: #fcfbf8;
+  --bg-card: #f6f5f1;
+  --bg-elevated: #efece6;
+  --bg-ink: #141413;
+  --bg-hover: rgba(20, 20, 19, 0.06);
+
+  --text-main: #141413;
+  --text-secondary: #53524d;
+  --text-muted: #7a7972;
+
+  --border-subtle: rgba(20, 20, 19, 0.12);
+  --border-strong: rgba(20, 20, 19, 0.28);
+
+  --accent-copper: #b8502a;
+  --accent-emerald: #1b6b40;
+  --accent-amber: #9a5807;
+  --accent-danger: #b42318;
+  --accent-sky: #0369a1;
+
+  /* Legacy alias tokens */
   --surface-studio: #e7e7e9;
-  --surface-canvas: #f5f5f7;
+  --surface-canvas: var(--bg-canvas);
   --surface-sheet: rgba(255, 255, 255, 0.94);
-  --surface-elevated: #ffffff;
-  --surface-subtle: #eeeeef;
+  --surface-elevated: var(--bg-panel);
+  --surface-subtle: var(--bg-elevated);
   --surface-hover: #e5e5e8;
-
-  /* Precision Ink Scale */
-  --ink-primary: #111216;
-  --ink-secondary: #4e525c;
-  --ink-tertiary: #7c818d;
-
-  /* Technical Hairlines */
-  --hairline: rgba(17, 18, 22, 0.1);
-  --hairline-strong: rgba(17, 18, 22, 0.24);
-
-  /* Brand & Semantic Accents */
-  --accent-obsidian: #111216;
-  --accent-copper: #c84b2a;
-  --status-pass: #1b6b40;
-  --status-warn: #9a5807;
-  --status-error: #b42318;
+  --ink-primary: var(--text-main);
+  --ink-secondary: var(--text-secondary);
+  --ink-tertiary: var(--text-muted);
+  --hairline: var(--border-subtle);
+  --hairline-strong: var(--border-strong);
+  --accent-obsidian: var(--bg-ink);
+  --status-pass: var(--accent-emerald);
+  --status-warn: var(--accent-amber);
+  --status-error: var(--accent-danger);
 
   /* Motion */
   --ease-architectural: cubic-bezier(0.22, 1, 0.36, 1);
@@ -187,117 +201,193 @@ input:focus-visible {
 /* PORSCHE CONFIGURATOR — PRECISION OBSIDIAN DARK THEME (DEFAULT FLAGSHIP)   */
 /* Matte Carbon Chrome (#0E1014 / #14171E), Metallic Hairlines & Crisp White */
 /* ========================================================================= */
+/* ============================================================================
+   PORSCHE OBSIDIAN DARK THEME — CLEAN SEMANTIC CSS VARIABLE SYSTEM
+   Covers all 20+ modals & drawers consistently with zero white-on-white clashes!
+   ============================================================================ */
+html[data-theme='dark'] {
+  --bg-canvas: #0b0c10;
+  --bg-panel: #12151b;
+  --bg-card: #191d26;
+  --bg-elevated: #212632;
+  --bg-ink: #090b0f;
+  --bg-hover: rgba(255, 255, 255, 0.08);
+
+  --text-main: #f4f5f7;
+  --text-secondary: #a8aebc;
+  --text-muted: #7c8394;
+
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --border-strong: rgba(255, 255, 255, 0.3);
+
+  --accent-copper: #e8663a;
+  --accent-emerald: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-danger: #f87171;
+  --accent-sky: #38bdf8;
+}
+
 html[data-theme='dark'],
 html[data-theme='dark'] body {
   color-scheme: dark;
-  background-color: #0b0c10;
-  color: #f4f5f7;
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
 }
 
-/* Primary chrome & drawer surfaces */
-html[data-theme='dark'] .bg-\[\#FCFBF8\],
-html[data-theme='dark'] .bg-\[\#FAF9F6\],
-html[data-theme='dark'] .bg-white {
-  background-color: #12151b !important;
+/* Semantic surface utility classes for new/refactored components */
+.ui-panel {
+  background-color: var(--bg-panel);
+  color: var(--text-main);
+  border-color: var(--border-subtle);
+}
+.ui-card {
+  background-color: var(--bg-card);
+  color: var(--text-main);
+  border-color: var(--border-subtle);
+}
+.ui-elevated {
+  background-color: var(--bg-elevated);
+  color: var(--text-main);
+  border-color: var(--border-subtle);
+}
+.ui-text-secondary {
+  color: var(--text-secondary);
+}
+.ui-text-muted {
+  color: var(--text-muted);
 }
 
-/* Secondary nested card & swatch surfaces */
-html[data-theme='dark'] .bg-\[\#F6F5F1\],
-html[data-theme='dark'] .bg-\[\#F5F4F0\] {
-  background-color: #191d26 !important;
+/* Unified token mapping for all 20+ modals in Obsidian Dark mode (zero unmapped light surfaces) */
+html[data-theme='dark'] :where(
+  .bg-\[\#FCFBF8\],
+  .bg-\[\#FAF9F6\],
+  .bg-\[\#FAF8F4\],
+  .bg-\[\#F8F6F1\],
+  .bg-white,
+  .bg-white\/95,
+  .bg-white\/90,
+  .bg-white\/80
+) {
+  background-color: var(--bg-panel);
 }
 
-/* Elevated pill, rail & hover surfaces */
-html[data-theme='dark'] .bg-\[\#EFEDE8\],
-html[data-theme='dark'] .bg-\[\#EFECE6\],
-html[data-theme='dark'] .bg-\[\#EAE8E2\],
-html[data-theme='dark'] .bg-\[\#E4E1D9\] {
-  background-color: #212632 !important;
+html[data-theme='dark'] :where(
+  .bg-\[\#F6F5F1\],
+  .bg-\[\#F5F4F0\]
+) {
+  background-color: var(--bg-card);
 }
 
-/* Crisp Porsche Typography Contrast */
-html[data-theme='dark'] .text-\[\#141413\],
-html[data-theme='dark'] .text-\[\#2A2927\] {
-  color: #f4f5f7 !important;
+html[data-theme='dark'] :where(
+  .bg-\[\#EFEDE8\],
+  .bg-\[\#EFECE6\],
+  .bg-\[\#EAE8E2\],
+  .bg-\[\#EAE7E0\],
+  .bg-\[\#E4E1D9\]
+) {
+  background-color: var(--bg-elevated);
 }
 
-html[data-theme='dark'] .text-\[\#53524D\],
-html[data-theme='dark'] .text-\[\#6B6A64\] {
-  color: #a3a8b4 !important;
+/* Crisp Porsche Typography Contrast across all 20+ modals */
+html[data-theme='dark'] :where(
+  .text-\[\#141413\],
+  .text-\[\#2A2927\],
+  .text-\[\#2E2D2A\],
+  .text-\[\#3F3E3A\]
+) {
+  color: var(--text-main);
 }
 
-html[data-theme='dark'] .text-\[\#87857E\],
-html[data-theme='dark'] .text-\[\#7A7972\] {
-  color: #777d8b !important;
+html[data-theme='dark'] :where(
+  .text-\[\#53524D\],
+  .text-\[\#6B6A64\]
+) {
+  color: var(--text-secondary);
 }
 
-html[data-theme='dark'] .text-\[\#14532d\],
-html[data-theme='dark'] .text-\[\#1B6B40\] {
-  color: #34d399 !important;
+html[data-theme='dark'] :where(
+  .text-\[\#87857E\],
+  .text-\[\#7A7972\]
+) {
+  color: var(--text-muted);
 }
 
-html[data-theme='dark'] .text-\[\#7c2d12\],
-html[data-theme='dark'] .text-\[\#9A5807\] {
-  color: #fbbf24 !important;
+html[data-theme='dark'] :where(.text-\[\#14532d\], .text-\[\#1B6B40\]) {
+  color: var(--accent-emerald);
 }
 
-html[data-theme='dark'] .text-\[\#B42318\] {
-  color: #f87171 !important;
+html[data-theme='dark'] :where(
+  .text-\[\#7c2d12\],
+  .text-\[\#9A5807\],
+  .text-\[\#92400E\],
+  .text-\[\#D97706\]
+) {
+  color: var(--accent-amber);
 }
 
-html[data-theme='dark'] .text-\[\#B8502A\] {
-  color: #e66843 !important;
+html[data-theme='dark'] :where(
+  .text-\[\#B42318\],
+  .text-\[\#C83E2B\],
+  .text-\[\#991b1b\]
+) {
+  color: var(--accent-danger);
 }
 
-html[data-theme='dark'] .text-\[\#0369a1\] {
-  color: #38bdf8 !important;
+html[data-theme='dark'] :where(.text-\[\#B8502A\], .text-\[\#B8421E\]) {
+  color: var(--accent-copper);
+}
+
+html[data-theme='dark'] :where(.text-\[\#0369a1\], .text-\[\#0284c7\], .text-\[\#2563EB\]) {
+  color: var(--accent-sky);
 }
 
 /* Metallic Silver Hairlines */
-html[data-theme='dark'] .border-\[\#141413\],
-html[data-theme='dark'] .border-\[\#141413\]\/6,
-html[data-theme='dark'] .border-\[\#141413\]\/8,
-html[data-theme='dark'] .border-\[\#141413\]\/10,
-html[data-theme='dark'] .border-\[\#141413\]\/12,
-html[data-theme='dark'] .border-\[\#141413\]\/14,
-html[data-theme='dark'] .border-\[\#141413\]\/15,
-html[data-theme='dark'] .border-\[\#141413\]\/18,
-html[data-theme='dark'] .border-\[\#141413\]\/20,
-html[data-theme='dark'] .border-\[\#141413\]\/25 {
-  border-color: rgba(255, 255, 255, 0.11) !important;
+html[data-theme='dark'] :where(
+  .border-\[\#141413\],
+  .border-\[\#141413\]\/6,
+  .border-\[\#141413\]\/8,
+  .border-\[\#141413\]\/10,
+  .border-\[\#141413\]\/12,
+  .border-\[\#141413\]\/14,
+  .border-\[\#141413\]\/15,
+  .border-\[\#141413\]\/18,
+  .border-\[\#141413\]\/20,
+  .border-\[\#141413\]\/25
+) {
+  border-color: var(--border-subtle);
 }
 
 html[data-theme='dark'] .hover\:border-\[\#141413\]\/40:hover,
 html[data-theme='dark'] .hover\:border-\[\#141413\]\/45:hover {
-  border-color: rgba(255, 255, 255, 0.34) !important;
+  border-color: var(--border-strong);
 }
 
 html[data-theme='dark'] .divide-\[\#141413\]\/8 > :not(:last-child),
 html[data-theme='dark'] .divide-\[\#141413\]\/10 > :not(:last-child) {
-  border-color: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* Obsidian Hero Banners & Primary Action Buttons */
-html[data-theme='dark'] .bg-\[\#141413\] {
-  background-color: #090b0f !important;
-  color: #f4f5f7 !important;
-  border-color: rgba(255, 255, 255, 0.15) !important;
+html[data-theme='dark'] :where(.bg-\[\#141413\]) {
+  background-color: var(--bg-ink);
+  color: var(--text-main);
+  border-color: rgba(255, 255, 255, 0.15);
 }
 
 /* Signature Porsche Active Swatch & Crisp White Primary Buttons */
 html[data-theme='dark'] .porsche-primary-btn {
-  background-color: #f5f6f8 !important;
-  color: #0b0c10 !important;
-  border-color: #f5f6f8 !important;
+  background-color: #f5f6f8;
+  color: #0b0c10;
+  border-color: #f5f6f8;
 }
 html[data-theme='dark'] .porsche-primary-btn:hover {
-  background-color: #ffffff !important;
+  background-color: #ffffff;
   box-shadow: 0 6px 20px rgba(255, 255, 255, 0.18);
 }
 
 html[data-theme='dark'] button.bg-\[\#141413\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#2b2a28\]:hover {
-  background-color: #202531 !important;
+  background-color: var(--bg-elevated);
 }
 
 html[data-theme='dark'] .hover\:bg-\[\#EFEDE8\]:hover,
@@ -305,7 +395,7 @@ html[data-theme='dark'] .hover\:bg-\[\#EFECE6\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#E4E1D9\]:hover,
 html[data-theme='dark'] .hover\:bg-\[\#141413\]\/6:hover,
 html[data-theme='dark'] .hover\:bg-\[\#141413\]\/8:hover {
-  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-color: var(--bg-hover);
 }
 
 /* Porsche Floating Glass Dock in Obsidian Mode */
