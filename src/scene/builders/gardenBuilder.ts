@@ -298,12 +298,14 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
     if (config.hasPool && !isXray && !isThermal) {
       const pL = config.poolLengthM ?? 8.5;
       const pW = config.poolWidthM ?? 4.0;
-      const poolCenterX = config.hasLWing
+      const basePoolX = config.hasLWing
         ? lwSide === 'east'
           ? -Math.min(1.8, lwW * 0.35)
           : Math.min(1.8, lwW * 0.35)
         : 0;
-      const poolCenterZ = L / 2 + facadeInsT + Math.max(3.6, lwL + 0.6) + pW / 2;
+      const basePoolZ = L / 2 + facadeInsT + Math.max(3.6, lwL + 0.6) + pW / 2;
+      const poolCenterX = basePoolX + (config.poolOffsetX ?? 0);
+      const poolCenterZ = basePoolZ + (config.poolOffsetZ ?? 0);
       const deckTopY = Math.min(
         -0.12,
         terrainElevationAt(
@@ -321,6 +323,9 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
 
       const poolGroup = new THREE.Group();
       poolGroup.position.set(poolCenterX, deckTopY, poolCenterZ);
+      livePatchTargets.dragTargets.poolGroup = poolGroup;
+      livePatchTargets.dragTargets.poolBaseX = basePoolX;
+      livePatchTargets.dragTargets.poolBaseZ = basePoolZ;
 
       // Deep grounded infinity retaining base into sloped terrain
       const deckW = pL + 2.6;

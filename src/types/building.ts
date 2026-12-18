@@ -445,6 +445,16 @@ export interface BuildingConfig {
   hasPergola?: boolean;
   hasChimney?: boolean;
   chimneyCladding?: ChimneyCladdingId;
+  /** Interactive Drag-in-3D placement offsets on the parcel (meters, 10 cm snap) */
+  buildingOffsetX?: number;
+  buildingOffsetZ?: number;
+  /** Interactive 3D building rotation when no real siteLocation is set (degrees) */
+  buildingRotationOffsetDeg?: number;
+  /** Interactive Drag-in-3D pool offsets relative to default south terrace anchor (meters) */
+  poolOffsetX?: number;
+  poolOffsetZ?: number;
+  /** Interactive Drag-in-3D garage offset along side wall (meters) */
+  garageOffsetZ?: number;
   /** Interior plaster wall paint color visible in Dollhouse & First-Person walk-through */
   interiorWallColorHex?: string;
   /** Interactive architectural night lighting zone & Kelvin temperature controls */

@@ -376,6 +376,15 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               instanceKey: `${op.raw.id}@f${f}`,
               highlightRoot: winAssembly,
             });
+            livePatchTargets.dragTargets.openingDragEntries.push({
+              openingId: op.raw.id,
+              winAssembly,
+              hitBox,
+              side: sm.side,
+              wallSpanM: sm.span,
+              baseCenterOffset: op.centerOffset,
+              rotY: sm.rotY,
+            });
           }
         }
       }
@@ -1280,10 +1289,12 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     const gH = Math.min(floorH + slabT, 3.05);
     const gSign = gSide === 'east' ? 1 : -1;
     const gCenterX = gSign * (W / 2 + facadeInsT + gW / 2 - 0.04);
-    const gCenterZ = -L / 2 + gL / 2; // Flush with North street side!
+    const gCenterZ = -L / 2 + gL / 2 + (config.garageOffsetZ ?? 0); // Flush with North street side + user 3D drag offset!
 
     const garageGroup = new THREE.Group();
     garageGroup.position.set(gCenterX, 0, gCenterZ);
+    ctx.livePatchTargets.dragTargets.garageGroup = garageGroup;
+    ctx.livePatchTargets.dragTargets.garageBaseZ = -L / 2 + gL / 2;
 
     // Deep grounded foundation plinth so garage never floats on slopes!
     const gPlinthH = Math.max(2.6, basementH + Math.tan((config.terrainSlopeDeg * Math.PI) / 180) * (W / 2 + gW) + 1.2);

@@ -91,6 +91,7 @@ interface PartQuickInspectorProps {
   onSelectOpeningId?: (openingId: string) => void;
   onFocusElement?: () => void;
   onResetCamera?: () => void;
+  onToggleBuildingGizmo?: () => void;
   onOpenFullPhase: (phase: number) => void;
   onClose: () => void;
 }
@@ -214,6 +215,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
   onSelectOpeningId,
   onFocusElement,
   onResetCamera,
+  onToggleBuildingGizmo,
   onOpenFullPhase,
   onClose,
 }) => {
@@ -660,7 +662,7 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                     Zamijeni ovaj otvor
                   </span>
                   <span className={`text-[10px] font-mono ${SUB_TEXT}`}>
-                    #{selectedOpening.id.slice(0, 8)}
+                    ↔ Povuci 3D strelicu (10 cm)
                   </span>
                 </div>
 
@@ -1137,6 +1139,18 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'pool' && (
           <div className="space-y-3">
+            <div className="px-2.5 py-1.5 rounded-[5px] bg-[#161A23] border border-white/10 text-[10px] font-mono text-[#CBD5E1] flex items-center justify-between">
+              <span>↔ Povuci 3D X/Z strelice iznad bazena</span>
+              {((config.poolOffsetX ?? 0) !== 0 || (config.poolOffsetZ ?? 0) !== 0) && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateConfig({ poolOffsetX: 0, poolOffsetZ: 0 })}
+                  className="text-[#E8663A] hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
             <RangeSlider
               label="Duljina bazena"
               value={config.poolLengthM ?? 8.5}
@@ -1190,6 +1204,18 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
 
         {part === 'garage' && (
           <div className="space-y-3">
+            <div className="px-2.5 py-1.5 rounded-[5px] bg-[#161A23] border border-white/10 text-[10px] font-mono text-[#CBD5E1] flex items-center justify-between">
+              <span>↔ Povuci plavu 3D strelicu duž zida</span>
+              {(config.garageOffsetZ ?? 0) !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateConfig({ garageOffsetZ: 0 })}
+                  className="text-[#E8663A] hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
             <div className="space-y-1">
               <div className={`text-[10px] uppercase tracking-[0.07em] ${SUB_TEXT}`}>
                 Strana garaže
@@ -1381,6 +1407,15 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
                 </button>
               ))}
             </div>
+            {onToggleBuildingGizmo && (
+              <button
+                type="button"
+                onClick={onToggleBuildingGizmo}
+                className="w-full py-1.5 px-2.5 rounded-[5px] border border-[#E05A2B]/45 bg-[#E05A2B]/14 hover:bg-[#E05A2B]/24 text-[#FDBA9E] text-[10.5px] font-semibold cursor-pointer transition"
+              >
+                ↔ Pomakni / Rotiraj cijelu kuću na parceli (3D Gizmo)
+              </button>
+            )}
           </div>
         )}
 

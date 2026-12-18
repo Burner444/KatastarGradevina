@@ -41,7 +41,24 @@ import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbo
 import { computeSunHoursHeatmap } from '../engine/sunHoursHeatmap';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
+import {
+  buildTransformGizmo3D,
+  type BuiltGizmo3D,
+  type GizmoHandleAxis,
+} from '../scene/buildTransformGizmo3D';
 import { applyLiveVisualPatch, buildSceneStructureKey } from '../scene/liveVisualPatch';
+import {
+  computeParcelGupCheck,
+  computeWindowDragMetrics,
+  snapAngleDeg,
+  snapTo10cm,
+  type ParcelGupLiveCheck,
+} from '../engine/dragIn3d';
+import {
+  FACADE_SIDE_LABELS,
+  OPENING_KIND_LABELS,
+  updateOpeningById,
+} from '../engine/openingEditor';
 import type { XrayMepMetrics } from '../scene/buildXrayMep3D';
 import { preloadJoineryGlbs } from '../scene/joineryGlbLoader';
 import { createSkyEnvironmentRig, type SkyEnvironmentRig } from '../scene/skyEnvironment';
@@ -59,7 +76,6 @@ import type {
   XrayLayerVisibility,
 } from '../types/building';
 import { PART_META, PartQuickInspector } from './PartQuickInspector';
-import { FACADE_SIDE_LABELS, OPENING_KIND_LABELS } from '../engine/openingEditor';
 
 export type InspectorTabId = 'statics' | 'physics' | 'bom' | 'investor';
 export type RenderQualityTier = 'eco' | 'standard' | 'ultra';
@@ -226,6 +242,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [showDimensions, setShowDimensions] = useState(false);
   const showDimensionsRef = useRef(false);
   showDimensionsRef.current = showDimensions;
+  const [buildingGizmoActive, setBuildingGizmoActive] = useState(false);
+  const [gizmoHovered, setGizmoHovered] = useState(false);
+  const [dragHud, setDragHud] = useState<{
+    title: string;
+    detail: string;
+    ok: boolean;
+    warning?: string;
+  } | null>(null);
+  const gizmoRef = useRef<BuiltGizmo3D | null>(null);
+  const activeDragRef = useRef<{
+    mode: 'window' | 'pool' | 'garage' | 'building';
+    axis: GizmoHandleAxis;
+    plane: THREE.Plane;
+    startHitWorld: THREE.Vector3;
+    // Window drag fields
+    openingId?: string;
+    wallSpanM?: number;
+    wallDirWorld?: THREE.Vector3;
+    baseSignedOffsetM?: number;
+    latestPositionRatio?: number;
+    // Pool / garage / building drag fields
+    startOffsetX: number;
+    startOffsetZ: number;
+    startRotDeg: number;
+    startAngleRad: number;
+    anchorCenter: THREE.Vector3;
+    latestOffsetX: number;
+    latestOffsetZ: number;
+    latestRotDeg: number;
+    hasMoved: boolean;
+  } | null>(null);
 
   const dirtyFramesRef = useRef<number>(12);
   const requestRender = (frames = 4) => {
@@ -1495,6 +1542,123 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return clearHighlight;
   }, [selectedTarget, hoveredTarget, sceneRev, inspection.walkthroughActive]);
 
+  // Mount interactive 3D Transform Gizmo (Window slide arrow, Pool X/Z arrows, Garage Z arrow, or Full Building X/Z + 360° GUP ring!)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+
+    const clearGizmo = () => {
+      if (gizmoRef.current) {
+        scene.remove(gizmoRef.current.group);
+        gizmoRef.current.dispose();
+        gizmoRef.current = null;
+      }
+    };
+
+    clearGizmo();
+
+    const handles = handlesRef.current;
+    if (!handles || inspection.walkthroughActive || rulerActive) return;
+
+    const facadeInsT =
+      config.facadeInsulation === 'none' ? 0 : config.facadeInsulationThicknessMm / 1000;
+
+    if (buildingGizmoActive) {
+      const ox = config.buildingOffsetX ?? 0;
+      const oz = config.buildingOffsetZ ?? 0;
+      const rotDeg = config.siteLocation
+        ? config.siteLocation.buildingRotationDeg
+        : (config.buildingRotationOffsetDeg ?? 0);
+      const gup = computeParcelGupCheck(config, ox, oz, config.siteLocation ? 0 : rotDeg, facadeInsT);
+      const spanR = Math.hypot(config.widthM / 2, config.lengthM / 2);
+      const built = buildTransformGizmo3D({
+        mode: 'building',
+        anchorWorldPos: new THREE.Vector3(ox, 0.35, oz),
+        rotationY: 0,
+        spanRadius: spanR,
+        isGupCompliant: gup.isGupCompliant,
+      });
+      scene.add(built.group);
+      gizmoRef.current = built;
+      requestRender(3);
+      return clearGizmo;
+    }
+
+    if (!selectedTarget) return;
+
+    if (selectedTarget.part === 'window' && selectedTarget.targetId) {
+      const entries = handles.livePatchTargets.dragTargets.openingDragEntries.filter(
+        (e) => e.openingId === selectedTarget.targetId,
+      );
+      if (entries.length === 0) return;
+      // Pick the exact floor instance if available, otherwise first
+      const entry = entries[0];
+      handles.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(entry.winAssembly);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const worldQuat = new THREE.Quaternion();
+      entry.winAssembly.getWorldQuaternion(worldQuat);
+      const normalOut = new THREE.Vector3(0, 0, 1).applyQuaternion(worldQuat);
+      const anchor = center.clone().addScaledVector(normalOut, 0.42);
+      const euler = new THREE.Euler().setFromQuaternion(worldQuat, 'YXZ');
+      const op = config.floorplan.openings.find((o) => o.id === selectedTarget.targetId);
+      const built = buildTransformGizmo3D({
+        mode: 'window',
+        anchorWorldPos: anchor,
+        rotationY: euler.y,
+        spanRadius: Math.max(1.0, op?.widthM ?? 1.4),
+      });
+      scene.add(built.group);
+      gizmoRef.current = built;
+      requestRender(3);
+      return clearGizmo;
+    }
+
+    if (selectedTarget.part === 'pool' && handles.livePatchTargets.dragTargets.poolGroup) {
+      handles.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(handles.livePatchTargets.dragTargets.poolGroup);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const built = buildTransformGizmo3D({
+        mode: 'pool',
+        anchorWorldPos: new THREE.Vector3(center.x, box.max.y + 0.55, center.z),
+        rotationY: handles.buildingRig.rotation.y,
+        spanRadius: Math.max(config.poolLengthM ?? 8.5, config.poolWidthM ?? 4.0) * 0.55,
+      });
+      scene.add(built.group);
+      gizmoRef.current = built;
+      requestRender(3);
+      return clearGizmo;
+    }
+
+    if (selectedTarget.part === 'garage' && handles.livePatchTargets.dragTargets.garageGroup) {
+      handles.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(handles.livePatchTargets.dragTargets.garageGroup);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const built = buildTransformGizmo3D({
+        mode: 'garage',
+        anchorWorldPos: new THREE.Vector3(center.x, box.max.y + 0.55, center.z),
+        rotationY: handles.buildingRig.rotation.y,
+        spanRadius: Math.max(3.5, config.garageWidthM ?? 4.2),
+      });
+      scene.add(built.group);
+      gizmoRef.current = built;
+      requestRender(3);
+      return clearGizmo;
+    }
+
+    return clearGizmo;
+  }, [
+    buildingGizmoActive,
+    selectedTarget,
+    sceneRev,
+    rulerActive,
+    inspection.walkthroughActive,
+    config,
+  ]);
+
   // Raycast helper (respects active section clipping planes + captures exact clicked facade side & ratio!)
   const pickTargetAtPointer = (
     clientX: number,
@@ -1615,7 +1779,149 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     ctrl.update();
   };
 
+  /** Raycasts against active 3D Transform Gizmo handles (arrows & rotation ring) */
+  const raycastGizmoAtPointer = (
+    clientX: number,
+    clientY: number,
+  ): { axis: GizmoHandleAxis; hitPoint: THREE.Vector3 } | null => {
+    const container = mountRef.current;
+    const camera = cameraRef.current;
+    const gizmo = gizmoRef.current;
+    if (!container || !camera || !gizmo || gizmo.hitMeshes.length === 0) return null;
+    const rect = container.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycasterRef.current.setFromCamera(ndc, camera);
+    const hits = raycasterRef.current.intersectObjects(gizmo.hitMeshes, false);
+    if (hits.length === 0) return null;
+    const axis = hits[0].object.userData.gizmoAxis as GizmoHandleAxis | undefined;
+    if (!axis) return null;
+    return { axis, hitPoint: hits[0].point.clone() };
+  };
+
+  /** Capture-phase pointerdown intercepts Gizmo grabs BEFORE OrbitControls can rotate the camera! */
+  const handleCanvasPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (inspection.walkthroughActive || rulerActive || e.button !== 0) return;
+    const gHit = raycastGizmoAtPointer(e.clientX, e.clientY);
+    if (!gHit) return;
+
+    const handles = handlesRef.current;
+    const camera = cameraRef.current;
+    const container = mountRef.current;
+    if (!handles || !camera || !container || !gizmoRef.current) return;
+
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if pointer capture unavailable
+    }
+    if (controlsRef.current) {
+      controlsRef.current.enabled = false;
+    }
+
+    const rect = container.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycasterRef.current.setFromCamera(ndc, camera);
+
+    const anchor = gizmoRef.current.group.position.clone();
+    const startHitWorld = new THREE.Vector3();
+
+    if (gHit.axis === 'window-slide' && selectedTarget?.targetId) {
+      const op = config.floorplan.openings.find((o) => o.id === selectedTarget.targetId);
+      const entry = handles.livePatchTargets.dragTargets.openingDragEntries.find(
+        (en) => en.openingId === selectedTarget.targetId,
+      );
+      if (!op || !entry) return;
+
+      const worldQuat = new THREE.Quaternion();
+      entry.winAssembly.getWorldQuaternion(worldQuat);
+      const wallNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(worldQuat).normalize();
+      const wallDir = new THREE.Vector3(1, 0, 0).applyQuaternion(worldQuat).normalize();
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(wallNormal, anchor);
+      if (!raycasterRef.current.ray.intersectPlane(plane, startHitWorld)) {
+        startHitWorld.copy(anchor);
+      }
+
+      const span = op.side === 'south' || op.side === 'north' ? config.widthM : config.lengthM;
+      const baseSignedOffsetM = (op.positionRatio - 0.5) * span;
+
+      activeDragRef.current = {
+        mode: 'window',
+        axis: 'window-slide',
+        plane,
+        startHitWorld,
+        openingId: op.id,
+        wallSpanM: span,
+        wallDirWorld: wallDir,
+        baseSignedOffsetM,
+        latestPositionRatio: op.positionRatio,
+        startOffsetX: 0,
+        startOffsetZ: 0,
+        startRotDeg: 0,
+        startAngleRad: 0,
+        anchorCenter: anchor,
+        latestOffsetX: 0,
+        latestOffsetZ: 0,
+        latestRotDeg: 0,
+        hasMoved: false,
+      };
+      return;
+    }
+
+    // Horizontal ground drag plane for Pool, Garage & Full Building X/Z/Rotate
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -anchor.y);
+    if (!raycasterRef.current.ray.intersectPlane(plane, startHitWorld)) {
+      startHitWorld.copy(anchor);
+    }
+
+    const mode: 'pool' | 'garage' | 'building' = buildingGizmoActive
+      ? 'building'
+      : selectedTarget?.part === 'pool'
+        ? 'pool'
+        : 'garage';
+
+    const startOffsetX =
+      mode === 'building'
+        ? (config.buildingOffsetX ?? 0)
+        : mode === 'pool'
+          ? (config.poolOffsetX ?? 0)
+          : 0;
+    const startOffsetZ =
+      mode === 'building'
+        ? (config.buildingOffsetZ ?? 0)
+        : mode === 'pool'
+          ? (config.poolOffsetZ ?? 0)
+          : (config.garageOffsetZ ?? 0);
+    const startRotDeg = config.siteLocation
+      ? config.siteLocation.buildingRotationDeg
+      : (config.buildingRotationOffsetDeg ?? 0);
+    const startAngleRad = Math.atan2(startHitWorld.z - anchor.z, startHitWorld.x - anchor.x);
+
+    activeDragRef.current = {
+      mode,
+      axis: gHit.axis,
+      plane,
+      startHitWorld,
+      startOffsetX,
+      startOffsetZ,
+      startRotDeg,
+      startAngleRad,
+      anchorCenter: anchor,
+      latestOffsetX: startOffsetX,
+      latestOffsetZ: startOffsetZ,
+      latestRotDeg: startRotDeg,
+      hasMoved: false,
+    };
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeDragRef.current) return;
     isPointerDownRef.current = true;
     pointerDownRef.current = { x: e.clientX, y: e.clientY };
     lastDragRef.current = { x: e.clientX, y: e.clientY };
@@ -1628,6 +1934,211 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // 1. ACTIVE 3D TRANSFORM GIZMO DRAG (0.01 ms live transform, 10 cm snap + live GUP checks!)
+    const drag = activeDragRef.current;
+    if (drag) {
+      const container = mountRef.current;
+      const camera = cameraRef.current;
+      const handles = handlesRef.current;
+      if (!container || !camera || !handles) return;
+
+      const rect = container.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycasterRef.current.setFromCamera(ndc, camera);
+      const curHit = new THREE.Vector3();
+      if (!raycasterRef.current.ray.intersectPlane(drag.plane, curHit)) return;
+
+      drag.hasMoved = true;
+
+      if (drag.mode === 'window' && drag.openingId && drag.wallDirWorld && drag.wallSpanM) {
+        const op = config.floorplan.openings.find((o) => o.id === drag.openingId);
+        if (!op) return;
+        const deltaVec = curHit.clone().sub(drag.startHitWorld);
+        const rawDeltaAlongLocalX = deltaVec.dot(drag.wallDirWorld);
+        const signedSign = op.side === 'north' || op.side === 'east' ? -1 : 1;
+        const nextSignedOffset = (drag.baseSignedOffsetM ?? 0) + rawDeltaAlongLocalX * signedSign;
+
+        const metrics = computeWindowDragMetrics(
+          op,
+          drag.wallSpanM,
+          nextSignedOffset,
+          config.tieColumnSizeMm,
+        );
+        drag.latestPositionRatio = metrics.positionRatio;
+
+        // Live 0.01 ms slide of window assembly + gizmo handle before wall re-cut on mouseup!
+        const newCenterOffset = (metrics.positionRatio - 0.5) * drag.wallSpanM;
+        const localCenterX =
+          op.side === 'north' || op.side === 'east' ? -newCenterOffset : newCenterOffset;
+
+        const matchingEntries = handles.livePatchTargets.dragTargets.openingDragEntries.filter(
+          (en) => en.openingId === drag.openingId,
+        );
+        for (const en of matchingEntries) {
+          en.winAssembly.position.x = localCenterX;
+          en.hitBox.position.x = localCenterX;
+        }
+        if (gizmoRef.current && matchingEntries.length > 0) {
+          const deltaX = localCenterX - matchingEntries[0].baseCenterOffset;
+          gizmoRef.current.group.position
+            .copy(drag.anchorCenter)
+            .addScaledVector(drag.wallDirWorld, deltaX);
+        }
+
+        setDragHud({
+          title: `${OPENING_KIND_LABELS[op.kind]} · ${FACADE_SIDE_LABELS[op.side]} (snap 10 cm)`,
+          detail: `Lijevi kut: ${metrics.distLeftM.toFixed(2)} m  ·  Desni kut: ${metrics.distRightM.toFixed(2)} m`,
+          ok: !metrics.cornerWarning,
+          warning: metrics.cornerWarning ? 'Ulazi u zonu kutnog AB serklaža!' : undefined,
+        });
+        requestRender(2);
+        return;
+      }
+
+      if (drag.mode === 'pool' && handles.livePatchTargets.dragTargets.poolGroup) {
+        const delta = curHit.clone().sub(drag.startHitWorld);
+        const invRot = -handles.buildingRig.rotation.y;
+        const localDx = delta.x * Math.cos(invRot) - delta.z * Math.sin(invRot);
+        const localDz = delta.x * Math.sin(invRot) + delta.z * Math.cos(invRot);
+
+        const nextOx =
+          drag.axis === 'move-x'
+            ? Math.max(-14, Math.min(14, snapTo10cm(drag.startOffsetX + localDx)))
+            : drag.startOffsetX;
+        const nextOz =
+          drag.axis === 'move-z'
+            ? Math.max(-8, Math.min(14, snapTo10cm(drag.startOffsetZ + localDz)))
+            : drag.startOffsetZ;
+
+        drag.latestOffsetX = nextOx;
+        drag.latestOffsetZ = nextOz;
+
+        const pg = handles.livePatchTargets.dragTargets.poolGroup;
+        pg.position.x = (handles.livePatchTargets.dragTargets.poolBaseX ?? 0) + nextOx;
+        pg.position.z = (handles.livePatchTargets.dragTargets.poolBaseZ ?? 0) + nextOz;
+
+        if (gizmoRef.current) {
+          handles.root.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(pg);
+          const c = box.getCenter(new THREE.Vector3());
+          gizmoRef.current.group.position.set(c.x, box.max.y + 0.55, c.z);
+        }
+
+        setDragHud({
+          title: 'Pomak bazena po parceli (snap 10 cm)',
+          detail: `Pomak X: ${nextOx >= 0 ? '+' : ''}${nextOx.toFixed(1)} m  ·  Pomak Z: ${nextOz >= 0 ? '+' : ''}${nextOz.toFixed(1)} m`,
+          ok: true,
+        });
+        requestRender(2);
+        return;
+      }
+
+      if (drag.mode === 'garage' && handles.livePatchTargets.dragTargets.garageGroup) {
+        const delta = curHit.clone().sub(drag.startHitWorld);
+        const invRot = -handles.buildingRig.rotation.y;
+        const localDz = delta.x * Math.sin(invRot) + delta.z * Math.cos(invRot);
+        const maxSlide = Math.max(2.5, config.lengthM * 0.55);
+        const nextOz = Math.max(-2.0, Math.min(maxSlide, snapTo10cm(drag.startOffsetZ + localDz)));
+        drag.latestOffsetZ = nextOz;
+
+        const gg = handles.livePatchTargets.dragTargets.garageGroup;
+        gg.position.z = (handles.livePatchTargets.dragTargets.garageBaseZ ?? 0) + nextOz;
+
+        if (gizmoRef.current) {
+          handles.root.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(gg);
+          const c = box.getCenter(new THREE.Vector3());
+          gizmoRef.current.group.position.set(c.x, box.max.y + 0.55, c.z);
+        }
+
+        setDragHud({
+          title: 'Pomak garaže duž fasade (snap 10 cm)',
+          detail: `Pomak Z: ${nextOz >= 0 ? '+' : ''}${nextOz.toFixed(1)} m`,
+          ok: true,
+        });
+        requestRender(2);
+        return;
+      }
+
+      if (drag.mode === 'building') {
+        const facadeInsT =
+          config.facadeInsulation === 'none' ? 0 : config.facadeInsulationThicknessMm / 1000;
+
+        if (drag.axis === 'rotate-y') {
+          const curAngle = Math.atan2(
+            curHit.z - drag.anchorCenter.z,
+            curHit.x - drag.anchorCenter.x,
+          );
+          const deltaDeg = ((curAngle - drag.startAngleRad) * 180) / Math.PI;
+          const nextRot = snapAngleDeg(drag.startRotDeg + deltaDeg, e.shiftKey ? 5 : 1);
+          drag.latestRotDeg = nextRot;
+
+          // Live 0.01 ms rotation preview of buildingRig
+          const previewDeltaRad = -((nextRot - drag.startRotDeg) * Math.PI) / 180;
+          const baseRigRotY = config.siteLocation
+            ? 0
+            : -((drag.startRotDeg * Math.PI) / 180);
+          handles.buildingRig.rotation.y = baseRigRotY + previewDeltaRad;
+
+          const gup = computeParcelGupCheck(
+            config,
+            drag.latestOffsetX,
+            drag.latestOffsetZ,
+            config.siteLocation ? nextRot - drag.startRotDeg : nextRot,
+            facadeInsT,
+          );
+          setDragHud({
+            title: `Rotacija objekta na čestici · ${nextRot}°`,
+            detail: `S: ${gup.northM.toFixed(1)} m · J: ${gup.southM.toFixed(1)} m · I: ${gup.eastM.toFixed(1)} m · Z: ${gup.westM.toFixed(1)} m`,
+            ok: gup.isGupCompliant,
+            warning: gup.violations[0],
+          });
+          requestRender(2);
+          return;
+        }
+
+        const delta = curHit.clone().sub(drag.startHitWorld);
+        const nextOx =
+          drag.axis === 'move-x'
+            ? Math.max(-18, Math.min(18, snapTo10cm(drag.startOffsetX + delta.x)))
+            : drag.startOffsetX;
+        const nextOz =
+          drag.axis === 'move-z'
+            ? Math.max(-18, Math.min(18, snapTo10cm(drag.startOffsetZ + delta.z)))
+            : drag.startOffsetZ;
+
+        drag.latestOffsetX = nextOx;
+        drag.latestOffsetZ = nextOz;
+
+        handles.buildingRig.position.x = nextOx;
+        handles.buildingRig.position.z = nextOz;
+        if (gizmoRef.current) {
+          gizmoRef.current.group.position.x = nextOx;
+          gizmoRef.current.group.position.z = nextOz;
+        }
+
+        const gup = computeParcelGupCheck(
+          config,
+          nextOx,
+          nextOz,
+          config.siteLocation ? 0 : drag.latestRotDeg,
+          facadeInsT,
+        );
+        setDragHud({
+          title: `Pomak objekta na čestici (snap 10 cm) · X ${nextOx >= 0 ? '+' : ''}${nextOx.toFixed(1)} m · Z ${nextOz >= 0 ? '+' : ''}${nextOz.toFixed(1)} m`,
+          detail: `Sjever ${gup.northM.toFixed(1)} m · Jug ${gup.southM.toFixed(1)} m · Istok ${gup.eastM.toFixed(1)} m · Zapad ${gup.westM.toFixed(1)} m`,
+          ok: gup.isGupCompliant,
+          warning: gup.violations[0],
+        });
+        requestRender(2);
+        return;
+      }
+      return;
+    }
+
     // Inside Walk-Through: Drag-to-Look 360!
     if (inspection.walkthroughActive && isPointerDownRef.current && lastDragRef.current) {
       const dx = e.clientX - lastDragRef.current.x;
@@ -1641,10 +2152,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       return;
     }
 
-    if (isPointerDownRef.current || inspection.walkthroughActive || selectedTarget) return;
+    if (isPointerDownRef.current || inspection.walkthroughActive) return;
+
     const now = performance.now();
     if (now - lastHoverRaycastRef.current < 75) return;
     lastHoverRaycastRef.current = now;
+
+    // Check Gizmo hover first so cursor turns to move/grab over 3D arrows!
+    if (gizmoRef.current) {
+      const gHit = raycastGizmoAtPointer(e.clientX, e.clientY);
+      if (Boolean(gHit) !== gizmoHovered) {
+        setGizmoHovered(Boolean(gHit));
+      }
+      if (gHit) return;
+    } else if (gizmoHovered) {
+      setGizmoHovered(false);
+    }
+
+    if (selectedTarget) return;
     const picked = pickTargetAtPointer(e.clientX, e.clientY);
     if (
       picked?.part !== hoveredTarget?.part ||
@@ -1655,6 +2180,64 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Commit active 3D Gizmo drag cleanly to config & unlock OrbitControls!
+    const drag = activeDragRef.current;
+    if (drag) {
+      activeDragRef.current = null;
+      if (controlsRef.current) {
+        controlsRef.current.enabled = true;
+      }
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // ignore
+      }
+      setDragHud(null);
+
+      if (drag.hasMoved) {
+        if (drag.mode === 'window' && drag.openingId && drag.latestPositionRatio !== undefined) {
+          onUpdateConfig({
+            floorplan: updateOpeningById(config.floorplan, drag.openingId, {
+              positionRatio: drag.latestPositionRatio,
+            }),
+          });
+        } else if (drag.mode === 'pool') {
+          onUpdateConfig({
+            poolOffsetX: drag.latestOffsetX,
+            poolOffsetZ: drag.latestOffsetZ,
+          });
+        } else if (drag.mode === 'garage') {
+          onUpdateConfig({
+            garageOffsetZ: drag.latestOffsetZ,
+          });
+        } else if (drag.mode === 'building') {
+          if (drag.axis === 'rotate-y') {
+            if (config.siteLocation) {
+              onUpdateConfig({
+                siteLocation: {
+                  ...config.siteLocation,
+                  buildingRotationDeg: drag.latestRotDeg,
+                },
+              });
+            } else {
+              onUpdateConfig({
+                buildingRotationOffsetDeg: drag.latestRotDeg,
+              });
+            }
+          } else {
+            onUpdateConfig({
+              buildingOffsetX: drag.latestOffsetX,
+              buildingOffsetZ: drag.latestOffsetZ,
+            });
+          }
+        }
+      }
+      requestRender(4);
+      return;
+    }
+
     isPointerDownRef.current = false;
     lastDragRef.current = null;
     const down = pointerDownRef.current;
@@ -1929,23 +2512,115 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {/* 3D WebGL Canvas */}
       <div
         ref={mountRef}
+        onPointerDownCapture={handleCanvasPointerDownCapture}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
+        onPointerCancel={() => {
+          activeDragRef.current = null;
+          setDragHud(null);
+          if (controlsRef.current) controlsRef.current.enabled = true;
+        }}
         onPointerLeave={() => {
-          isPointerDownRef.current = false;
-          setHoveredTarget(null);
+          if (!activeDragRef.current) {
+            isPointerDownRef.current = false;
+            setHoveredTarget(null);
+            setGizmoHovered(false);
+          }
         }}
         className={`w-full h-full ${
           inspection.walkthroughActive
             ? 'cursor-move'
-            : rulerActive
-              ? 'cursor-crosshair'
-              : hoveredTarget
-                ? 'cursor-pointer'
-                : 'cursor-grab active:cursor-grabbing'
+            : gizmoHovered || dragHud
+              ? 'cursor-move'
+              : rulerActive
+                ? 'cursor-crosshair'
+                : hoveredTarget
+                  ? 'cursor-pointer'
+                  : 'cursor-grab active:cursor-grabbing'
         }`}
       />
+
+      {/* LIVE DRAG-IN-3D HUD & PARCEL GUP SETBACK BANNER */}
+      {(dragHud || buildingGizmoActive) && !inspection.walkthroughActive && (() => {
+        const facadeInsT =
+          config.facadeInsulation === 'none' ? 0 : config.facadeInsulationThicknessMm / 1000;
+        const liveGup: ParcelGupLiveCheck | null =
+          !dragHud && buildingGizmoActive
+            ? computeParcelGupCheck(
+                config,
+                config.buildingOffsetX ?? 0,
+                config.buildingOffsetZ ?? 0,
+                config.siteLocation ? 0 : (config.buildingRotationOffsetDeg ?? 0),
+                facadeInsT,
+              )
+            : null;
+        const ok = dragHud ? dragHud.ok : (liveGup?.isGupCompliant ?? true);
+        const title = dragHud
+          ? dragHud.title
+          : `3D Gizmo objekta · Povuci strelice (X/Z) ili prsten (rotacija ${
+              config.siteLocation
+                ? config.siteLocation.buildingRotationDeg
+                : (config.buildingRotationOffsetDeg ?? 0)
+            }°)`;
+        const detail = dragHud
+          ? dragHud.detail
+          : liveGup
+            ? `Sjever ${liveGup.northM.toFixed(1)} m · Jug ${liveGup.southM.toFixed(1)} m · Istok ${liveGup.eastM.toFixed(1)} m · Zapad ${liveGup.westM.toFixed(1)} m`
+            : '';
+        const warning = dragHud ? dragHud.warning : liveGup?.violations[0];
+        return (
+          <div
+            className={`absolute top-[74px] left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-[8px] border backdrop-blur-xl shadow-2xl pointer-events-auto flex items-center gap-3 max-w-[92vw] ${
+              ok
+                ? 'bg-[#10131A]/94 border-emerald-400/45 text-[#F3F4F6]'
+                : 'bg-[#1A1012]/95 border-red-400/60 text-[#F3F4F6]'
+            }`}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                ok ? 'bg-emerald-400' : 'bg-red-400 animate-pulse'
+              }`}
+            />
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold leading-tight truncate">{title}</div>
+              <div className="text-[10.5px] font-mono text-[#CBD5E1] mt-0.5">{detail}</div>
+              {warning && (
+                <div className="text-[10px] font-medium text-red-300 mt-0.5">⚠ {warning}</div>
+              )}
+            </div>
+            {buildingGizmoActive && !dragHud && (
+              <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-white/12">
+                {((config.buildingOffsetX ?? 0) !== 0 ||
+                  (config.buildingOffsetZ ?? 0) !== 0 ||
+                  (config.buildingRotationOffsetDeg ?? 0) !== 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateConfig({
+                        buildingOffsetX: 0,
+                        buildingOffsetZ: 0,
+                        buildingRotationOffsetDeg: 0,
+                      })
+                    }
+                    className="px-2 py-1 rounded-[4px] bg-white/10 hover:bg-white/20 text-[10px] font-mono cursor-pointer transition"
+                  >
+                    Reset
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setBuildingGizmoActive(false)}
+                  className="px-2 py-1 rounded-[4px] bg-[#E05A2B] hover:bg-[#c94e23] text-white text-[10px] font-semibold cursor-pointer transition"
+                >
+                  Gotovo
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* SUBTLE CINEMATIC TOP VIGNETTE SO PORSCHE TITLE OVERLAY POPS OVER BRIGHT SKY */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#0a0f18]/60 via-[#0a0f18]/22 to-transparent z-[5]" />
@@ -2035,6 +2710,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           }
           onFocusElement={focusSelectedInCamera}
           onResetCamera={() => setCameraPreset('iso')}
+          onToggleBuildingGizmo={() => {
+            setSelectedTarget(null);
+            setBuildingGizmoActive(true);
+          }}
           onOpenFullPhase={onJumpToPhase}
           onClose={() => setSelectedTarget(null)}
         />
@@ -3549,6 +4228,26 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             }`}
           >
             Kote
+          </button>
+
+          {/* 3D TRANSFORM GIZMO (Drag & Rotate Building on Parcel with Live GUP Setback Check!) */}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedTarget(null);
+              setRulerActive(false);
+              setBuildingGizmoActive((v) => !v);
+            }}
+            title="3D Transform Gizmo — povlači i rotiraj kuću direktno po parceli uz live GUP provjeru međa"
+            className={`px-2 py-1 rounded-full text-[10.5px] font-mono font-semibold transition cursor-pointer shrink-0 ${
+              buildingGizmoActive
+                ? 'bg-[#E05A2B] text-white'
+                : isDarkStage
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-[#53524D] hover:bg-[#141413]/8'
+            }`}
+          >
+            Gizmo
           </button>
 
           {/* INTERACTIVE 3D BEFORE / AFTER SPLIT-SCREEN COMPARE BUTTON */}

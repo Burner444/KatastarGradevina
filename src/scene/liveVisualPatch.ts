@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WINDOW_COLORS, WINDOW_PROFILES } from '../data/materials';
-import type { BuildingConfig } from '../types/building';
+import type { BuildingConfig, FacadeSide } from '../types/building';
 import {
   getFacadeRenderTexture,
   getWoodJoineryBumpTexture,
@@ -31,6 +31,25 @@ export interface LiveNightLedRig {
   gardenGlowMat?: THREE.MeshStandardMaterial;
 }
 
+export interface LiveOpeningDragEntry {
+  openingId: string;
+  winAssembly: THREE.Object3D;
+  hitBox: THREE.Object3D;
+  side: FacadeSide;
+  wallSpanM: number;
+  baseCenterOffset: number;
+  rotY: number;
+}
+
+export interface LiveDragTargets {
+  poolGroup?: THREE.Group;
+  poolBaseX?: number;
+  poolBaseZ?: number;
+  garageGroup?: THREE.Group;
+  garageBaseZ?: number;
+  openingDragEntries: LiveOpeningDragEntry[];
+}
+
 export interface LiveVisualPatchTargets {
   facadeFinishMat: THREE.MeshStandardMaterial;
   windowFrameMat: THREE.MeshStandardMaterial;
@@ -39,6 +58,7 @@ export interface LiveVisualPatchTargets {
   slidingSashes: LiveSlidingSashTarget[];
   shadingTargets: LiveShadingTarget[];
   nightLedRig: LiveNightLedRig;
+  dragTargets: LiveDragTargets;
 }
 
 /**

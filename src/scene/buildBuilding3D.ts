@@ -101,6 +101,10 @@ export function buildBuildingScene(
 ): BuiltSceneHandles {
   const root = new THREE.Group();
   const buildingRig = new THREE.Group();
+  buildingRig.position.set(config.buildingOffsetX ?? 0, 0, config.buildingOffsetZ ?? 0);
+  if (!config.siteLocation && config.buildingRotationOffsetDeg) {
+    buildingRig.rotation.y = -(config.buildingRotationOffsetDeg * Math.PI) / 180;
+  }
   root.add(buildingRig);
 
   const floorGroups: THREE.Group[] = [];
@@ -127,6 +131,9 @@ export function buildBuildingScene(
     nightLedRig: {
       facadeWarmMats: [],
       facadeLights: [],
+    },
+    dragTargets: {
+      openingDragEntries: [],
     },
   };
 
