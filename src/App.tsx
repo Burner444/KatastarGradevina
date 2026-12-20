@@ -827,6 +827,7 @@ export function App() {
         else if (showTender) setShowTender(false);
         else if (showCashflow) setShowCashflow(false);
         else if (showProjects) setShowProjects(false);
+        else if (showInteriorConfig) setShowInteriorConfig(false);
         else if (showSiteMap) setShowSiteMap(false);
         else if (showFloorplan) setShowFloorplan(false);
         else if (inspectorOpen) setInspectorOpen(false);
@@ -848,6 +849,11 @@ export function App() {
           viewMode: modeMap[e.key],
           simulation: modeMap[e.key] === 'simulation' ? 'seismic' : inspection.simulation,
         });
+        return;
+      }
+
+      if (e.key === '6') {
+        setShowInteriorConfig((v) => !v);
         return;
       }
 
@@ -943,6 +949,7 @@ export function App() {
     showTender,
     showCashflow,
     showProjects,
+    showInteriorConfig,
     showSiteMap,
     showFloorplan,
     inspectorOpen,
@@ -1286,7 +1293,7 @@ export function App() {
                       },
                       {
                         label: 'Konfigurator interijera & Namještaj',
-                        key: 'I',
+                        key: '6',
                         icon: <Sofa className="w-3.5 h-3.5 text-[#D4522E]" />,
                         onClick: () => setShowInteriorConfig(true),
                       },

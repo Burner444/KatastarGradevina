@@ -133,7 +133,7 @@ export default {
           return jsonResponse({ error: 'Projekt prelazi dopuštenu veličinu (1.5 MB).' }, 413);
         }
 
-        const body = JSON.parse(rawText) as {
+        let body: {
           slug?: string;
           strictSlug?: boolean;
           ownerLabel?: string;
@@ -147,6 +147,11 @@ export default {
           senderNote?: string;
           payload?: unknown;
         };
+        try {
+          body = JSON.parse(rawText) as typeof body;
+        } catch {
+          return jsonResponse({ error: 'Neispravan JSON format zahtjeva.' }, 400);
+        }
 
         if (!body.payload || typeof body.payload !== 'object') {
           return jsonResponse({ error: 'Nedostaje payload projekta.' }, 400);
@@ -294,6 +299,13 @@ export default {
               .run();
           }
 
+          let parsedPayload: unknown;
+          try {
+            parsedPayload = JSON.parse(row.payload_json);
+          } catch {
+            return jsonResponse({ error: 'Spremljeni podaci projekta su oštećeni.' }, 500);
+          }
+
           return jsonResponse({
             project: {
               slug: row.slug,
@@ -310,7 +322,7 @@ export default {
               isOwner,
               createdAt: row.created_at,
               updatedAt: row.updated_at,
-              payload: JSON.parse(row.payload_json),
+              payload: parsedPayload,
             },
           });
         }

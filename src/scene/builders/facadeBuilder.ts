@@ -893,6 +893,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               color: config.interiorWallColorHex ?? stairPalette.wallHex,
               roughness: 0.9,
             });
+            livePatchTargets.interiorWallMaterials.push(parapetMat);
             const parapet = new THREE.Mesh(
               trackGeom(new THREE.BoxGeometry(0.1, 0.94, diagLen)),
               parapetMat,
@@ -1071,7 +1072,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
           const rf = rm.floor ?? 'all';
           if (rf === 'ground') return f === 0;
           if (rf === 'upper') return f > 0;
-          return f === 0 || Boolean(rm.kind);
+          return true;
         });
 
         const styleMatsCache = new Map<

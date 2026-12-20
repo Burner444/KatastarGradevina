@@ -163,12 +163,30 @@ export async function ensureCloudAccountForQuickShare(): Promise<CloudAccount> {
   return acc;
 }
 
+async function parseApiJson<T>(res: Response, fallbackErr: string): Promise<T> {
+  const ct = res.headers.get('content-type') ?? '';
+  const text = await res.text();
+  if (!ct.toLowerCase().includes('application/json')) {
+    throw new Error(
+      'Cloudflare D1 API nije dostupan u lokalnom dev modu — otvori live web link za Cloud sinkronizaciju i kratke /p/... linkove.',
+    );
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(fallbackErr);
+  }
+}
+
 export async function listCloudProjects(ownerHash: string): Promise<CloudProjectSummary[]> {
   const res = await fetch('/api/projects', {
     method: 'GET',
     headers: { 'X-Owner-Hash': ownerHash },
   });
-  const data = (await res.json()) as { projects?: CloudProjectSummary[]; error?: string };
+  const data = await parseApiJson<{ projects?: CloudProjectSummary[]; error?: string }>(
+    res,
+    'Ne mogu učitati Cloud projekte.',
+  );
   if (!res.ok) {
     throw new Error(data.error || 'Ne mogu učitati Cloud projekte.');
   }
@@ -211,14 +229,14 @@ export async function saveCloudProject(params: {
       payload: params.payload,
     }),
   });
-  const data = (await res.json()) as {
+  const data = await parseApiJson<{
     slug?: string;
     shortPath?: string;
     updated?: boolean;
     views?: number;
     updatedAt?: number;
     error?: string;
-  };
+  }>(res, 'Neuspješno spremanje u Cloud.');
   if (!res.ok || !data.slug) {
     throw new Error(data.error || 'Neuspješno spremanje u Cloud.');
   }
@@ -241,7 +259,10 @@ export async function fetchCloudProjectBySlug(
     method: 'GET',
     headers,
   });
-  const data = (await res.json()) as { project?: CloudProjectFull; error?: string };
+  const data = await parseApiJson<{ project?: CloudProjectFull; error?: string }>(
+    res,
+    `Projekt "/p/${slug}" nije pronađen.`,
+  );
   if (!res.ok || !data.project) {
     throw new Error(data.error || `Projekt "/p/${slug}" nije pronađen.`);
   }
@@ -253,7 +274,10 @@ export async function deleteCloudProject(slug: string, ownerHash: string): Promi
     method: 'DELETE',
     headers: { 'X-Owner-Hash': ownerHash },
   });
-  const data = (await res.json()) as { ok?: boolean; error?: string };
+  const data = await parseApiJson<{ ok?: boolean; error?: string }>(
+    res,
+    'Neuspješno brisanje Cloud projekta.',
+  );
   if (!res.ok) {
     throw new Error(data.error || 'Neuspješno brisanje Cloud projekta.');
   }

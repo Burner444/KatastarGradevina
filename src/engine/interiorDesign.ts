@@ -287,6 +287,45 @@ export interface InteriorTurnkeyBomReport {
   eurPerM2Gross: number;
 }
 
+function buildSynthesizedUpperRooms(config: BuildingConfig): FloorplanRoom[] {
+  const netFloorM2 = Math.max(24, config.widthM * config.lengthM * 0.84);
+  return [
+    {
+      id: 'auto-bed-1',
+      name: 'Master spavaća soba',
+      kind: 'bedroom',
+      floor: 'upper',
+      x: 0.28,
+      y: 0.68,
+      wRatio: 0.44,
+      hRatio: 0.48,
+      areaM2: Number((netFloorM2 * 0.34).toFixed(1)),
+    },
+    {
+      id: 'auto-bed-2',
+      name: 'Spavaća soba 2',
+      kind: 'bedroom',
+      floor: 'upper',
+      x: 0.74,
+      y: 0.68,
+      wRatio: 0.4,
+      hRatio: 0.46,
+      areaM2: Number((netFloorM2 * 0.28).toFixed(1)),
+    },
+    {
+      id: 'auto-bath-1',
+      name: 'Kupaonica kat',
+      kind: 'bathroom',
+      floor: 'upper',
+      x: 0.76,
+      y: 0.24,
+      wRatio: 0.28,
+      hRatio: 0.34,
+      areaM2: Number(Math.max(6.5, netFloorM2 * 0.14).toFixed(1)),
+    },
+  ];
+}
+
 function buildSynthesizedRooms(config: BuildingConfig): FloorplanRoom[] {
   const netFloorM2 = Math.max(24, config.widthM * config.lengthM * 0.84);
   const out: FloorplanRoom[] = [
@@ -337,48 +376,31 @@ function buildSynthesizedRooms(config: BuildingConfig): FloorplanRoom[] {
   ];
 
   if (config.floors >= 2) {
-    out.push(
-      {
-        id: 'auto-bed-1',
-        name: 'Master spavaća soba',
-        kind: 'bedroom',
-        floor: 'upper',
-        x: 0.28,
-        y: 0.68,
-        wRatio: 0.44,
-        hRatio: 0.48,
-        areaM2: Number((netFloorM2 * 0.34).toFixed(1)),
-      },
-      {
-        id: 'auto-bed-2',
-        name: 'Spavaća soba 2',
-        kind: 'bedroom',
-        floor: 'upper',
-        x: 0.74,
-        y: 0.68,
-        wRatio: 0.4,
-        hRatio: 0.46,
-        areaM2: Number((netFloorM2 * 0.28).toFixed(1)),
-      },
-      {
-        id: 'auto-bath-1',
-        name: 'Kupaonica kat',
-        kind: 'bathroom',
-        floor: 'upper',
-        x: 0.76,
-        y: 0.24,
-        wRatio: 0.28,
-        hRatio: 0.34,
-        areaM2: Number(Math.max(6.5, netFloorM2 * 0.14).toFixed(1)),
-      },
-    );
+    out.push(...buildSynthesizedUpperRooms(config));
   }
   return out;
 }
 
 export function getDisplayInteriorRooms(config: BuildingConfig): FloorplanRoom[] {
   const rooms = config.floorplan.rooms ?? [];
-  return rooms.length > 0 ? rooms : buildSynthesizedRooms(config);
+  if (rooms.length === 0) return buildSynthesizedRooms(config);
+
+  const isMultiFloorSingleFamily =
+    config.floors >= 2 &&
+    !config.multiUnit?.enabled &&
+    config.buildingType !== 'steel_hall';
+
+  if (!isMultiFloorSingleFamily) return rooms;
+
+  const hasExplicitUpper = rooms.some((rm) => rm.floor === 'upper');
+  if (hasExplicitUpper) return rooms;
+
+  // Legacy presets (house, villa, clt_house) define ground-floor rooms without explicit `floor`.
+  // Assign them cleanly to 'ground' and synthesize upper-floor bedrooms + bathroom so Dollhouse Floor 1 & Walkthrough are fully furnished and clickable!
+  const normalizedGround: FloorplanRoom[] = rooms.map((rm) =>
+    rm.floor ? rm : { ...rm, floor: 'ground' },
+  );
+  return [...normalizedGround, ...buildSynthesizedUpperRooms(config)];
 }
 
 /**

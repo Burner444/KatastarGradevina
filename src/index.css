@@ -273,6 +273,7 @@ html[data-theme='dark'] :where(
 
 html[data-theme='dark'] :where(
   .bg-\[\#F6F5F1\],
+  .bg-\[\#F6F5F1\]\/60,
   .bg-\[\#F5F4F0\]
 ) {
   background-color: var(--bg-card);
@@ -280,12 +281,25 @@ html[data-theme='dark'] :where(
 
 html[data-theme='dark'] :where(
   .bg-\[\#EFEDE8\],
+  .bg-\[\#EFEDE8\]\/50,
+  .bg-\[\#EFEDE8\]\/60,
   .bg-\[\#EFECE6\],
   .bg-\[\#EAE8E2\],
   .bg-\[\#EAE7E0\],
   .bg-\[\#E4E1D9\]
 ) {
   background-color: var(--bg-elevated);
+}
+
+/* Status alert surfaces in Obsidian Dark mode (emerald / amber / danger tint) */
+html[data-theme='dark'] :where(.bg-\[\#EEF7F1\]) {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+html[data-theme='dark'] :where(.bg-\[\#FEF7EE\]) {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+html[data-theme='dark'] :where(.bg-\[\#FEF2F2\]) {
+  background-color: rgba(239, 68, 68, 0.14);
 }
 
 /* Crisp Porsche Typography Contrast across all 20+ modals */
@@ -318,6 +332,7 @@ html[data-theme='dark'] :where(.text-\[\#14532d\], .text-\[\#1B6B40\]) {
 
 html[data-theme='dark'] :where(
   .text-\[\#7c2d12\],
+  .text-\[\#7C4706\],
   .text-\[\#9A5807\],
   .text-\[\#92400E\],
   .text-\[\#D97706\]
@@ -357,6 +372,7 @@ html[data-theme='dark'] :where(
   border-color: var(--border-subtle);
 }
 
+html[data-theme='dark'] .hover\:border-\[\#141413\]:hover,
 html[data-theme='dark'] .hover\:border-\[\#141413\]\/40:hover,
 html[data-theme='dark'] .hover\:border-\[\#141413\]\/45:hover {
   border-color: var(--border-strong);
@@ -408,6 +424,9 @@ html[data-theme='dark'] .spatial-dock {
 
 /* Form controls in Obsidian Dark Mode */
 html[data-theme='dark'] input[type='text'],
+html[data-theme='dark'] input[type='password'],
+html[data-theme='dark'] input[type='url'],
+html[data-theme='dark'] input[type='email'],
 html[data-theme='dark'] input[type='number'],
 html[data-theme='dark'] select,
 html[data-theme='dark'] textarea {

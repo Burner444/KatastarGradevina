@@ -318,12 +318,10 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
       lightingType?: keyof typeof INTERIOR_LIGHTING_META;
     },
   ) => {
-    const base =
-      (config.floorplan.rooms?.length ?? 0) > 0 ? config.floorplan.rooms! : allInteriorRooms;
     onUpdateConfig({
       floorplan: {
         ...config.floorplan,
-        rooms: base.map((r) => (r.id === roomId ? { ...r, ...patch } : r)),
+        rooms: allInteriorRooms.map((r) => (r.id === roomId ? { ...r, ...patch } : r)),
       },
     });
   };

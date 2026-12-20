@@ -440,7 +440,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onRegisterExportActions, config.projectName, config.floors, config.floorHeightM, config.slabThicknessMm]);
 
-  // Clamp walkFloor & dollhouseCut if user reduces building floors
+  // Clamp walkFloor & dollhouseCut if user reduces building floors, and clear stale selection on building type switch
+  useEffect(() => {
+    setSelectedTarget(null);
+    setBuildingGizmoActive(false);
+  }, [config.buildingType]);
+
   useEffect(() => {
     const maxWalkFloor = config.roofShape === 'flat' ? config.floors : config.floors - 1;
     if (walkFloor > maxWalkFloor) {
@@ -686,7 +691,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     );
     fp.yaw = rz > 0 ? 0.12 : Math.PI;
     fp.pitch = -0.1;
-    fp.customEntryPending = true;
+    // Only defer entry handling if walkthrough is not already active
+    fp.customEntryPending = !inspection.walkthroughActive;
 
     setWalkFloor(floorIdx);
     setSelectedTarget(null);
@@ -696,6 +702,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       viewMode: 'realistic',
       showFurniture: true,
     });
+    requestRender(4);
   };
 
   // Helper to teleport inside a room at eye height (1.68 m)
@@ -759,6 +766,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       cam.updateProjectionMatrix();
       ctrl.update();
     }
+    requestRender(4);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inspection.walkthroughActive]);
 
@@ -1383,7 +1391,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       });
       rulerGroupRef.current = null;
     }
-    if (!rulerActive || rulerPoints.length === 0) return;
+    if (!rulerActive || rulerPoints.length === 0) {
+      requestRender(3);
+      return;
+    }
 
     const grp = new THREE.Group();
     grp.name = '__ruler_overlay__';
@@ -1429,7 +1440,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   // Escape key clears active 3D segment selection
   useEffect(() => {
-    if (!selectedTarget) return;
+    if (!selectedTarget) {
+      requestRender(3);
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSelectedTarget(null);
     };
@@ -1460,7 +1474,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     clearHighlight();
 
     const handles = handlesRef.current;
-    if (!handles || inspection.walkthroughActive) return;
+    if (!handles || inspection.walkthroughActive) {
+      requestRender(3);
+      return;
+    }
 
     const findHighlightRoot = (
       target: { part: PickablePartId; targetId?: string; instanceKey?: string } | null,
@@ -1600,7 +1617,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     clearGizmo();
 
     const handles = handlesRef.current;
-    if (!handles || inspection.walkthroughActive || rulerActive) return;
+    if (!handles || inspection.walkthroughActive || rulerActive) {
+      requestRender(3);
+      return;
+    }
 
     const facadeInsT =
       config.facadeInsulation === 'none' ? 0 : config.facadeInsulationThicknessMm / 1000;
@@ -1626,7 +1646,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       return clearGizmo;
     }
 
-    if (!selectedTarget) return;
+    if (!selectedTarget) {
+      requestRender(3);
+      return;
+    }
 
     if (selectedTarget.part === 'window' && selectedTarget.targetId) {
       const entries = handles.livePatchTargets.dragTargets.openingDragEntries.filter(
@@ -1819,6 +1842,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     ctrl.target.copy(center);
     cam.position.copy(center).addScaledVector(viewDir, dist);
     ctrl.update();
+    requestRender(4);
   };
 
   /** Raycasts against active 3D Transform Gizmo handles (arrows & rotation ring) */
@@ -2343,6 +2367,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       ctrl.target.set(0, -0.6, 0);
     }
     ctrl.update();
+    requestRender(4);
     setOpenPopover('none');
   };
 

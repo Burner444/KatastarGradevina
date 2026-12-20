@@ -96,4 +96,15 @@ describe('Room-by-Room Interior Configurator & Turnkey Furniture BOM', () => {
     expect(bomWith.items.some((it) => it.code === '8.13')).toBe(true);
     expect(bomWith.items.some((it) => it.code === '8.15')).toBe(true);
   });
+
+  it('always provides both ground-floor and upper-floor rooms on 2-story house & villa presets (no empty 1st floor)', () => {
+    for (const presetKey of ['house', 'villa', 'clt_house'] as const) {
+      const cfg = structuredClone(BUILDING_PRESETS[presetKey].config);
+      const rooms = getDisplayInteriorRooms(cfg);
+      const groundRooms = rooms.filter((r) => r.floor === 'ground');
+      const upperRooms = rooms.filter((r) => r.floor === 'upper');
+      expect(groundRooms.length).toBeGreaterThanOrEqual(3);
+      expect(upperRooms.length).toBeGreaterThanOrEqual(2);
+    }
+  });
 });

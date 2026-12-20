@@ -73,11 +73,7 @@ export const InteriorConfiguratorModal: React.FC<InteriorConfiguratorModalProps>
     roomId: string,
     patch: Partial<Pick<FloorplanRoom, 'floorFinish' | 'interiorStyle' | 'lightingType'>>,
   ) => {
-    const baseRooms =
-      (config.floorplan.rooms?.length ?? 0) > 0
-        ? config.floorplan.rooms!
-        : displayRooms;
-    const nextRooms = baseRooms.map((rm) => (rm.id === roomId ? { ...rm, ...patch } : rm));
+    const nextRooms = displayRooms.map((rm) => (rm.id === roomId ? { ...rm, ...patch } : rm));
     onUpdateConfig({
       floorplan: {
         ...config.floorplan,

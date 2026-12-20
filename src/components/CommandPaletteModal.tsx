@@ -306,7 +306,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         group: 'Inženjering & 3D',
         label: 'Konfigurator interijera po sobama & Namještaj',
         subtitle: 'Mediteran / Japandi / Kamen & Orah · Kuhinja Otok vs. L · Stubište · Troškovnik',
-        shortcut: 'I',
+        shortcut: '6',
         keywords: 'interijer sobe namjestaj kuhinja otok kupaonica stubiste japandi mediteran rasvjeta kljuc u ruke',
         icon: <Sofa className="w-4 h-4 text-[#D4522E]" />,
         run: onOpenInteriorConfigurator,
