@@ -201,7 +201,7 @@ const DEFAULT_NIGHT_LIGHTING: NightLightingConfig = {
 
 // Unified Porsche Obsidian Studio styles — immune to dark/light CSS override clashes!
 const PANEL_SHELL =
-  'bg-[#10131A]/95 backdrop-blur-xl border border-white/14 text-[#F3F4F6] shadow-[0_24px_60px_rgba(0,0,0,0.72)]';
+  'bg-[#10131A]/96 border border-white/15 text-[#F3F4F6] shadow-[0_20px_50px_rgba(0,0,0,0.68)]';
 const SECTION_BOX = 'p-2.5 rounded-[6px] bg-[#161A23] border border-white/10 space-y-2.5';
 const SUB_TEXT = 'text-[#9CA3AF]';
 const SELECT_CLASS =

@@ -135,21 +135,17 @@ input[type='range'].slider-dark::-webkit-slider-thumb {
   border: 2px solid #0e1014;
 }
 
-/* Spatial floating docks */
+/* Spatial floating docks — Crisp Satin/Obsidian without expensive Retina WebGL backdrop-blur! */
 .spatial-dock {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(17, 18, 22, 0.1);
-  box-shadow: 0 18px 42px -14px rgba(0, 0, 0, 0.22), 0 1px 2px rgba(0, 0, 0, 0.06);
+  background: rgba(252, 251, 248, 0.95);
+  border: 1px solid rgba(17, 18, 22, 0.12);
+  box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.2), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 .spatial-dock-dark {
-  background: rgba(14, 16, 20, 0.86);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 20px 48px -14px rgba(0, 0, 0, 0.65);
+  background: rgba(14, 16, 20, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 16px 38px -12px rgba(0, 0, 0, 0.62);
 }
 
 /* Porsche Precision Toggle Switch */
@@ -416,10 +412,10 @@ html[data-theme='dark'] .hover\:bg-\[\#141413\]\/8:hover {
 
 /* Porsche Floating Glass Dock in Obsidian Mode */
 html[data-theme='dark'] .spatial-dock {
-  background: rgba(14, 16, 20, 0.88);
-  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(14, 16, 20, 0.95);
+  border-color: rgba(255, 255, 255, 0.13);
   color: #f4f5f7;
-  box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 /* Form controls in Obsidian Dark Mode */

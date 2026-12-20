@@ -160,11 +160,13 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
     camera.position.set(2.55, 1.55, 2.75);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'default' });
     renderer.setSize(w, h);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     container.appendChild(renderer.domElement);
@@ -227,9 +229,12 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
     ro.observe(container);
 
     let animId = 0;
-    const animate = () => {
+    let lastDraw = 0;
+    const animate = (now = performance.now()) => {
       animId = requestAnimationFrame(animate);
-      controls.update();
+      if (document.hidden || now - lastDraw < 16) return;
+      lastDraw = now;
+      const moved = controls.update();
 
       // Smoothly interpolate exploded separation & active-layer pop-out
       const meshes = layerMeshesRef.current;
@@ -241,6 +246,7 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
       const isRoof = assemblyTypeRef.current === 'roof';
       const n = meshes.length;
       const gapStep = isRoof ? 0.24 : 0.28;
+      let anyMeshMoved = false;
 
       for (let i = 0; i < n; i++) {
         const mesh = meshes[i];
@@ -253,13 +259,19 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
         const popLateral = isSel ? 0.14 : isHov ? 0.05 : 0;
 
         if (isRoof) {
-          mesh.position.y += (targetAxis - mesh.position.y) * 0.14;
-          mesh.position.x += (popLateral - mesh.position.x) * 0.14;
-          mesh.position.z *= 0.86;
+          const dy = (targetAxis - mesh.position.y) * 0.16;
+          const dx = (popLateral - mesh.position.x) * 0.16;
+          if (Math.abs(dy) > 1e-4 || Math.abs(dx) > 1e-4) anyMeshMoved = true;
+          mesh.position.y += dy;
+          mesh.position.x += dx;
+          mesh.position.z *= 0.84;
         } else {
-          mesh.position.z += (targetAxis - mesh.position.z) * 0.14;
-          mesh.position.y += (popLateral - mesh.position.y) * 0.14;
-          mesh.position.x *= 0.86;
+          const dz = (targetAxis - mesh.position.z) * 0.16;
+          const dy = (popLateral - mesh.position.y) * 0.16;
+          if (Math.abs(dz) > 1e-4 || Math.abs(dy) > 1e-4) anyMeshMoved = true;
+          mesh.position.z += dz;
+          mesh.position.y += dy;
+          mesh.position.x *= 0.84;
         }
 
         if (outline) {
@@ -270,7 +282,12 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
         }
       }
 
-      renderer.render(scene, camera);
+      if (anyMeshMoved) {
+        renderer.shadowMap.needsUpdate = true;
+      }
+      if (moved || anyMeshMoved || lastDraw < 1000) {
+        renderer.render(scene, camera);
+      }
     };
     animate();
 

@@ -79,7 +79,7 @@ import type {
   ViewMode,
   XrayLayerVisibility,
 } from '../types/building';
-import { PART_META, PartQuickInspector } from './PartQuickInspector';
+import { PartQuickInspector } from './PartQuickInspector';
 
 export type InspectorTabId = 'statics' | 'physics' | 'bom' | 'investor';
 export type RenderQualityTier = 'eco' | 'standard' | 'ultra';
@@ -98,12 +98,12 @@ const QUALITY_SPECS: Record<
     desc: '1× DPR · 1024 sjene · maks. baterija',
   },
   standard: {
-    label: 'Standard',
+    label: 'Standard (Hladan & 60 FPS)',
     shortLabel: 'Std',
-    maxDpr: 1.5,
-    shadowSize: 2048,
+    maxDpr: 1.25,
+    shadowSize: 1536,
     clouds: true,
-    desc: '1.5× DPR · 2048 sjene · 60 FPS balans',
+    desc: '1.25× DPR · 1536 sjene · 60 FPS tihi rad',
   },
   ultra: {
     label: 'Ultra 4K (M4)',
@@ -232,14 +232,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     clickRatio?: number;
     facadeFloor?: number;
   } | null>(null);
-  const [hoveredTarget, setHoveredTarget] = useState<{
-    part: PickablePartId;
-    targetId?: string;
-    instanceKey?: string;
-    facadeSide?: 'south' | 'north' | 'east' | 'west';
-    clickRatio?: number;
-    facadeFloor?: number;
-  } | null>(null);
   const [sceneRev, setSceneRev] = useState(0);
   const selectionHighlightRef = useRef<THREE.Group | null>(null);
   const [walkFloor, setWalkFloor] = useState<number>(0);
@@ -281,9 +273,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     hasMoved: boolean;
   } | null>(null);
 
-  const dirtyFramesRef = useRef<number>(12);
-  const requestRender = (frames = 4) => {
+  const dirtyFramesRef = useRef<number>(6);
+  const wakeLoopRef = useRef<(() => void) | null>(null);
+  const requestRender = (frames = 3) => {
     dirtyFramesRef.current = Math.max(dirtyFramesRef.current, frames);
+    wakeLoopRef.current?.();
   };
 
   // 1. Live FPS & GPU Performance Telemetry + Render Quality Tier (Eko / Standard / Ultra 4K)
@@ -596,6 +590,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) {
         fpStateRef.current.keys.add(k);
+        requestRender(4);
         if (k.startsWith('arrow')) e.preventDefault();
       }
     };
@@ -625,6 +620,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Wake the event-driven 0-rAF loop whenever a continuous animation or mode is toggled on
+  useEffect(() => {
+    requestRender(4);
+  }, [
+    inspection.viewMode,
+    inspection.simulation,
+    joineryAnimPlaying,
+    sunCyclePlaying,
+    timelapsePlaying,
+  ]);
 
   // Open timelapse tray automatically when timelapse begins
   useEffect(() => {
@@ -789,7 +795,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
     const initialQuality = QUALITY_SPECS[renderQuality];
     renderer.setSize(width, height);
@@ -815,17 +821,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.11;
     controls.maxPolarAngle = Math.PI * 0.56;
     controls.minDistance = 4;
     controls.maxDistance = 125;
     controls.target.set(0, 3.0, 0);
     controls.update();
     controls.addEventListener('change', () => {
-      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 4);
+      requestRender(3);
     });
     controls.addEventListener('start', () => {
-      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 6);
+      requestRender(5);
     });
     controlsRef.current = controls;
 
@@ -856,24 +862,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     fillLight.position.set(-18, 14, -16);
     scene.add(fillLight);
 
-    // ArchViz Post-Processing Composer (Selective Bloom for Night LED sconces, pool glow & Golden Hour!)
-    const composer = new EffectComposer(renderer);
-    const renderPass = new RenderPass(scene, camera);
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(
-        Math.max(1, Math.floor(container.clientWidth / 2)),
-        Math.max(1, Math.floor(container.clientHeight / 2)),
-      ),
-      0.32,
-      0.5,
-      0.86,
-    );
-    const outputPass = new OutputPass();
-    composer.addPass(renderPass);
-    composer.addPass(bloomPass);
-    composer.addPass(outputPass);
-    composerRef.current = composer;
-    bloomPassRef.current = bloomPass;
+    // Lazy ArchViz Bloom Composer (allocated ONLY when Night LED / Ultra Golden Hour bloom is active — saves VRAM & GPU heat!)
+    const ensureBloomComposer = () => {
+      if (composerRef.current && bloomPassRef.current) {
+        return { composer: composerRef.current, bloomPass: bloomPassRef.current };
+      }
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      const composer = new EffectComposer(renderer);
+      const renderPass = new RenderPass(scene, camera);
+      const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
+        0.32,
+        0.5,
+        0.86,
+      );
+      const outputPass = new OutputPass();
+      composer.addPass(renderPass);
+      composer.addPass(bloomPass);
+      composer.addPass(outputPass);
+      composerRef.current = composer;
+      bloomPassRef.current = bloomPass;
+      return { composer, bloomPass };
+    };
+
+    const disposeBloomComposer = () => {
+      if (composerRef.current) {
+        composerRef.current.dispose();
+        composerRef.current = null;
+        bloomPassRef.current = null;
+      }
+    };
+
+    let animId = 0;
+    const clock = new THREE.Clock();
+    const forwardVec = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
+    let fpsFrames = 0;
+    let fpsLastSample = performance.now();
+    let lastDrawPerf = 0;
+
+    const scheduleNext = () => {
+      if (animId === 0 && !document.hidden) {
+        animId = requestAnimationFrame(animate);
+      }
+    };
+    wakeLoopRef.current = scheduleNext;
 
     const resizeObserver = new ResizeObserver(() => {
       if (!container || !rendererRef.current || !cameraRef.current) return;
@@ -884,22 +918,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       rendererRef.current.setSize(w, h);
       composerRef.current?.setSize(w, h);
       bloomPassRef.current?.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
-      dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 4);
+      requestRender(3);
     });
     resizeObserver.observe(container);
 
-    let animId = 0;
-    const clock = new THREE.Clock();
-    const forwardVec = new THREE.Vector3();
-    const rightVec = new THREE.Vector3();
-    let fpsFrames = 0;
-    let fpsLastSample = performance.now();
-    let lastActiveRenderAt = performance.now();
-    let isIdleBadge = false;
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId !== 0) {
+          cancelAnimationFrame(animId);
+          animId = 0;
+        }
+      } else {
+        clock.getDelta();
+        requestRender(2);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-    const animate = () => {
-      animId = requestAnimationFrame(animate);
-      // Pause WebGL rendering when browser tab is hidden to save GPU/battery
+    const animate = (nowPerf: number) => {
+      animId = 0;
       if (document.hidden) {
         clock.getDelta();
         return;
@@ -907,11 +944,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       const { inspection: insp, structural: str, config: cfg, walkFloor: wf } = animStateRef.current;
 
-      // Always step OrbitControls damping so camera glides silkily to rest, then enter 0% GPU Idle!
-      const camMoved = !insp.walkthroughActive && controls.update();
-      if (camMoved) {
-        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 2);
-      }
+      // In First-Person Walk-Through, only run continuously while walking or gliding floor height!
+      const storyStepNow = cfg.floorHeightM + cfg.slabThicknessMm / 1000;
+      const targetEyeYNow = wf === cfg.floors ? wf * storyStepNow + 1.95 : wf * storyStepNow + 1.68;
+      const fpActiveMove =
+        insp.walkthroughActive &&
+        (fpStateRef.current.keys.size > 0 ||
+          Math.abs(fpStateRef.current.pos.y - targetEyeYNow) > 0.008);
 
       const h = handlesRef.current;
       const needsSeismicDecay =
@@ -919,36 +958,49 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         (Math.abs(h!.roofGroup.position.x) > 1e-4 || Math.abs(h!.roofGroup.position.z) > 1e-4);
 
       const needsContinuous =
-        insp.walkthroughActive ||
+        fpActiveMove ||
         insp.viewMode === 'simulation' ||
         animStateRef.current.joineryAnimPlaying ||
         animStateRef.current.sunCyclePlaying ||
         Boolean(controls.autoRotate) ||
         needsSeismicDecay;
 
-      const nowPerf = performance.now();
+      // 60 FPS frame pacer on 120Hz ProMotion MacBooks in Eko/Standard mode -> halves GPU thermals!
+      if (
+        renderQualityRef.current !== 'ultra' &&
+        lastDrawPerf > 0 &&
+        nowPerf - lastDrawPerf < 15.5
+      ) {
+        if (needsContinuous || dirtyFramesRef.current > 0) {
+          scheduleNext();
+        }
+        return;
+      }
+
+      // Step OrbitControls damping only while active; once settled, enter TRUE 0-rAF sleep!
+      const camMoved = !insp.walkthroughActive && controls.update();
+      if (camMoved) {
+        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 1);
+      }
 
       if (!needsContinuous && dirtyFramesRef.current <= 0) {
         clock.getDelta();
         fpsFrames = 0;
         fpsLastSample = nowPerf;
-        if (!isIdleBadge && nowPerf - lastActiveRenderAt >= 750) {
-          isIdleBadge = true;
-          if (fpsTextRef.current) fpsTextRef.current.textContent = '0% GPU · Idle';
-          if (fpsDotRef.current) fpsDotRef.current.className = 'w-1.5 h-1.5 rounded-full bg-[#1B6B40]';
-        }
+        if (fpsTextRef.current) fpsTextRef.current.textContent = '0% GPU · Idle';
+        if (fpsDotRef.current) fpsDotRef.current.className = 'w-1.5 h-1.5 rounded-full bg-[#1B6B40]';
+        // TRUE SLEEP: Do NOT schedule another requestAnimationFrame until user/state wakes it!
         return;
       }
 
       if (dirtyFramesRef.current > 0) {
         dirtyFramesRef.current--;
       }
-      isIdleBadge = false;
-      lastActiveRenderAt = nowPerf;
+      lastDrawPerf = nowPerf;
       fpsFrames++;
       if (nowPerf - fpsLastSample >= 600) {
         const measured = Math.min(
-          240,
+          120,
           Math.max(1, Math.round((fpsFrames * 1000) / (nowPerf - fpsLastSample))),
         );
         if (fpsTextRef.current) {
@@ -956,7 +1008,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
         if (fpsDotRef.current) {
           fpsDotRef.current.className = `w-1.5 h-1.5 rounded-full ${
-            measured >= 50 ? 'bg-[#1B6B40]' : measured >= 30 ? 'bg-[#D9825B]' : 'bg-[#B42318]'
+            measured >= 45 ? 'bg-[#1B6B40]' : measured >= 28 ? 'bg-[#D9825B]' : 'bg-[#B42318]'
           }`;
         }
         fpsFrames = 0;
@@ -1089,24 +1141,32 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         (Boolean(insp.nightMode) ||
           (renderQualityRef.current === 'ultra' && (insp.sunHour >= 17.8 || insp.sunHour <= 7.2)));
 
-      if (useArchVizBloom && composerRef.current && bloomPassRef.current) {
-        bloomPassRef.current.strength = insp.nightMode ? 0.36 : 0.16;
-        bloomPassRef.current.threshold = insp.nightMode ? 0.82 : 0.92;
-        composerRef.current.render();
+      if (useArchVizBloom) {
+        const { composer, bloomPass } = ensureBloomComposer();
+        bloomPass.strength = insp.nightMode ? 0.36 : 0.16;
+        bloomPass.threshold = insp.nightMode ? 0.82 : 0.92;
+        composer.render();
       } else {
+        if (composerRef.current) disposeBloomComposer();
         renderer.render(scene, camera);
       }
+
+      // Schedule next frame ONLY if continuous animation or remaining dirty/damping frames exist!
+      if (needsContinuous || dirtyFramesRef.current > 0 || camMoved) {
+        scheduleNext();
+      } else {
+        if (fpsTextRef.current) fpsTextRef.current.textContent = '0% GPU · Idle';
+        if (fpsDotRef.current) fpsDotRef.current.className = 'w-1.5 h-1.5 rounded-full bg-[#1B6B40]';
+      }
     };
-    animate();
+    scheduleNext();
 
     return () => {
-      cancelAnimationFrame(animId);
+      wakeLoopRef.current = null;
+      if (animId !== 0) cancelAnimationFrame(animId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
-      if (composerRef.current) {
-        composerRef.current.dispose();
-        composerRef.current = null;
-        bloomPassRef.current = null;
-      }
+      disposeBloomComposer();
       if (handlesRef.current) {
         scene.remove(handlesRef.current.root);
         handlesRef.current.dispose();
@@ -1581,17 +1641,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       addBoxHighlight(selRoot, '#E05A2B', 0.14, 0.98, 0.045);
     }
 
-    const hovRoot =
-      hoveredTarget &&
-      (!selectedTarget ||
-        hoveredTarget.instanceKey !== selectedTarget.instanceKey ||
-        hoveredTarget.part !== selectedTarget.part)
-        ? findHighlightRoot(hoveredTarget)
-        : null;
-    if (hovRoot && hovRoot !== selRoot) {
-      addBoxHighlight(hovRoot, '#F59E0B', 0.06, 0.72, 0.03);
-    }
-
     if (grp.children.length > 0) {
       scene.add(grp);
       selectionHighlightRef.current = grp;
@@ -1599,7 +1648,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     requestRender(3);
 
     return clearHighlight;
-  }, [selectedTarget, hoveredTarget, sceneRev, inspection.walkthroughActive]);
+  }, [selectedTarget, sceneRev, inspection.walkthroughActive]);
 
   // Mount interactive 3D Transform Gizmo (Window slide arrow, Pool X/Z arrows, Garage Z arrow, or Full Building X/Z + 360° GUP ring!)
   useEffect(() => {
@@ -2215,33 +2264,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         -1.08,
         Math.min(1.08, fpStateRef.current.pitch - dy * 0.0038),
       );
+      requestRender(2);
       return;
     }
 
     if (isPointerDownRef.current || inspection.walkthroughActive) return;
 
+    // Only raycast lightweight 3D Gizmo handles on hover (zero scene-wide raycast or React re-render on idle mousemove!)
+    if (!gizmoRef.current) {
+      if (gizmoHovered) setGizmoHovered(false);
+      return;
+    }
     const now = performance.now();
-    if (now - lastHoverRaycastRef.current < 75) return;
+    if (now - lastHoverRaycastRef.current < 90) return;
     lastHoverRaycastRef.current = now;
 
-    // Check Gizmo hover first so cursor turns to move/grab over 3D arrows!
-    if (gizmoRef.current) {
-      const gHit = raycastGizmoAtPointer(e.clientX, e.clientY);
-      if (Boolean(gHit) !== gizmoHovered) {
-        setGizmoHovered(Boolean(gHit));
-      }
-      if (gHit) return;
-    } else if (gizmoHovered) {
-      setGizmoHovered(false);
-    }
-
-    if (selectedTarget) return;
-    const picked = pickTargetAtPointer(e.clientX, e.clientY);
-    if (
-      picked?.part !== hoveredTarget?.part ||
-      picked?.instanceKey !== hoveredTarget?.instanceKey
-    ) {
-      setHoveredTarget(picked);
+    const gHit = raycastGizmoAtPointer(e.clientX, e.clientY);
+    if (Boolean(gHit) !== gizmoHovered) {
+      setGizmoHovered(Boolean(gHit));
     }
   };
 
@@ -2591,7 +2631,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         onPointerLeave={() => {
           if (!activeDragRef.current) {
             isPointerDownRef.current = false;
-            setHoveredTarget(null);
             setGizmoHovered(false);
           }
         }}
@@ -2602,9 +2641,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               ? 'cursor-move'
               : rulerActive
                 ? 'cursor-crosshair'
-                : hoveredTarget
-                  ? 'cursor-pointer'
-                  : 'cursor-grab active:cursor-grabbing'
+                : 'cursor-grab active:cursor-grabbing'
         }`}
       />
 
@@ -2638,7 +2675,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         const warning = dragHud ? dragHud.warning : liveGup?.violations[0];
         return (
           <div
-            className={`absolute top-[74px] left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-[8px] border backdrop-blur-xl shadow-2xl pointer-events-auto flex items-center gap-3 max-w-[92vw] ${
+            className={`absolute top-[74px] left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-[8px] border shadow-2xl pointer-events-auto flex items-center gap-3 max-w-[92vw] ${
               ok
                 ? 'bg-[#10131A]/94 border-emerald-400/45 text-[#F3F4F6]'
                 : 'bg-[#1A1012]/95 border-red-400/60 text-[#F3F4F6]'
@@ -2729,31 +2766,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               {errorCount > 0 ? `${errorCount} pad` : warningCount > 0 ? `${warningCount} upoz.` : 'EC8 OK'}
             </span>
           </button>
-          {hoveredTarget && !selectedTarget && !inspection.walkthroughActive && (
-            <>
-              <span className="opacity-45">·</span>
-              <span className="px-2 py-0.5 rounded bg-[#0E1014]/75 text-white text-[10.5px]">
-                Klikni:{' '}
-                {hoveredTarget.part === 'window' && hoveredTarget.targetId
-                  ? (() => {
-                      const op = config.floorplan.openings.find(
-                        (o) => o.id === hoveredTarget.targetId,
-                      );
-                      return op
-                        ? `${OPENING_KIND_LABELS[op.kind]} (${FACADE_SIDE_LABELS[op.side]})`
-                        : PART_META[hoveredTarget.part].title;
-                    })()
-                  : hoveredTarget.part === 'room' && hoveredTarget.targetId
-                    ? (() => {
-                        const rm = (config.floorplan.rooms ?? []).find(
-                          (r) => r.id === hoveredTarget.targetId,
-                        );
-                        return rm ? `${rm.name} (${rm.areaM2} m²)` : PART_META[hoveredTarget.part].title;
-                      })()
-                    : PART_META[hoveredTarget.part].title}
-              </span>
-            </>
-          )}
         </div>
       </div>
 
@@ -4544,7 +4556,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {/* SIGNATURE PORSCHE FLOATING BOTTOM PRICE, PROFIT, ROI & CTA BAR        */}
       {/* ===================================================================== */}
       {!inspection.walkthroughActive && (
-        <div className="hidden md:flex absolute bottom-0 inset-x-0 z-10 bg-[#0E1014]/92 backdrop-blur-xl border-t border-white/10 px-5 xl:px-6 py-3 items-center justify-between gap-4 text-white">
+        <div className="hidden md:flex absolute bottom-0 inset-x-0 z-10 bg-[#0E1014]/96 border-t border-white/10 px-5 xl:px-6 py-3 items-center justify-between gap-4 text-white">
           <div className="flex items-center gap-5 xl:gap-7 min-w-0">
             {/* Total Investment / Price */}
             <button
@@ -4687,16 +4699,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
 
           {/* Left & Right Badges */}
-          <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-[#141413]/80 backdrop-blur text-white text-[11px] font-mono uppercase tracking-[0.08em] pointer-events-none">
+          <div className="absolute top-4 left-4 px-3 py-1 rounded-full bg-[#141413]/92 text-white text-[11px] font-mono uppercase tracking-[0.08em] pointer-events-none">
             {splitState.leftLabel}
           </div>
-          <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-[#B8502A]/90 backdrop-blur text-white text-[11px] font-mono uppercase tracking-[0.08em] pointer-events-none">
+          <div className="absolute top-4 right-4 px-3 py-1 rounded-full bg-[#B8502A]/95 text-white text-[11px] font-mono uppercase tracking-[0.08em] pointer-events-none">
             {splitState.rightLabel}
           </div>
 
           {/* Bottom Floating Control Bar for Split-Screen */}
           <div
-            className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#141413]/90 backdrop-blur-md border border-white/15 text-white text-xs shadow-2xl cursor-default"
+            className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#141413]/95 border border-white/15 text-white text-xs shadow-2xl cursor-default"
             onPointerDown={(e) => e.stopPropagation()}
           >
             {(
