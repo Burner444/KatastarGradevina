@@ -200,7 +200,7 @@ export const FieldArModal: React.FC<FieldArModalProps> = ({
       antialias: true,
       alpha: true,
       preserveDrawingBuffer: true,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
     renderer.setClearColor(0x000000, 0);
     renderer.setSize(w, h);
@@ -263,9 +263,12 @@ export const FieldArModal: React.FC<FieldArModalProps> = ({
 
     let animId = 0;
     const clock = new THREE.Clock();
+    let lastArDraw = 0;
 
-    const animate = () => {
+    const animate = (nowPerf = performance.now()) => {
       animId = requestAnimationFrame(animate);
+      if (document.hidden || nowPerf - lastArDraw < 30) return;
+      lastArDraw = nowPerf;
       const dt = Math.min(0.05, clock.getDelta());
       const p = placementRef.current;
       const hdl = handlesRef.current;
@@ -426,12 +429,21 @@ export const FieldArModal: React.FC<FieldArModalProps> = ({
     );
   };
 
+  useEffect(() => {
+    return () => {
+      if (uploadedPhotoUrl) URL.revokeObjectURL(uploadedPhotoUrl);
+    };
+  }, [uploadedPhotoUrl]);
+
   const handleUploadParcelPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     const url = URL.createObjectURL(file);
-    setUploadedPhotoUrl(url);
+    setUploadedPhotoUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return url;
+    });
     setCameraStatus('photo');
     setCameraError(null);
   };

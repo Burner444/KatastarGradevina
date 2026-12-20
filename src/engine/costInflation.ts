@@ -175,7 +175,7 @@ export function computeCostInflationReport(
       effectiveDeltaPct: Number(effPct.toFixed(1)),
       adjustedExclVatEur: Math.round(baseExcl + deltaExcl),
       deltaInclVatEur: Math.round(deltaExcl * 1.25),
-      sharePct: Math.round((baseExcl / totalTaxableConstructionBase) * 100),
+      sharePct: Math.round((baseExcl / Math.max(1, totalTaxableConstructionBase)) * 100),
     };
   });
 
@@ -186,7 +186,7 @@ export function computeCostInflationReport(
     baseConstructionGrandTotalEur + costDeltaEur,
   );
   const effectiveConstructionDeltaPct = Number(
-    ((totalDeltaExclVat / totalTaxableConstructionBase) * 100).toFixed(1),
+    ((totalDeltaExclVat / Math.max(1, totalTaxableConstructionBase)) * 100).toFixed(1),
   );
 
   const grossArea = Math.max(1, bom.grossAreaM2);

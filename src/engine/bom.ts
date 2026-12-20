@@ -1156,11 +1156,18 @@ export function exportEngineeringPdfReport(
     )
     .join('');
 
+  const escHtml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const safeProjectName = escHtml(config.projectName);
+  const safeLocName = config.siteLocation ? escHtml(config.siteLocation.name) : '';
+  const safeMuni = config.siteLocation ? escHtml(config.siteLocation.cadastralMunicipality) : '';
+  const safeParcel = config.siteLocation ? escHtml(config.siteLocation.parcelNumber) : '';
+
   win.document.write(`<!doctype html>
   <html lang="hr">
   <head>
     <meta charset="utf-8" />
-    <title>Inženjerski elaborat — ${config.projectName}</title>
+    <title>Inženjerski elaborat — ${safeProjectName}</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; color: #0f172a; margin: 32px; line-height: 1.45; }
       h1 { font-size: 22px; margin: 0 0 4px; }
@@ -1179,10 +1186,10 @@ export function exportEngineeringPdfReport(
     <div style="display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
         <h1>STRUKTURA 3D — Tehnički elaborat i troškovnik</h1>
-        <div style="color:#475569;font-size:13px">${config.projectName} • Gabariti: ${config.widthM} × ${config.lengthM} m • ${config.floors} etaže${config.hasBasement ? ' + Suteren' : ''}${config.hasLWing ? ' • L-oblik' : ''}${config.hasGarage ? ' • Garaža' : ''}${config.hasPool ? ' • Bazen' : ''} • Nagib: ${config.terrainSlopeDeg}°</div>
+        <div style="color:#475569;font-size:13px">${safeProjectName} • Gabariti: ${config.widthM} × ${config.lengthM} m • ${config.floors} etaže${config.hasBasement ? ' + Suteren' : ''}${config.hasLWing ? ' • L-oblik' : ''}${config.hasGarage ? ' • Garaža' : ''}${config.hasPool ? ' • Bazen' : ''} • Nagib: ${config.terrainSlopeDeg}°</div>
         ${
           config.siteLocation
-            ? `<div style="color:#0f172a;font-size:12px;margin-top:4px"><strong>Lokacija:</strong> ${config.siteLocation.name} (${config.siteLocation.cadastralMunicipality}, k.č. ${config.siteLocation.parcelNumber}) • ${config.siteLocation.lat.toFixed(5)}°N, ${config.siteLocation.lng.toFixed(5)}°E • ${config.siteLocation.elevationM} m n.v. • Čestica ${config.siteLocation.parcelWidthM}×${config.siteLocation.parcelDepthM} m (${Math.round(config.siteLocation.parcelWidthM * config.siteLocation.parcelDepthM)} m²) • Zakret: ${config.siteLocation.buildingRotationDeg}°</div>`
+            ? `<div style="color:#0f172a;font-size:12px;margin-top:4px"><strong>Lokacija:</strong> ${safeLocName} (${safeMuni}, k.č. ${safeParcel}) • ${config.siteLocation.lat.toFixed(5)}°N, ${config.siteLocation.lng.toFixed(5)}°E • ${config.siteLocation.elevationM} m n.v. • Čestica ${config.siteLocation.parcelWidthM}×${config.siteLocation.parcelDepthM} m (${Math.round(config.siteLocation.parcelWidthM * config.siteLocation.parcelDepthM)} m²) • Zakret: ${config.siteLocation.buildingRotationDeg}°</div>`
             : ''
         }
       </div>
@@ -1194,7 +1201,7 @@ export function exportEngineeringPdfReport(
         ? `<div style="margin:18px 0 14px;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden;background:#eae8e2">
              <img src="${renderImageDataUrl}" alt="3D Arhitektonski prikaz" style="width:100%;max-height:360px;object-fit:cover;display:block" />
              <div style="padding:6px 12px;font-size:11px;color:#475569;background:#f8fafc;border-top:1px solid #e2e8f0">
-               Studio 3D prikaz objekta — ${config.projectName} (generirano iz STRUKTURA 3D)
+               Studio 3D prikaz objekta — ${safeProjectName} (generirano iz STRUKTURA 3D)
              </div>
            </div>`
         : ''

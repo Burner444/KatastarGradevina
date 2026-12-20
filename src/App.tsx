@@ -368,8 +368,10 @@ export function App() {
     });
   }, []);
 
-  // Debounced Auto-Save to localStorage (restores seamlessly on refresh/tab reopen)
+  // Debounced Auto-Save to localStorage (restores seamlessly on refresh/tab reopen;
+  // paused while viewing someone else's shared public link so we never clobber the user's own work!)
   useEffect(() => {
+    if (sharedBanner && !sharedBanner.error) return;
     const timer = window.setTimeout(() => {
       try {
         const payload: AutoSavePayload = {
@@ -388,7 +390,7 @@ export function App() {
       }
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [config, zadarZone, includePermits, priceOverrides, currentPhase]);
+  }, [config, zadarZone, includePermits, priceOverrides, currentPhase, sharedBanner]);
 
   // Time-lapse construction animation (F0 -> F8)
   const [timelapsePlaying, setTimelapsePlaying] = useState(false);

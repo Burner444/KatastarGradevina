@@ -551,7 +551,7 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
               />
 
               {/* Top-left Assembly Telemetry Pill */}
-              <div className="pointer-events-none absolute top-3 left-3 bg-[#FCFBF8]/92 backdrop-blur-md border border-[#141413]/15 rounded-[4px] px-3 py-1.5 text-[11px] flex items-center gap-3 shadow-xs">
+              <div className="pointer-events-none absolute top-3 left-3 bg-[#FCFBF8]/96 border border-[#141413]/15 rounded-[4px] px-3 py-1.5 text-[11px] flex items-center gap-3 shadow-xs">
                 <div>
                   <span className="text-[9.5px] font-mono uppercase text-[#7A7972] block">
                     U-vrijednost sklopa
@@ -588,7 +588,7 @@ export const LayerExplorerModal: React.FC<LayerExplorerModalProps> = ({
               )}
 
               {/* Bottom Explode Slider Control Bar */}
-              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/15 rounded-full px-3.5 py-1.5 flex items-center gap-3 shadow-sm text-[11px] max-w-[92%]">
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#FCFBF8]/96 border border-[#141413]/15 rounded-full px-3.5 py-1.5 flex items-center gap-3 shadow-sm text-[11px] max-w-[92%]">
                 <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#53524D] flex items-center gap-1 shrink-0">
                   <Maximize2 className="w-3 h-3 text-[#B8502A]" />
                   Eksplodiraj

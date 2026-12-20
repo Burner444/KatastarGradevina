@@ -1063,7 +1063,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
           {/* LEFT: INTERACTIVE MAP CANVAS */}
           <div className="relative flex flex-col min-h-[300px] border-b lg:border-b-0 lg:border-r border-[#141413]/10 bg-[#EAE8E2]">
             {/* Top floating search + Zadar presets bar */}
-            <div className="z-[450] p-3 bg-[#FCFBF8]/95 backdrop-blur-md border-b border-[#141413]/10 space-y-2">
+            <div className="z-[450] p-3 bg-[#FCFBF8]/96 border-b border-[#141413]/10 space-y-2">
               <div className="flex items-center gap-2">
                 <form onSubmit={handleSearch} className="relative flex-1">
                   <Search className="w-3.5 h-3.5 text-[#7A7972] absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1287,7 +1287,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
               <div ref={mapContainerRef} className="w-full h-full" />
 
               {/* Map Legend Overlay */}
-              <div className="pointer-events-none absolute top-3 left-3 z-[400] bg-[#FCFBF8]/92 backdrop-blur-md border border-[#141413]/15 rounded-[4px] px-2.5 py-2 text-[10px] space-y-1 shadow-sm">
+              <div className="pointer-events-none absolute top-3 left-3 z-[400] bg-[#FCFBF8]/96 border border-[#141413]/15 rounded-[4px] px-2.5 py-2 text-[10px] space-y-1 shadow-sm">
                 <div className="flex items-center gap-2">
                   <span className="w-3 h-0.5 bg-[#D9825B] border-b border-dashed border-[#D9825B]" />
                   <span>Međa čestice ({draft.parcelWidthM}×{draft.parcelDepthM} m)</span>
@@ -1329,7 +1329,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
               {/* Guided Prompt Banner when using generic rectangle instead of real parcel corners */}
               {!drawMode && !(draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3) && (
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/96 border border-[#141413]/18 text-[#141413] px-3.5 py-2 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
                   <span className="text-[#53524D]">
                     Klikni na bilo koju česticu na karti za 1-klik DGU auto-uvoz:
                   </span>
@@ -1362,7 +1362,7 @@ export const SiteLocationModal: React.FC<SiteLocationModalProps> = ({
 
               {/* Quick Align-to-Edge action bar once real polygon is loaded or drawn */}
               {!drawMode && draft.parcelPolygonWorldM && draft.parcelPolygonWorldM.length >= 3 && (
-                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/95 backdrop-blur-md border border-[#141413]/18 text-[#141413] px-3 py-1.5 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[450] bg-[#FCFBF8]/96 border border-[#141413]/18 text-[#141413] px-3 py-1.5 rounded-[5px] shadow-lg flex flex-wrap items-center gap-2 text-[11px] max-w-[94%]">
                   <span className="text-[#1B6B40] font-semibold">
                     k.č. {draft.parcelNumber} ({draft.parcelPolygonWorldM.length} kuteva · {gup.parcelAreaM2} m²)
                   </span>
