@@ -2,6 +2,7 @@ import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'r
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -202,6 +203,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const composerRef = useRef<EffectComposer | null>(null);
+  const gtaoPassRef = useRef<GTAOPass | null>(null);
   const bloomPassRef = useRef<UnrealBloomPass | null>(null);
   const renderQualityRef = useRef<RenderQualityTier>('standard');
   const handlesRef = useRef<BuiltSceneHandles | null>(null);
@@ -220,8 +222,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     savedCamPos: new THREE.Vector3(17.5, 12.5, 19.5),
     savedTarget: new THREE.Vector3(0, 3.0, 0),
     keys: new Set<string>(),
+    joyX: 0,
+    joyY: 0,
     customEntryPending: false,
   });
+  const joyKnobRef = useRef<HTMLDivElement | null>(null);
+  const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
 
   const [openPopover, setOpenPopover] = useState<'none' | 'camera' | 'sun' | 'timelapse' | 'neighbors' | 'quality'>('none');
   const [selectedTarget, setSelectedTarget] = useState<{
@@ -627,6 +633,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   }, [
     inspection.viewMode,
     inspection.simulation,
+    inspection.enableGtao,
     joineryAnimPlaying,
     sunCyclePlaying,
     timelapsePlaying,
@@ -862,31 +869,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     fillLight.position.set(-18, 14, -16);
     scene.add(fillLight);
 
-    // Lazy ArchViz Bloom Composer (allocated ONLY when Night LED / Ultra Golden Hour bloom is active — saves VRAM & GPU heat!)
-    const ensureBloomComposer = () => {
-      if (composerRef.current && bloomPassRef.current) {
-        return { composer: composerRef.current, bloomPass: bloomPassRef.current };
+    // Lazy ArchViz Post-Processing Composer (GTAO Contact AO + Selective Bloom — allocated ONLY when active!)
+    const ensurePostComposer = () => {
+      if (composerRef.current && gtaoPassRef.current && bloomPassRef.current) {
+        return {
+          composer: composerRef.current,
+          gtaoPass: gtaoPassRef.current,
+          bloomPass: bloomPassRef.current,
+        };
       }
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       const composer = new EffectComposer(renderer);
       const renderPass = new RenderPass(scene, camera);
+      const gtaoPass = new GTAOPass(scene, camera, w, h);
+      gtaoPass.output = GTAOPass.OUTPUT.Default;
+      gtaoPass.updateGtaoMaterial({
+        radius: 0.42,
+        distanceExponent: 1.8,
+        thickness: 1.0,
+        scale: 1.05,
+        samples: 8,
+      });
+      gtaoPass.enabled = false;
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
         0.32,
         0.5,
         0.86,
       );
+      bloomPass.enabled = false;
       const outputPass = new OutputPass();
       composer.addPass(renderPass);
+      composer.addPass(gtaoPass);
       composer.addPass(bloomPass);
       composer.addPass(outputPass);
       composerRef.current = composer;
+      gtaoPassRef.current = gtaoPass;
       bloomPassRef.current = bloomPass;
-      return { composer, bloomPass };
+      return { composer, gtaoPass, bloomPass };
     };
 
-    const disposeBloomComposer = () => {
+    const disposePostComposer = () => {
+      if (gtaoPassRef.current) {
+        gtaoPassRef.current.dispose();
+        gtaoPassRef.current = null;
+      }
       if (composerRef.current) {
         composerRef.current.dispose();
         composerRef.current = null;
@@ -944,12 +972,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       const { inspection: insp, structural: str, config: cfg, walkFloor: wf } = animStateRef.current;
 
-      // In First-Person Walk-Through, only run continuously while walking or gliding floor height!
+      // In First-Person Walk-Through, only run continuously while walking (WASD or Touch Joystick) or gliding floor height!
       const storyStepNow = cfg.floorHeightM + cfg.slabThicknessMm / 1000;
       const targetEyeYNow = wf === cfg.floors ? wf * storyStepNow + 1.95 : wf * storyStepNow + 1.68;
+      const joyMag = Math.hypot(fpStateRef.current.joyX, fpStateRef.current.joyY);
       const fpActiveMove =
         insp.walkthroughActive &&
         (fpStateRef.current.keys.size > 0 ||
+          joyMag > 0.06 ||
           Math.abs(fpStateRef.current.pos.y - targetEyeYNow) > 0.008);
 
       const h = handlesRef.current;
@@ -1036,6 +1066,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
         if (fp.keys.has('a') || fp.keys.has('arrowleft')) {
           fp.pos.addScaledVector(rightVec, -speed);
+        }
+        // Mobile / Tablet Virtual Touch Joystick proportional walking
+        if (Math.hypot(fp.joyX, fp.joyY) > 0.06) {
+          fp.pos.addScaledVector(forwardVec, -fp.joyY * speed);
+          fp.pos.addScaledVector(rightVec, fp.joyX * speed);
         }
 
         // Keep user comfortably inside interior + balcony + southern terrace bounds
@@ -1135,19 +1170,28 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         skyRigRef.current.updateClouds(dt);
       }
 
+      const useGtao =
+        insp.viewMode === 'realistic' &&
+        (Boolean(insp.enableGtao) || renderQualityRef.current === 'ultra') &&
+        renderQualityRef.current !== 'eco';
+
       const useArchVizBloom =
         renderQualityRef.current !== 'eco' &&
         insp.viewMode === 'realistic' &&
         (Boolean(insp.nightMode) ||
           (renderQualityRef.current === 'ultra' && (insp.sunHour >= 17.8 || insp.sunHour <= 7.2)));
 
-      if (useArchVizBloom) {
-        const { composer, bloomPass } = ensureBloomComposer();
-        bloomPass.strength = insp.nightMode ? 0.36 : 0.16;
-        bloomPass.threshold = insp.nightMode ? 0.82 : 0.92;
+      if (useGtao || useArchVizBloom) {
+        const { composer, gtaoPass, bloomPass } = ensurePostComposer();
+        gtaoPass.enabled = useGtao;
+        bloomPass.enabled = useArchVizBloom;
+        if (useArchVizBloom) {
+          bloomPass.strength = insp.nightMode ? 0.36 : 0.16;
+          bloomPass.threshold = insp.nightMode ? 0.82 : 0.92;
+        }
         composer.render();
       } else {
-        if (composerRef.current) disposeBloomComposer();
+        if (composerRef.current) disposePostComposer();
         renderer.render(scene, camera);
       }
 
@@ -1166,7 +1210,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (animId !== 0) cancelAnimationFrame(animId);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       resizeObserver.disconnect();
-      disposeBloomComposer();
+      disposePostComposer();
       if (handlesRef.current) {
         scene.remove(handlesRef.current.root);
         handlesRef.current.dispose();
@@ -1385,6 +1429,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     inspection.showTerrain,
     inspection.showEnvironment,
     inspection.showFurniture,
+    inspection.showScaleFigures,
     inspection.nightMode,
     sunHeatmapDepKey,
     joineryGlbReady,
@@ -2870,9 +2915,120 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 );
               })}
             </div>
+            <div className="pt-2 border-t border-current/10 space-y-1.5">
+              <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer select-none">
+                <span>GTAO Kontaktni AO (3D dubina)</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(inspection.enableGtao) || renderQuality === 'ultra'}
+                  disabled={renderQuality === 'eco'}
+                  onChange={(e) => onUpdateInspection({ enableGtao: e.target.checked })}
+                  className="accent-[#B8502A]"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer select-none">
+                <span>3D Ljudske siluete (Mjerilo)</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(inspection.showScaleFigures)}
+                  onChange={(e) => onUpdateInspection({ showScaleFigures: e.target.checked })}
+                  className="accent-[#B8502A]"
+                />
+              </label>
+            </div>
           </div>
         )}
       </div>
+
+      {/* MOBILE & TABLET VIRTUAL ANALOG TOUCH JOYSTICK FOR 3D WALK-THROUGH */}
+      {inspection.walkthroughActive && (
+        <div
+          className="absolute bottom-[200px] sm:bottom-[180px] right-4 sm:right-6 z-20 flex flex-col items-center gap-1 select-none"
+          title="Analogni joystick za hodanje kroz 3D interijer (mobitel, tablet ili miš)"
+        >
+          <div
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const rect = e.currentTarget.getBoundingClientRect();
+              joyOriginRef.current = {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+              };
+              const maxR = rect.width * 0.38;
+              const dx = e.clientX - joyOriginRef.current.x;
+              const dy = e.clientY - joyOriginRef.current.y;
+              const dist = Math.hypot(dx, dy);
+              const clamped = Math.min(dist, maxR);
+              const ang = Math.atan2(dy, dx);
+              const nx = dist > 2 ? (Math.cos(ang) * clamped) / maxR : 0;
+              const ny = dist > 2 ? (Math.sin(ang) * clamped) / maxR : 0;
+              fpStateRef.current.joyX = nx;
+              fpStateRef.current.joyY = ny;
+              if (joyKnobRef.current) {
+                joyKnobRef.current.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+              }
+              requestRender(4);
+            }}
+            onPointerMove={(e) => {
+              if (!joyOriginRef.current) return;
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              const maxR = rect.width * 0.38;
+              const dx = e.clientX - joyOriginRef.current.x;
+              const dy = e.clientY - joyOriginRef.current.y;
+              const dist = Math.hypot(dx, dy);
+              const clamped = Math.min(dist, maxR);
+              const ang = Math.atan2(dy, dx);
+              const nx = dist > 2 ? (Math.cos(ang) * clamped) / maxR : 0;
+              const ny = dist > 2 ? (Math.sin(ang) * clamped) / maxR : 0;
+              fpStateRef.current.joyX = nx;
+              fpStateRef.current.joyY = ny;
+              if (joyKnobRef.current) {
+                joyKnobRef.current.style.transform = `translate(${nx * maxR}px, ${ny * maxR}px)`;
+              }
+              requestRender(4);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              joyOriginRef.current = null;
+              fpStateRef.current.joyX = 0;
+              fpStateRef.current.joyY = 0;
+              if (joyKnobRef.current) {
+                joyKnobRef.current.style.transform = 'translate(0px, 0px)';
+              }
+              try {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              } catch {
+                // ignore
+              }
+            }}
+            onPointerCancel={() => {
+              joyOriginRef.current = null;
+              fpStateRef.current.joyX = 0;
+              fpStateRef.current.joyY = 0;
+              if (joyKnobRef.current) {
+                joyKnobRef.current.style.transform = 'translate(0px, 0px)';
+              }
+            }}
+            className="w-24 h-24 rounded-full bg-[#0E1014]/82 border-2 border-white/25 shadow-2xl flex items-center justify-center relative touch-none cursor-grab active:cursor-grabbing"
+          >
+            <span className="absolute top-1.5 text-[9px] font-mono text-white/45 pointer-events-none">▲</span>
+            <span className="absolute bottom-1.5 text-[9px] font-mono text-white/45 pointer-events-none">▼</span>
+            <span className="absolute left-2 text-[9px] font-mono text-white/45 pointer-events-none">◀</span>
+            <span className="absolute right-2 text-[9px] font-mono text-white/45 pointer-events-none">▶</span>
+            <div
+              ref={joyKnobRef}
+              className="w-10 h-10 rounded-full bg-[#B8502A] border-2 border-white/90 shadow-lg pointer-events-none"
+            />
+          </div>
+          <span className="px-2 py-0.5 rounded bg-[#0E1014]/85 text-[9.5px] font-mono text-white/80">
+            HODAJ
+          </span>
+        </div>
+      )}
 
       {/* INTERACTIVE 3D DOLLHOUSE FLOOR / ROOF CUT SELECTOR (Right Edge Architectural Maketa) */}
       {!inspection.walkthroughActive && visiblePhase >= 4 && (
@@ -3057,6 +3213,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     className="accent-[#B8502A]"
                   />
                   <span>Namještaj</span>
+                </label>
+                <label className="flex items-center gap-1.5 text-[10.5px] font-medium cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(inspection.showScaleFigures)}
+                    onChange={(e) => onUpdateInspection({ showScaleFigures: e.target.checked })}
+                    className="accent-[#B8502A]"
+                  />
+                  <span>Ljudi</span>
                 </label>
                 <button
                   onClick={() => onUpdateInspection({ walkthroughActive: false })}

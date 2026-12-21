@@ -15,6 +15,12 @@ import {
   getLimestonePavingTexture,
   getWoodJoineryTexture,
 } from "../textures";
+import {
+  buildArchitecturalScaleFigure,
+  buildKitchenSinkAndFaucet,
+  buildSculpturalFreestandingTub,
+  createContactShadowDecal,
+} from "./archModels3D";
 import { type SceneBuildContext } from "./sceneContext";
 
 function createWallWithOpeningsGeometry(
@@ -1279,12 +1285,16 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             const rmFurn = new THREE.Group();
 
             if (kind === 'living') {
+              const aoLiving = createContactShadowDecal(3.15, 2.35, 0.36, 'rect', trackGeom, trackMat, activeClips);
+              aoLiving.position.set(rx, 0.078, rz);
+              rmFurn.add(aoLiving);
+
               const rug = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(2.85, 0.016, 2.1)), sm.rug);
-              rug.position.set(rx, 0.082, rz);
+              rug.position.set(rx, 0.084, rz);
               rug.receiveShadow = true;
               rmFurn.add(rug);
 
-              // Designer L-sofa + chaise + style accent cushions
+              // Designer L-sofa + armrests + chaise + style accent cushions + standing architectural floor lamp
               const sofaBase = new THREE.Mesh(
                 trackGeom(new THREE.BoxGeometry(2.35, 0.4, 0.9)),
                 sm.fabric,
@@ -1301,6 +1311,16 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               sofaBack.position.set(rx, 0.6, rz - 0.94);
               sofaBack.castShadow = true;
               rmFurn.add(sofaBack);
+
+              for (const ax of [-1.14, 1.14]) {
+                const arm = new THREE.Mesh(
+                  trackGeom(new THREE.BoxGeometry(0.16, 0.54, 0.9)),
+                  sm.fabric,
+                );
+                arm.position.set(rx + ax, 0.36, rz - 0.58);
+                arm.castShadow = true;
+                rmFurn.add(arm);
+              }
 
               const sofaChaise = new THREE.Mesh(
                 trackGeom(new THREE.BoxGeometry(0.86, 0.4, 1.02)),
@@ -1320,9 +1340,23 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 rmFurn.add(cushion);
               }
 
-              // Architectural coffee table (wood/stone top + metal legs)
+              // Warm architectural standing floor lamp next to sofa
+              const lampStem = new THREE.Mesh(
+                trackGeom(new THREE.CylinderGeometry(0.016, 0.02, 1.56, 8)),
+                sm.metal,
+              );
+              lampStem.position.set(rx + 1.46, 0.86, rz - 0.78);
+              rmFurn.add(lampStem);
+              const lampShade = new THREE.Mesh(
+                trackGeom(new THREE.CylinderGeometry(0.15, 0.22, 0.28, 14)),
+                sm.led,
+              );
+              lampShade.position.set(rx + 1.46, 1.66, rz - 0.78);
+              rmFurn.add(lampShade);
+
+              // Architectural coffee table (wood/stone top + metal legs + contact AO)
               const coffeeTop = new THREE.Mesh(
-                trackGeom(new THREE.BoxGeometry(1.12, 0.06, 0.62)),
+                trackGeom(new THREE.CylinderGeometry(0.56, 0.54, 0.05, 20)),
                 rmStyle === 'luxury_stone_walnut' ? sm.worktop : sm.wood,
               );
               coffeeTop.position.set(rx + 0.25, 0.41, rz + 0.3);
@@ -1330,7 +1364,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               rmFurn.add(coffeeTop);
 
               const coffeeBase = new THREE.Mesh(
-                trackGeom(new THREE.BoxGeometry(0.86, 0.3, 0.42)),
+                trackGeom(new THREE.CylinderGeometry(0.28, 0.34, 0.32, 16)),
                 sm.metal,
               );
               coffeeBase.position.set(rx + 0.25, 0.23, rz + 0.3);
@@ -1351,6 +1385,18 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               );
               tvPanel.position.set(rx, 1.12, rz + 1.24);
               rmFurn.add(tvPanel);
+
+              if (inspection.showScaleFigures && f === 0) {
+                const indoorFig = buildArchitecturalScaleFigure({
+                  heightM: 1.72,
+                  trackGeom,
+                  trackMat,
+                  activeClips,
+                });
+                indoorFig.position.set(rx + 0.95, 0.08, rz + 0.48);
+                indoorFig.rotation.y = -2.2;
+                rmFurn.add(indoorFig);
+              }
             } else if (kind === 'kitchen') {
               if (interiorCfg.kitchenLayout === 'l_shape') {
                 // Corner L-Shape Kitchen + tall appliance tower + bistro prep counter
@@ -1439,7 +1485,11 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 upperCab.position.set(rx, 1.92, rz - 1.04);
                 rmFurn.add(upperCab);
 
-                // Central Island
+                // Central Island + Soft Contact AO + Induction Hob + Curved Gooseneck Sink Faucet
+                const aoIsland = createContactShadowDecal(2.65, 1.32, 0.38, 'rect', trackGeom, trackMat, activeClips);
+                aoIsland.position.set(rx, 0.078, rz + 0.38);
+                rmFurn.add(aoIsland);
+
                 const island = new THREE.Mesh(
                   trackGeom(new THREE.BoxGeometry(2.25, 0.88, 0.88)),
                   sm.woodDark,
@@ -1461,10 +1511,19 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                   trackGeom(new THREE.BoxGeometry(0.76, 0.015, 0.52)),
                   matTvScreen,
                 );
-                hob.position.set(rx - 0.35, 1.03, rz + 0.38);
+                hob.position.set(rx - 0.52, 1.03, rz + 0.38);
                 rmFurn.add(hob);
 
-                // 3 Bar Stools facing island
+                // Inset sink basin + curved gooseneck faucet on island
+                const sinkRig = buildKitchenSinkAndFaucet({
+                  matMetal: sm.metal,
+                  matDark: matTvScreen,
+                  trackGeom,
+                });
+                sinkRig.position.set(rx + 0.52, 1.02, rz + 0.38);
+                rmFurn.add(sinkRig);
+
+                // 3 Sculpted Bar Stools with curved backrests facing island
                 for (let s = -1; s <= 1; s++) {
                   const sx = rx + s * 0.68;
                   const sLeg = new THREE.Mesh(
@@ -1474,11 +1533,17 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                   sLeg.position.set(sx, 0.39, rz + 1.04);
                   rmFurn.add(sLeg);
                   const sSeat = new THREE.Mesh(
-                    trackGeom(new THREE.CylinderGeometry(0.17, 0.16, 0.06, 12)),
+                    trackGeom(new THREE.CylinderGeometry(0.18, 0.17, 0.06, 14)),
                     sm.wood,
                   );
                   sSeat.position.set(sx, 0.72, rz + 1.04);
                   rmFurn.add(sSeat);
+                  const sBack = new THREE.Mesh(
+                    trackGeom(new THREE.BoxGeometry(0.32, 0.22, 0.045)),
+                    sm.fabric,
+                  );
+                  sBack.position.set(sx, 0.86, rz + 1.19);
+                  rmFurn.add(sBack);
                 }
               }
             } else if (kind === 'dining') {
@@ -1525,6 +1590,10 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 }
               }
             } else if (kind === 'bedroom') {
+              const aoBed = createContactShadowDecal(2.55, 2.55, 0.38, 'rect', trackGeom, trackMat, activeClips);
+              aoBed.position.set(rx, 0.078, rz);
+              rmFurn.add(aoBed);
+
               const bedFrame = new THREE.Mesh(
                 trackGeom(new THREE.BoxGeometry(1.88, 0.32, 2.08)),
                 sm.woodDark,
@@ -1540,6 +1609,14 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
               );
               mattress.position.set(rx, 0.49, rz);
               rmFurn.add(mattress);
+
+              // Folded designer bed throw blanket across foot of bed
+              const throwBlanket = new THREE.Mesh(
+                trackGeom(new THREE.BoxGeometry(1.82, 0.06, 0.68)),
+                sm.accent,
+              );
+              throwBlanket.position.set(rx, 0.6, rz + 0.56);
+              rmFurn.add(throwBlanket);
 
               const headboard = new THREE.Mesh(
                 trackGeom(new THREE.BoxGeometry(2.04, 1.02, 0.12)),
@@ -1566,6 +1643,14 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 night.position.set(rx + sx, 0.3, rz - 0.78);
                 night.castShadow = true;
                 rmFurn.add(night);
+
+                // Warm bedside designer globe lamp
+                const bLamp = new THREE.Mesh(
+                  trackGeom(new THREE.SphereGeometry(0.095, 12, 10)),
+                  sm.led,
+                );
+                bLamp.position.set(rx + sx, 0.63, rz - 0.78);
+                rmFurn.add(bLamp);
               }
 
               // Floor-to-ceiling wardrobe along opposite side
@@ -1615,21 +1700,16 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
                 rainHead.position.set(rx - 0.42, 2.15, rz - 0.5);
                 rmFurn.add(rainHead);
               } else {
-                // Sculptural Freestanding Designer Bathtub + floor-mounted brass/black mixer
-                const tubOuter = new THREE.Mesh(
-                  trackGeom(new THREE.BoxGeometry(1.66, 0.58, 0.78)),
+                // Sculptural Hollow Oval Freestanding Designer SPA Bathtub + curved floor swan-neck mixer!
+                const tubSculpt = buildSculpturalFreestandingTub({
                   matCeramic,
-                );
-                tubOuter.position.set(rx - 0.1, 0.37, rz - 0.5);
-                tubOuter.castShadow = true;
-                rmFurn.add(tubOuter);
-
-                const mixer = new THREE.Mesh(
-                  trackGeom(new THREE.CylinderGeometry(0.025, 0.035, 0.92, 10)),
-                  sm.metal,
-                );
-                mixer.position.set(rx + 0.82, 0.54, rz - 0.5);
-                rmFurn.add(mixer);
+                  matMetal: sm.metal,
+                  trackGeom,
+                  trackMat,
+                  activeClips,
+                });
+                tubSculpt.position.set(rx - 0.1, 0.08, rz - 0.5);
+                rmFurn.add(tubSculpt);
               }
 
               // Vanity cabinet + countertop basin + backlit LED mirror + WC

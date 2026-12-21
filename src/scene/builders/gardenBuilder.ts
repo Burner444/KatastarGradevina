@@ -10,6 +10,13 @@ import {
   getLimestonePavingTexture,
   getPoolMosaicTexture,
 } from "../textures";
+import {
+  buildArchitecturalScaleFigure,
+  buildSculptedEvSuv,
+  buildSculpturalOliveTree,
+  createInstancedBoxBatch,
+  type BoxInstanceSpec,
+} from "./archModels3D";
 import { terrainElevationAt, type SceneBuildContext } from "./sceneContext";
 
 export function buildGardenAndExterior(ctx: SceneBuildContext): void {
@@ -274,19 +281,23 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         beam.castShadow = true;
         pergGroup.add(beam);
       }
-      // Motorized angled bioclimatic ALU louver blades (casts crisp architectural striped shadows!)
+      // Motorized angled bioclimatic ALU louver blades packed into a SINGLE InstancedMesh draw call!
       const bladeCount = Math.max(8, Math.floor(pergD / 0.19));
+      const bladeSpecs: BoxInstanceSpec[] = [];
       for (let b = 0; b < bladeCount; b++) {
         const bz = -pergD / 2 + 0.22 + (b / Math.max(1, bladeCount - 1)) * (pergD - 0.44);
-        const blade = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(pergW - 0.26, 0.025, 0.14)),
-          pergMat,
-        );
-        blade.position.set(0, pergH - 0.07, bz);
-        blade.rotation.x = 0.45;
-        blade.castShadow = true;
-        pergGroup.add(blade);
+        bladeSpecs.push({
+          x: 0,
+          y: pergH - 0.07,
+          z: bz,
+          sx: pergW - 0.26,
+          sy: 0.025,
+          sz: 0.14,
+          rotX: 0.45,
+        });
       }
+      const bladeInst = createInstancedBoxBatch(bladeSpecs, pergMat, trackGeom, true, false);
+      if (bladeInst) pergGroup.add(bladeInst);
       buildingRig.add(pergGroup);
       tagPickable(pergGroup, 'pergola', {
         targetId: 'pergola',
@@ -884,93 +895,13 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         config.siteLocation,
       );
 
-      const carGroup = new THREE.Group();
+      const carGroup = buildSculptedEvSuv({
+        isNightLed,
+        trackGeom,
+        trackMat,
+        activeClips,
+      });
       carGroup.position.set(carX, carGroundY, carZ);
-
-      const matCarBody = trackMat(
-        new THREE.MeshPhysicalMaterial({
-          color: '#d8dce2',
-          metalness: 0.42,
-          roughness: 0.18,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.06,
-          envMapIntensity: 1.85,
-        }),
-      );
-      const matCarGlass = trackMat(
-        new THREE.MeshPhysicalMaterial({
-          color: '#1b2430',
-          metalness: 0.25,
-          roughness: 0.06,
-          clearcoat: 1.0,
-          envMapIntensity: 2.1,
-        }),
-      );
-      const matCarTrim = makeMat({ color: '#1d2026', roughness: 0.55, metalness: 0.2 });
-      const matRim = makeMat({ color: '#cfd6df', metalness: 0.88, roughness: 0.2, envMapIntensity: 1.5 });
-      const matHeadLed = makeMat({
-        color: '#f5fbff',
-        emissive: '#dbeeff',
-        emissiveIntensity: isNightLed ? 3.2 : 0.8,
-        roughness: 0.1,
-      });
-      const matTailLed = makeMat({
-        color: '#ef4444',
-        emissive: '#ef4444',
-        emissiveIntensity: isNightLed ? 2.6 : 0.5,
-        roughness: 0.15,
-      });
-
-      // Lower chassis & sculpted SUV body
-      const lowerBody = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.86, 0.58, 4.38)), matCarBody);
-      lowerBody.position.set(0, 0.58, 0);
-      lowerBody.castShadow = true;
-      lowerBody.receiveShadow = true;
-      carGroup.add(lowerBody);
-
-      // Matte black rocker skirt & wheel arches
-      const skirt = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.9, 0.16, 4.44)), matCarTrim);
-      skirt.position.set(0, 0.28, 0);
-      carGroup.add(skirt);
-
-      // Sleek tapered glass cabin greenhouse
-      const cabin = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.56, 0.52, 2.28)), matCarGlass);
-      cabin.position.set(0, 1.08, -0.18);
-      cabin.castShadow = true;
-      carGroup.add(cabin);
-
-      const roofCap = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.52, 0.06, 2.05)), matCarBody);
-      roofCap.position.set(0, 1.35, -0.18);
-      carGroup.add(roofCap);
-
-      // Front LED daytime bar (+Z facing house) & Rear continuous LED tail light bar (-Z facing street)
-      const headBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.64, 0.06, 0.05)), matHeadLed);
-      headBar.position.set(0, 0.68, 2.19);
-      carGroup.add(headBar);
-
-      const tailBar = new THREE.Mesh(trackGeom(new THREE.BoxGeometry(1.66, 0.06, 0.05)), matTailLed);
-      tailBar.position.set(0, 0.72, -2.19);
-      carGroup.add(tailBar);
-
-      // 4 Wheels with metallic alloy rims
-      const tireGeo = trackGeom(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 16));
-      tireGeo.rotateZ(Math.PI / 2);
-      const rimGeo = trackGeom(new THREE.CylinderGeometry(0.22, 0.22, 0.25, 12));
-      rimGeo.rotateZ(Math.PI / 2);
-
-      for (const wx of [-0.88, 0.88]) {
-        for (const wz of [-1.36, 1.38]) {
-          const tire = new THREE.Mesh(tireGeo, matCarTrim);
-          tire.position.set(wx, 0.35, wz);
-          tire.castShadow = true;
-          carGroup.add(tire);
-
-          const rim = new THREE.Mesh(rimGeo, matRim);
-          rim.position.set(wx, 0.35, wz);
-          carGroup.add(rim);
-        }
-      }
-
       buildingRig.add(carGroup);
 
       // Live Curved Type-2 Charging Cable connecting EV Wallbox directly to the parked EV SUV!
@@ -1003,6 +934,43 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
         );
         cableMesh.castShadow = true;
         buildingRig.add(cableMesh);
+      }
+    }
+
+    // Architectural Scale People (1.76 m silhouettes for realistic space scale perception!)
+    if (inspection.showScaleFigures && !isXray && !isThermal) {
+      const fig1 = buildArchitecturalScaleFigure({
+        heightM: 1.78,
+        trackGeom,
+        trackMat,
+        activeClips,
+      });
+      fig1.position.set(W * 0.16, patioTopY, L / 2 + facadeInsT + 1.55);
+      fig1.rotation.y = -0.35;
+      buildingRig.add(fig1);
+
+      if (config.hasPool) {
+        const fig2 = buildArchitecturalScaleFigure({
+          heightM: 1.68,
+          trackGeom,
+          trackMat,
+          activeClips,
+        });
+        fig2.position.set(W * 0.22, patioTopY, L / 2 + facadeInsT + 3.2);
+        fig2.rotation.y = 0.5;
+        buildingRig.add(fig2);
+      }
+
+      if (config.hasBalcony && config.floors >= 2) {
+        const figBalc = buildArchitecturalScaleFigure({
+          heightM: 1.74,
+          trackGeom,
+          trackMat,
+          activeClips,
+        });
+        figBalc.position.set(-W * 0.14, storyStep + 0.04, L / 2 + facadeInsT + (config.balconyDepthM ?? 1.7) * 0.55);
+        figBalc.rotation.y = 0.15;
+        buildingRig.add(figBalc);
       }
     }
 
@@ -1286,6 +1254,11 @@ function buildArchitecturalEnvironment(
       new THREE.MeshStandardMaterial({ color: '#b7b3aa', roughness: 0.88 }),
     );
 
+    // Batched InstancedMesh Fence Builder (~250 fence meshes collapsed into 3 GPU draw calls!)
+    const fencePlinthSpecs: BoxInstanceSpec[] = [];
+    const fenceCapSpecs: BoxInstanceSpec[] = [];
+    const fenceMetalSpecs: BoxInstanceSpec[] = [];
+
     const addFenceRun = (
       ax: number,
       az: number,
@@ -1293,7 +1266,6 @@ function buildArchitecturalEnvironment(
       bz: number,
       gateGap?: { from: number; to: number },
     ) => {
-      const fenceGroup = new THREE.Group();
       const totalLen = Math.hypot(bx - ax, bz - az);
       const bayCount = Math.max(2, Math.round(totalLen / 2.6));
       const angle = -Math.atan2(bz - az, bx - ax);
@@ -1310,81 +1282,75 @@ function buildArchitecturalEnvironment(
         const groundY = elev(mx, mz);
 
         if (fenceStyle === 'dry_stone') {
-          // Authentic full-height Dalmatian Benkovac dry-stone suhozid (1.35 m tall, 0.36 m thick + limestone coping!)
-          const wallBody = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(bayLen + 0.05, 1.55, 0.36)),
-            matFencePlinth,
-          );
-          wallBody.position.set(mx, groundY + 0.56, mz);
-          wallBody.rotation.y = angle;
-          wallBody.castShadow = true;
-          wallBody.receiveShadow = true;
-          fenceGroup.add(wallBody);
-
-          const capSlab = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(bayLen + 0.06, 0.08, 0.42)),
-            matStoneCap,
-          );
-          capSlab.position.set(mx, groundY + 1.36, mz);
-          capSlab.rotation.y = angle;
-          capSlab.castShadow = true;
-          capSlab.receiveShadow = true;
-          fenceGroup.add(capSlab);
+          fencePlinthSpecs.push({
+            x: mx,
+            y: groundY + 0.56,
+            z: mz,
+            sx: bayLen + 0.05,
+            sy: 1.55,
+            sz: 0.36,
+            rotY: angle,
+          });
+          fenceCapSpecs.push({
+            x: mx,
+            y: groundY + 1.36,
+            z: mz,
+            sx: bayLen + 0.06,
+            sy: 0.08,
+            sz: 0.42,
+            rotY: angle,
+          });
         } else {
-          // Low Benkovac stone or architectural concrete plinth grounded into slope
           const plinthH = fenceStyle === 'dry_stone_alu' ? 1.0 : 0.85;
           const plinthT = fenceStyle === 'dry_stone_alu' ? 0.26 : 0.16;
-          const plinth = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(bayLen + 0.04, plinthH, plinthT)),
-            fenceStyle === 'dry_stone_alu' ? matFencePlinth : matModernPlinth,
-          );
-          plinth.position.set(mx, groundY + (fenceStyle === 'dry_stone_alu' ? 0.14 : -0.12), mz);
-          plinth.rotation.y = angle;
-          plinth.castShadow = true;
-          plinth.receiveShadow = true;
-          fenceGroup.add(plinth);
+          fencePlinthSpecs.push({
+            x: mx,
+            y: groundY + (fenceStyle === 'dry_stone_alu' ? 0.14 : -0.12),
+            z: mz,
+            sx: bayLen + 0.04,
+            sy: plinthH,
+            sz: plinthT,
+            rotY: angle,
+          });
 
           if (fenceStyle === 'dry_stone_alu') {
-            const cap = new THREE.Mesh(
-              trackGeom(new THREE.BoxGeometry(bayLen + 0.05, 0.055, 0.3)),
-              matStoneCap,
-            );
-            cap.position.set(mx, groundY + 0.66, mz);
-            cap.rotation.y = angle;
-            fenceGroup.add(cap);
+            fenceCapSpecs.push({
+              x: mx,
+              y: groundY + 0.66,
+              z: mz,
+              sx: bayLen + 0.05,
+              sy: 0.055,
+              sz: 0.3,
+              rotY: angle,
+            });
           }
 
-          // 4 horizontal anthracite ALU slats above plinth
           const slatBaseY = fenceStyle === 'dry_stone_alu' ? 0.78 : 0.44;
           for (let s = 0; s < 4; s++) {
-            const slat = new THREE.Mesh(
-              trackGeom(new THREE.BoxGeometry(bayLen - 0.06, 0.11, 0.04)),
-              matFenceMetal,
-            );
-            slat.position.set(mx, groundY + slatBaseY + s * 0.17, mz);
-            slat.rotation.y = angle;
-            slat.castShadow = true;
-            fenceGroup.add(slat);
+            fenceMetalSpecs.push({
+              x: mx,
+              y: groundY + slatBaseY + s * 0.17,
+              z: mz,
+              sx: bayLen - 0.06,
+              sy: 0.11,
+              sz: 0.04,
+              rotY: angle,
+            });
           }
 
-          // Steel post at bay start
           const px = ax + (bx - ax) * t0;
           const pz = az + (bz - az) * t0;
           const postY = elev(px, pz);
-          const post = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(0.08, 1.45, 0.08)),
-            matFenceMetal,
-          );
-          post.position.set(px, postY + 0.7, pz);
-          post.castShadow = true;
-          fenceGroup.add(post);
+          fenceMetalSpecs.push({
+            x: px,
+            y: postY + 0.7,
+            z: pz,
+            sx: 0.08,
+            sy: 1.45,
+            sz: 0.08,
+          });
         }
       }
-      env.add(fenceGroup);
-      tagPickable(fenceGroup, 'fence', {
-        targetId: 'fence',
-        highlightRoot: fenceGroup,
-      });
     };
 
     // North street fence (with driveway + pedestrian gate opening in center!)
@@ -1394,6 +1360,28 @@ function buildArchitecturalEnvironment(
     // West & East perimeter fences
     addFenceRun(-parcelX, -parcelZ, -parcelX, parcelZ);
     addFenceRun(parcelX, -parcelZ, parcelX, parcelZ);
+
+    const fenceBatchGroup = new THREE.Group();
+    const plinthBatch = createInstancedBoxBatch(
+      fencePlinthSpecs,
+      fenceStyle === 'modern_alu' ? matModernPlinth : matFencePlinth,
+      trackGeom,
+      true,
+      true,
+    );
+    if (plinthBatch) fenceBatchGroup.add(plinthBatch);
+
+    const capBatch = createInstancedBoxBatch(fenceCapSpecs, matStoneCap, trackGeom, true, true);
+    if (capBatch) fenceBatchGroup.add(capBatch);
+
+    const metalBatch = createInstancedBoxBatch(fenceMetalSpecs, matFenceMetal, trackGeom, true, false);
+    if (metalBatch) fenceBatchGroup.add(metalBatch);
+
+    env.add(fenceBatchGroup);
+    tagPickable(fenceBatchGroup, 'fence', {
+      targetId: 'fence',
+      highlightRoot: fenceBatchGroup,
+    });
 
     // MOTORIZED SLIDING DRIVEWAY GATE + BENKOVAC STONE ENTRANCE PIERS + VIDEO INTERCOM + PEDESTRIAN GATE
     if (hasSlidingGate) {
@@ -1698,53 +1686,18 @@ function buildArchitecturalEnvironment(
           tree.add(gravelDisc);
         }
 
-        // Sculptural Mediterranean Olive Tree (gnarled angled trunk + layered silver-green canopy!)
-        const trunk1 = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.11 * sc, 0.22 * sc, 1.55 * sc, 8)),
+        // Sculptural Mediterranean Olive Tree (curved multi-branch TubeGeometry trunk + layered silver-green canopy + contact AO!)
+        const oliveSculpt = buildSculpturalOliveTree({
+          scale: sc,
+          seedIdx: i,
           matTrunk,
-        );
-        trunk1.position.set(0, 0.72 * sc, 0);
-        trunk1.rotation.z = 0.14;
-        trunk1.castShadow = true;
-        tree.add(trunk1);
-
-        const branchA = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.06 * sc, 0.1 * sc, 1.0 * sc, 6)),
-          matTrunk,
-        );
-        branchA.position.set(0.32 * sc, 1.65 * sc, 0.1 * sc);
-        branchA.rotation.z = -0.58;
-        branchA.castShadow = true;
-        tree.add(branchA);
-
-        const branchB = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.05 * sc, 0.09 * sc, 0.95 * sc, 6)),
-          matTrunk,
-        );
-        branchB.position.set(-0.28 * sc, 1.62 * sc, -0.15 * sc);
-        branchB.rotation.z = 0.52;
-        branchB.castShadow = true;
-        tree.add(branchB);
-
-        const oliveClouds: [number, number, number, number][] = [
-          [0, 2.55, 0, 1.18],
-          [0.78, 2.25, 0.28, 0.88],
-          [-0.74, 2.3, -0.25, 0.86],
-          [0.24, 2.95, -0.32, 0.82],
-          [-0.22, 2.15, 0.65, 0.76],
-          [0.52, 2.6, -0.58, 0.72],
-        ];
-        oliveClouds.forEach(([bx, by, bz, br], ci) => {
-          const leaf = new THREE.Mesh(
-            trackGeom(new THREE.DodecahedronGeometry(br * sc, 1)),
-            ci % 2 === 0 ? matOliveFoliage : matFoliage2,
-          );
-          leaf.position.set(bx * sc, by * sc, bz * sc);
-          leaf.scale.set(1.15, 0.74, 1.1);
-          leaf.castShadow = true;
-          leaf.receiveShadow = true;
-          tree.add(leaf);
+          matFoliageA: matOliveFoliage,
+          matFoliageB: matFoliage2,
+          trackGeom,
+          trackMat,
+          activeClips: [],
         });
+        tree.add(oliveSculpt);
       } else {
         // Multi-tiered Sculptural Dalmatian Cypress (rich tapered organic profile!)
         const trunk = new THREE.Mesh(

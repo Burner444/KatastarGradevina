@@ -741,6 +741,10 @@ export interface InspectionSettings {
   showEnvironment: boolean;
   /** Toggle 3D interior furniture & staircase visibility (great for First-Person walkthrough!) */
   showFurniture?: boolean;
+  /** Toggle sculptural 3D architectural scale people (1.75 m silhouettes for realistic space feel) */
+  showScaleFigures?: boolean;
+  /** Toggle real-time Ground Truth Ambient Occlusion (GTAO) post-processing pass (recommended on Ultra/M4) */
+  enableGtao?: boolean;
   /** Individual X-Ray structural & MEP installation layer toggles */
   xrayLayers?: XrayLayerVisibility;
   /** Toggle 3D Sun-Hours Heatmap overlay on the pool & terrace tiles (July vs. December) */
