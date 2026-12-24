@@ -8,8 +8,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   Building2,
   Camera,
+  Check,
   CloudSnow,
   Columns2,
   Compass,
@@ -18,8 +21,10 @@ import {
   Eye,
   FileText,
   Footprints,
+  Hammer,
   Home,
   Layers,
+  Lock,
   MapPin,
   Moon,
   Pause,
@@ -37,6 +42,7 @@ import {
   X,
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
+import { getStepBuildMeta } from '../engine/stepByStepBuild';
 import { getCompassDirectionHr } from '../engine/geolocation';
 import type { InvestorFeasibilityReport } from '../engine/investor';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
@@ -69,6 +75,7 @@ import { computeSolarState, formatSolarHour } from '../scene/solar';
 import type {
   BomReport,
   BuildingConfig,
+  ConstructionMode,
   FloorplanRoom,
   InspectionSettings,
   InteriorStyleId,
@@ -149,6 +156,9 @@ interface Viewport3DProps {
   bom: BomReport;
   investor?: InvestorFeasibilityReport;
   visiblePhase: number;
+  constructionMode?: ConstructionMode;
+  canAdvancePhase?: boolean;
+  firstBlockingErrorPhase?: number;
   inspection: InspectionSettings;
   timelapsePlaying: boolean;
   timelapseSpeed: number;
@@ -156,6 +166,7 @@ interface Viewport3DProps {
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenInspectorTab: (tab: InspectorTabId) => void;
   onJumpToPhase: (phase: number) => void;
+  onChangeConstructionMode?: (mode: ConstructionMode) => void;
   onToggleTimelapse: () => void;
   onRestartTimelapse: () => void;
   onChangeTimelapseSpeed: (speed: number) => void;
@@ -176,6 +187,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   bom,
   investor,
   visiblePhase,
+  constructionMode = 'guided_free',
+  canAdvancePhase = true,
+  firstBlockingErrorPhase = 8,
   inspection,
   timelapsePlaying,
   timelapseSpeed,
@@ -183,6 +197,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onUpdateConfig,
   onOpenInspectorTab,
   onJumpToPhase,
+  onChangeConstructionMode,
   onToggleTimelapse,
   onRestartTimelapse,
   onChangeTimelapseSpeed,
@@ -3430,6 +3445,168 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </div>
           </div>
         )}
+
+        {/* STEP-BY-STEP CONSTRUCTION PROGRESS BAR (Visible in guided modes when no popover covers dock) */}
+        {!inspection.walkthroughActive &&
+          openPopover === 'none' &&
+          !splitState &&
+          constructionMode !== 'sandbox' && (() => {
+            const meta = getStepBuildMeta(visiblePhase, config, bom);
+            return (
+              <div
+                className={`rounded-[10px] px-3.5 py-2 w-[min(94vw,620px)] space-y-1.5 text-xs ${dockClass}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#D4522E] text-white font-mono text-[10px] font-bold tracking-[0.06em] shrink-0">
+                      <Hammer className="w-2.5 h-2.5" />
+                      <span>
+                        {meta.code}/F8
+                      </span>
+                    </span>
+                    <div className="min-w-0 truncate">
+                      <span className="font-display font-semibold text-[12px]">
+                        {meta.shortTitle}
+                      </span>
+                      <span className={`hidden sm:inline text-[11px] ml-2 ${mutedText}`}>
+                        · {meta.materialHint}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={visiblePhase <= 0}
+                      onClick={() => onScrubTimelapsePhase(Math.max(0, visiblePhase - 1))}
+                      className={`p-1 rounded-[4px] border border-current/15 disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed transition ${
+                        isDarkStage ? 'hover:bg-white/10' : 'hover:bg-[#141413]/8'
+                      }`}
+                      title="Prethodni korak gradnje"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+
+                    {visiblePhase < 8 ? (
+                      <button
+                        type="button"
+                        disabled={!canAdvancePhase}
+                        onClick={() => onScrubTimelapsePhase(Math.min(8, visiblePhase + 1))}
+                        className={`px-2.5 py-1 rounded-[4px] text-[11px] font-display font-semibold flex items-center gap-1 transition ${
+                          canAdvancePhase
+                            ? 'bg-[#D4522E] hover:bg-[#B8421E] text-white cursor-pointer'
+                            : 'bg-[#B42318]/20 text-[#F87171] border border-[#B42318]/40 cursor-not-allowed'
+                        }`}
+                        title={
+                          canAdvancePhase
+                            ? `Izgradi sljedeći korak: F${visiblePhase + 1}`
+                            : 'Strogi EC mod: riješi crvenu grešku prije idućeg koraka'
+                        }
+                      >
+                        {canAdvancePhase ? (
+                          <>
+                            <span>Izgradi F{visiblePhase + 1}</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-3 h-3" />
+                            <span>Blokirano</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="px-2 py-1 rounded-[4px] bg-[#1B6B40]/20 text-emerald-400 text-[10.5px] font-mono font-semibold flex items-center gap-1">
+                        <Check className="w-3 h-3" />
+                        <span>Gotovo</span>
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={onToggleTimelapse}
+                      className={`p-1 rounded-[4px] border border-current/15 cursor-pointer transition ${
+                        timelapsePlaying
+                          ? 'bg-[#D4522E] text-white border-[#D4522E]'
+                          : isDarkStage
+                            ? 'hover:bg-white/10'
+                            : 'hover:bg-[#141413]/8'
+                      }`}
+                      title={timelapsePlaying ? 'Pauziraj auto-gradnju' : 'Automatski izgradi F0 → F8'}
+                    >
+                      {timelapsePlaying ? (
+                        <Pause className="w-3.5 h-3.5" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+
+                    {onChangeConstructionMode && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeConstructionMode('sandbox')}
+                        className={`px-2 py-1 rounded-[4px] border border-current/15 text-[10.5px] font-mono cursor-pointer transition ${
+                          isDarkStage
+                            ? 'text-white/75 hover:text-white hover:bg-white/10'
+                            : 'text-[#53524D] hover:text-[#141413] hover:bg-[#141413]/8'
+                        }`}
+                        title="Prikaži cijeli dovršeni objekt (F8) bez sakrivanja faza"
+                      >
+                        Sve
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Clickable 9-step F0..F8 Construction Progress Segments */}
+                <div className="grid grid-cols-9 gap-1">
+                  {PHASES.map((p) => {
+                    const locked =
+                      constructionMode === 'guided_strict' && p.id > firstBlockingErrorPhase;
+                    const active = p.id === visiblePhase;
+                    const done = p.id < visiblePhase;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        disabled={locked}
+                        onClick={() => onScrubTimelapsePhase(p.id)}
+                        title={`${p.code}: ${p.title}${locked ? ' (zaključano)' : ''}`}
+                        className={`group flex flex-col items-center gap-0.5 py-0.5 ${
+                          locked ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer'
+                        }`}
+                      >
+                        <div
+                          className={`w-full h-1.5 rounded-full transition-all ${
+                            active
+                              ? 'bg-[#D4522E]'
+                              : done
+                                ? 'bg-emerald-500/85'
+                                : isDarkStage
+                                  ? 'bg-white/18 group-hover:bg-white/40'
+                                  : 'bg-[#141413]/15 group-hover:bg-[#141413]/35'
+                          }`}
+                        />
+                        <span
+                          className={`font-mono text-[9px] leading-none ${
+                            active
+                              ? 'text-[#D4522E] font-bold'
+                              : done
+                                ? isDarkStage
+                                  ? 'text-white/75'
+                                  : 'text-[#141413]/75'
+                                : mutedText
+                          }`}
+                        >
+                          {p.code}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
         {/* TIME-LAPSE CONSTRUCTION PLAYER TRAY */}
         {!inspection.walkthroughActive && openPopover === 'timelapse' && (

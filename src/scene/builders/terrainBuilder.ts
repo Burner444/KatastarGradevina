@@ -516,8 +516,17 @@ export function buildTerrainSection(ctx: SceneBuildContext): void {
       }
     }
 
-    // Phase 0 footprint survey outline (always helpful at Phase 0!)
+    // Phase 0 footprint survey stakeout (clean translucent copper footprint pad + red/white surveyor pegs!)
     if (visiblePhase === 0) {
+      const elevAt = (x: number, z: number) =>
+        terrainElevationAt(
+          x,
+          z,
+          config.terrainSlopeDeg,
+          config.slopeDirection,
+          config.siteLocation,
+        );
+
       const pts = [
         new THREE.Vector3(-W / 2, 0.15, -L / 2),
         new THREE.Vector3(W / 2, 0.15, -L / 2),
@@ -525,28 +534,49 @@ export function buildTerrainSection(ctx: SceneBuildContext): void {
         new THREE.Vector3(-W / 2, 0.15, L / 2),
         new THREE.Vector3(-W / 2, 0.15, -L / 2),
       ].map((v) => {
-        v.y =
-          terrainElevationAt(
-            v.x,
-            v.z,
-            config.terrainSlopeDeg,
-            config.slopeDirection,
-            config.siteLocation,
-          ) + 0.18;
+        v.y = elevAt(v.x, v.z) + 0.2;
         return v;
       });
       const lineGeo = trackGeom(new THREE.BufferGeometry().setFromPoints(pts));
-      const lineMat = trackMat(new THREE.LineBasicMaterial({ color: '#f59e0b' }));
+      const lineMat = trackMat(new THREE.LineBasicMaterial({ color: '#E05A2B' }));
       root.add(new THREE.Line(lineGeo, lineMat));
 
-      // Corner survey stakes
-      const stakeGeo = trackGeom(new THREE.CylinderGeometry(0.06, 0.06, 0.9, 8));
-      const stakeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f59e0b' }));
+      // Terrain-conforming translucent building footprint pad so Phase 0 reads unmistakably as a prepared plot
+      const padGeo = trackGeom(new THREE.PlaneGeometry(W, L, 8, 8));
+      padGeo.rotateX(-Math.PI / 2);
+      const padPos = padGeo.attributes.position;
+      for (let i = 0; i < padPos.count; i++) {
+        const vx = padPos.getX(i);
+        const vz = padPos.getZ(i);
+        padPos.setY(i, elevAt(vx, vz) + 0.11);
+      }
+      padGeo.computeVertexNormals();
+      const padMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: '#D4522E',
+          transparent: true,
+          opacity: 0.18,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      root.add(new THREE.Mesh(padGeo, padMat));
+
+      // Corner surveyor stakes with high-visibility copper/white caps
+      const stakeGeo = trackGeom(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 8));
+      const capGeo = trackGeom(new THREE.CylinderGeometry(0.068, 0.068, 0.24, 8));
+      const stakeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f4f1ea', roughness: 0.75 }));
+      const capMat = trackMat(new THREE.MeshStandardMaterial({ color: '#E05A2B', roughness: 0.45 }));
       for (let i = 0; i < 4; i++) {
+        const baseY = elevAt(pts[i].x, pts[i].z);
         const st = new THREE.Mesh(stakeGeo, stakeMat);
-        st.position.copy(pts[i]);
-        st.position.y += 0.25;
+        st.position.set(pts[i].x, baseY + 0.48, pts[i].z);
+        st.castShadow = true;
         root.add(st);
+
+        const cap = new THREE.Mesh(capGeo, capMat);
+        cap.position.set(pts[i].x, baseY + 0.92, pts[i].z);
+        root.add(cap);
       }
     }
   }

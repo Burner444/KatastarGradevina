@@ -132,6 +132,11 @@ import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engin
 import { computeSeaMetrics, detectZadarZone, fetchRealTerrainAtCoordinate } from './engine/geolocation';
 import { computeInvestorFeasibility, getDefaultMultiUnitConfig } from './engine/investor';
 import { createDefaultLandScoutCandidates, type LandScoutCandidate } from './engine/landScout';
+import {
+  canAdvanceConstructionPhase,
+  parseSavedConstructionMode,
+  resolveVisiblePhase,
+} from './engine/stepByStepBuild';
 import type { LayerAssemblyType } from './engine/layerExplorer';
 import { fetchOsmNeighborBuildings } from './engine/neighbors';
 import { detectZadarPpuZoneAt } from './engine/ppuZadar';
@@ -177,6 +182,7 @@ interface AutoSavePayload {
   includePermits: boolean;
   priceOverrides: Record<string, number>;
   currentPhase: number;
+  mode?: ConstructionMode;
 }
 
 function loadAutoSavedSession(): AutoSavePayload | null {
@@ -207,11 +213,13 @@ export function App() {
       ? structuredClone(initialAutoSave.config)
       : structuredClone(BUILDING_PRESETS.villa.config),
   );
-  const [mode, setMode] = useState<ConstructionMode>('sandbox');
+  const [mode, setMode] = useState<ConstructionMode>(() =>
+    parseSavedConstructionMode(initialAutoSave?.mode),
+  );
   const [currentPhase, setCurrentPhase] = useState<number>(() =>
     typeof initialAutoSave?.currentPhase === 'number'
       ? Math.max(0, Math.min(8, initialAutoSave.currentPhase))
-      : 7,
+      : 0,
   );
 
   // Desktop & Tablet drawer states (3D stage is hero by default; Inspector opens cleanly on demand)
@@ -382,6 +390,7 @@ export function App() {
           includePermits,
           priceOverrides,
           currentPhase,
+          mode,
         };
         window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(payload));
         setAutoSaveTick(payload.savedAt);
@@ -390,7 +399,7 @@ export function App() {
       }
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [config, zadarZone, includePermits, priceOverrides, currentPhase, sharedBanner]);
+  }, [config, zadarZone, includePermits, priceOverrides, currentPhase, mode, sharedBanner]);
 
   // Time-lapse construction animation (F0 -> F8)
   const [timelapsePlaying, setTimelapsePlaying] = useState(false);
@@ -502,7 +511,11 @@ export function App() {
     [mode, firstBlockingErrorPhase],
   );
 
-  const visiblePhase = mode === 'sandbox' && !timelapsePlaying ? 8 : currentPhase;
+  const visiblePhase = resolveVisiblePhase(mode, currentPhase, timelapsePlaying);
+  const canAdvanceCurrentPhase = useMemo(
+    () => canAdvanceConstructionPhase(currentPhase, mode, allChecks),
+    [currentPhase, mode, allChecks],
+  );
 
   // Time-lapse phase progression timer (F0 -> F8)
   useEffect(() => {
@@ -539,11 +552,12 @@ export function App() {
 
   const handleScrubTimelapsePhase = useCallback(
     (phase: number) => {
+      if (!canEnterPhase(phase)) return;
       if (mode === 'sandbox') setMode('guided_free');
       setTimelapsePlaying(false);
       setCurrentPhase(phase);
     },
-    [mode],
+    [mode, canEnterPhase],
   );
 
   const handleUpdateConfig = useCallback((patch: Partial<BuildingConfig>) => {
@@ -635,12 +649,18 @@ export function App() {
     setShowCompare(true);
   };
 
-  const handleStartFromScratch = () => {
-    setMode('guided_strict');
+  const handleStartFromScratch = useCallback(() => {
+    setTimelapsePlaying(false);
+    setMode('guided_free');
     setCurrentPhase(0);
+    setInspectorOpen(false);
     setConfiguratorOpen(true);
-    setInspection((prev) => ({ ...prev, viewMode: 'realistic' }));
-  };
+    setInspection((prev) => ({
+      ...prev,
+      walkthroughActive: false,
+      viewMode: 'realistic',
+    }));
+  }, []);
 
   const handleUpdateInspection = useCallback((patch: Partial<InspectionSettings>) => {
     if (patch.walkthroughActive) {
@@ -664,6 +684,7 @@ export function App() {
       setActiveSavedId(null);
       setCashflowOverride(null);
       setContractorBidsOverride(null);
+      setMode('sandbox');
       setCurrentPhase(8);
       if (payload.z) setZadarZone(payload.z);
       if (typeof payload.p === 'boolean') setIncludePermits(payload.p);
@@ -703,6 +724,7 @@ export function App() {
           setActiveSavedId(null);
           setCashflowOverride(null);
           setContractorBidsOverride(null);
+          setMode('sandbox');
           setCurrentPhase(8);
           if (p.zadarZone) setZadarZone(p.zadarZone);
           if (typeof p.includePermits === 'boolean') setIncludePermits(p.includePermits);
@@ -1041,9 +1063,16 @@ export function App() {
                 label: 'Konstrukcija',
                 active: !inspectorOpen && currentPhase >= 1 && currentPhase <= 4,
                 onClick: () => {
+                  const target =
+                    currentPhase >= 1 && currentPhase <= 4
+                      ? currentPhase
+                      : mode === 'sandbox'
+                        ? 3
+                        : 1;
+                  if (!canEnterPhase(target)) return;
                   setInspectorOpen(false);
                   setConfiguratorOpen(true);
-                  setCurrentPhase(3);
+                  setCurrentPhase(target);
                 },
               },
               {
@@ -1051,9 +1080,16 @@ export function App() {
                 label: 'Fasada',
                 active: !inspectorOpen && currentPhase >= 5 && currentPhase <= 7,
                 onClick: () => {
+                  const target =
+                    currentPhase >= 5 && currentPhase <= 7
+                      ? currentPhase
+                      : mode === 'sandbox'
+                        ? 7
+                        : 5;
+                  if (!canEnterPhase(target)) return;
                   setInspectorOpen(false);
                   setConfiguratorOpen(true);
-                  setCurrentPhase(7);
+                  setCurrentPhase(target);
                 },
               },
               {
@@ -1061,6 +1097,7 @@ export function App() {
                 label: 'Okućnica',
                 active: !inspectorOpen && currentPhase === 8,
                 onClick: () => {
+                  if (!canEnterPhase(8)) return;
                   setInspectorOpen(false);
                   setConfiguratorOpen(true);
                   setCurrentPhase(8);
@@ -1541,6 +1578,9 @@ export function App() {
             bom={bom}
             investor={investor}
             visiblePhase={visiblePhase}
+            constructionMode={mode}
+            canAdvancePhase={canAdvanceCurrentPhase}
+            firstBlockingErrorPhase={firstBlockingErrorPhase}
             inspection={inspection}
             timelapsePlaying={timelapsePlaying}
             timelapseSpeed={timelapseSpeed}
@@ -1548,11 +1588,13 @@ export function App() {
             onUpdateConfig={handleUpdateConfig}
             onOpenInspectorTab={handleOpenInspectorTab}
             onJumpToPhase={(p) => {
+              if (!canEnterPhase(p)) return;
               setTimelapsePlaying(false);
               setInspectorOpen(false);
               setCurrentPhase(p);
               setConfiguratorOpen(true);
             }}
+            onChangeConstructionMode={setMode}
             onToggleTimelapse={handleToggleTimelapse}
             onRestartTimelapse={handleRestartTimelapse}
             onChangeTimelapseSpeed={setTimelapseSpeed}
@@ -1639,7 +1681,15 @@ export function App() {
                 activePhase={currentPhase}
                 mode={mode}
                 allChecks={allChecks}
-                onChangePhase={setCurrentPhase}
+                bom={bom}
+                firstBlockingErrorPhase={firstBlockingErrorPhase}
+                onChangePhase={(p) => {
+                  if (!canEnterPhase(p)) return;
+                  setTimelapsePlaying(false);
+                  setCurrentPhase(p);
+                }}
+                onChangeMode={setMode}
+                onStartFromGround={handleStartFromScratch}
                 onUpdateConfig={handleUpdateConfig}
                 onOpenFloorplan={() => setShowFloorplan(true)}
                 onOpenSiteMap={() => setShowSiteMap(true)}
@@ -1668,6 +1718,9 @@ export function App() {
               bom={bom}
               investor={investor}
               visiblePhase={visiblePhase}
+              constructionMode={mode}
+              canAdvancePhase={canAdvanceCurrentPhase}
+              firstBlockingErrorPhase={firstBlockingErrorPhase}
               inspection={inspection}
               timelapsePlaying={timelapsePlaying}
               timelapseSpeed={timelapseSpeed}
@@ -1675,10 +1728,12 @@ export function App() {
               onUpdateConfig={handleUpdateConfig}
               onOpenInspectorTab={handleOpenInspectorTab}
               onJumpToPhase={(p) => {
+                if (!canEnterPhase(p)) return;
                 setTimelapsePlaying(false);
                 setCurrentPhase(p);
                 setMobilePane('materials');
               }}
+              onChangeConstructionMode={setMode}
               onToggleTimelapse={handleToggleTimelapse}
               onRestartTimelapse={handleRestartTimelapse}
               onChangeTimelapseSpeed={setTimelapseSpeed}
@@ -1701,7 +1756,15 @@ export function App() {
                 activePhase={currentPhase}
                 mode={mode}
                 allChecks={allChecks}
-                onChangePhase={setCurrentPhase}
+                bom={bom}
+                firstBlockingErrorPhase={firstBlockingErrorPhase}
+                onChangePhase={(p) => {
+                  if (!canEnterPhase(p)) return;
+                  setTimelapsePlaying(false);
+                  setCurrentPhase(p);
+                }}
+                onChangeMode={setMode}
+                onStartFromGround={handleStartFromScratch}
                 onUpdateConfig={handleUpdateConfig}
                 onOpenFloorplan={() => setShowFloorplan(true)}
                 onOpenSiteMap={() => setShowSiteMap(true)}

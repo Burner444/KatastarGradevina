@@ -1123,7 +1123,7 @@ function buildArchitecturalEnvironment(
   const hasSlidingGate = mg ? mg.enabled && mg.hasSlidingGate : true;
   const gateOpen = mg?.gateOpen !== false;
   const hasOlivesAndLavender = mg ? mg.enabled && mg.hasOlivesAndLavender : config.climateZone === 'coastal';
-  const showStandaloneKomin = Boolean(mg?.enabled && mg.hasSummerKitchen && !config.hasPool && visiblePhase >= 7);
+  const showStandaloneKomin = Boolean(mg?.enabled && mg.hasSummerKitchen && !config.hasPool && visiblePhase >= 8);
 
   const terrainSize = Math.max(W, L) * 3.1;
   const halfT = terrainSize / 2;
@@ -1234,7 +1234,7 @@ function buildArchitecturalEnvironment(
   }
 
   // 2. Paved Driveway & Entrance Walkway (widens automatically to align with attached Garage!)
-  if (visiblePhase >= 7) {
+  if (visiblePhase >= 8) {
     const gW = config.garageWidthM ?? 4.2;
     const driveX0 = config.hasGarage && config.garageSide === 'west' ? -(W / 2 + gW + 0.4) : -2.2;
     const driveX1 = config.hasGarage && config.garageSide === 'east' ? W / 2 + gW + 0.4 : 2.2;
@@ -1246,7 +1246,7 @@ function buildArchitecturalEnvironment(
   }
 
   // 3. Perimeter Wall (Zadarski Benkovac Dry-Stone Suhozid / Suhozid+ALU / Modern ALU) + Motorized Sliding Entrance Gate!
-  if (visiblePhase >= 7) {
+  if (visiblePhase >= 8) {
     const matStoneCap = trackMat(
       new THREE.MeshStandardMaterial({ color: '#ece6da', roughness: 0.7 }),
     );
@@ -1783,7 +1783,7 @@ function buildArchitecturalEnvironment(
   }
 
   // Organic Mediterranean Lavender & Rosemary Garden Borders (replaces boxy hedges!)
-  if (visiblePhase >= 7) {
+  if (visiblePhase >= 8) {
     const hedgeSpots: [number, number][] = [
       [-W * 0.44, L / 2 + 2.2],
       [W * 0.44, L / 2 + 2.2],

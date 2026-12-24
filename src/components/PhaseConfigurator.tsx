@@ -6,16 +6,23 @@ import {
   Check,
   ChevronDown,
   Grid,
+  Hammer,
   Layers,
   Lock,
   MapPin,
   Mountain,
+  RotateCcw,
   Scale,
   Sun,
 } from 'lucide-react';
 import { MaterialSwatchThumb, type SwatchVisualKind } from './MaterialSwatchThumb';
 import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
 import { getDefaultMultiUnitConfig } from '../engine/investor';
+import {
+  canAdvanceConstructionPhase,
+  getPhaseStepStatus,
+  getStepBuildMeta,
+} from '../engine/stepByStepBuild';
 import {
   CLIMATE_ZONES,
   CONCRETE_CLASSES,
@@ -51,6 +58,7 @@ import {
 import type {
   BalconyRailingId,
   BalconySide,
+  BomReport,
   BuildingConfig,
   ClimateZoneId,
   ConcreteClassId,
@@ -94,7 +102,11 @@ interface PhaseConfiguratorProps {
   activePhase: number;
   mode: ConstructionMode;
   allChecks: EngineeringCheck[];
+  bom: BomReport;
+  firstBlockingErrorPhase: number;
   onChangePhase: (phase: number) => void;
+  onChangeMode: (mode: ConstructionMode) => void;
+  onStartFromGround: () => void;
   onUpdateConfig: (patch: Partial<BuildingConfig>) => void;
   onOpenFloorplan: () => void;
   onOpenSiteMap: () => void;
@@ -110,7 +122,11 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   activePhase,
   mode,
   allChecks,
+  bom,
+  firstBlockingErrorPhase,
   onChangePhase,
+  onChangeMode,
+  onStartFromGround,
   onUpdateConfig,
   onOpenFloorplan,
   onOpenSiteMap,
@@ -124,17 +140,114 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
   const currentPhaseErrors = phaseChecks.filter((c) => c.status === 'error');
   const currentPhaseIssues = phaseChecks.filter((c) => c.status !== 'pass');
+  const stepMeta = getStepBuildMeta(activePhase, config, bom);
 
-  const canAdvance =
-    activePhase < 8 && (mode !== 'guided_strict' || currentPhaseErrors.length === 0);
+  const canAdvance = canAdvanceConstructionPhase(activePhase, mode, allChecks);
+  const isStepByStep = mode !== 'sandbox';
 
   return (
     <div className="flex flex-col h-full bg-[#FCFBF8] text-[#141413]">
-      {/* PORSCHE RIGHT-HAND CONFIGURATOR HEADER + SUB-PHASE SWITCHER */}
-      <div className="px-5 pt-4 pb-3.5 border-b border-[#141413]/10">
+      {/* PORSCHE RIGHT-HAND STEP-BY-STEP CONSTRUCTION HEADER + F0..F8 STEPPER */}
+      <div className="px-5 pt-3.5 pb-3.5 border-b border-[#141413]/10">
+        {/* Top Row: Step-by-Step Build Mode Toggle + Restart from F0 */}
+        <div className="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-[#141413]/8">
+          <div className="flex items-center p-0.5 rounded-[5px] bg-[#EFEDE8] border border-[#141413]/8 text-[10.5px]">
+            {(
+              [
+                ['guided_free', 'Korak po korak'],
+                ['guided_strict', 'Strogi EC'],
+                ['sandbox', 'Gotovo'],
+              ] as [ConstructionMode, string][]
+            ).map(([mId, lbl]) => (
+              <button
+                key={mId}
+                type="button"
+                onClick={() => onChangeMode(mId)}
+                className={`px-2 py-1 rounded-[3px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  mode === mId
+                    ? 'porsche-primary-btn bg-[#141413] text-[#F6F5F1] font-semibold shadow-xs'
+                    : 'text-[#53524D] hover:text-[#141413]'
+                }`}
+                title={
+                  mId === 'guided_free'
+                    ? 'Gradnja korak po korak F0→F8: 3D objekt se gradi uživo dok biraš materijale'
+                    : mId === 'guided_strict'
+                      ? 'Strogi Eurokod mod: blokira iduću fazu dok ne ispraviš crvene statičke/fizikalne greške'
+                      : 'Prikaži dovršeni objekt (F8) dok slobodno mijenjaš sve faze'
+                }
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={onStartFromGround}
+            className="flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#141413]/15 hover:border-[#D4522E] text-[10.5px] font-mono font-semibold text-[#53524D] hover:text-[#D4522E] transition cursor-pointer shrink-0"
+            title="Započni gradnju od nule (F0 iskolčenje parcele)"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Od F0</span>
+          </button>
+        </div>
+
+        {/* 9-Step Interactive Construction Progress Stepper (F0 .. F8) */}
+        <div className="grid grid-cols-9 gap-1 mb-3">
+          {PHASES.map((ph) => {
+            const status = getPhaseStepStatus(ph.id, activePhase, mode, firstBlockingErrorPhase);
+            const phHasError = allChecks.some((c) => c.phase === ph.id && c.status === 'error');
+            const phHasWarn = allChecks.some((c) => c.phase === ph.id && c.status === 'warning');
+            const isLocked = status === 'locked';
+            const isDone = status === 'completed';
+            const isActive = status === 'active';
+
+            return (
+              <button
+                key={ph.id}
+                type="button"
+                disabled={isLocked}
+                onClick={() => onChangePhase(ph.id)}
+                title={`${ph.code}: ${ph.title}${isLocked ? ' (zaključano — riješi grešku u prethodnoj fazi)' : ''}`}
+                className={`relative flex flex-col items-center justify-center py-1.5 rounded-[5px] border transition ${
+                  isLocked
+                    ? 'border-[#141413]/8 bg-[#EFEDE8]/40 text-[#87857E] opacity-45 cursor-not-allowed'
+                    : isActive
+                      ? 'border-[#D4522E] bg-[#D4522E]/16 text-[#141413] font-bold ring-1 ring-[#D4522E]/40 cursor-pointer'
+                      : isDone
+                        ? 'border-[#1B6B40]/35 bg-[#1B6B40]/10 text-[#141413] hover:border-[#D4522E] cursor-pointer'
+                        : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/35 cursor-pointer'
+                }`}
+              >
+                <span className="font-mono text-[10px] leading-none flex items-center gap-0.5">
+                  {isLocked ? (
+                    <Lock className="w-2.5 h-2.5" />
+                  ) : isDone && isStepByStep ? (
+                    <Check className="w-2.5 h-2.5 text-[#1B6B40] stroke-[3]" />
+                  ) : null}
+                  <span>{ph.code}</span>
+                </span>
+                {(phHasError || phHasWarn) && (
+                  <span
+                    className={`absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ${
+                      phHasError ? 'bg-[#B42318]' : 'bg-[#D97706]'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Step Title + Eurocode Badge */}
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#7A7972] font-semibold">
-            Konfiguracija objekta · F0{currentPhaseInfo.id}
+          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#D4522E] font-semibold flex items-center gap-1.5">
+            <Hammer className="w-3 h-3" />
+            <span>
+              {isStepByStep
+                ? `Korak 0${currentPhaseInfo.id} / 08 · Gradnja uživo`
+                : `Faza 0${currentPhaseInfo.id} / 08 · Gotov pregled`}
+            </span>
           </span>
           {currentPhaseIssues.length === 0 ? (
             <span className="px-2 py-0.5 rounded-[3px] bg-[#1B6B40]/15 text-[10px] font-mono uppercase tracking-[0.08em] text-[#1B6B40] font-semibold">
@@ -155,56 +268,30 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
           )}
         </div>
 
-        <h2 className="mt-1.5 font-display text-[17px] font-semibold tracking-[0.01em] text-[#141413] leading-snug">
+        <h2 className="mt-1 font-display text-[17px] font-semibold tracking-[0.01em] text-[#141413] leading-snug">
           {currentPhaseInfo.title}
         </h2>
+        <p className="mt-0.5 text-[11px] text-[#6B6A64] leading-snug">{stepMeta.whatIsBuilt}</p>
 
-        {/* Compact Sub-Phase Pills for Full F0..F8 Engineering Control Inside Porsche Categories */}
-        {activePhase >= 1 && activePhase <= 4 && (
-          <div className="mt-3 grid grid-cols-4 gap-1">
-            {[
-              [1, 'Temelji'],
-              [2, 'Hidro'],
-              [3, 'Zidovi'],
-              [4, 'Ploče'],
-            ].map(([pid, lbl]) => (
-              <button
-                key={pid as number}
-                type="button"
-                onClick={() => onChangePhase(pid as number)}
-                className={`py-1 px-1.5 rounded-[4px] text-[10.5px] font-medium transition cursor-pointer border ${
-                  activePhase === pid
-                    ? 'border-[#D4522E] bg-[#D4522E]/15 text-[#141413] font-semibold'
-                    : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/30'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+        {/* Live Step Cost & Built Progress Strip */}
+        <div className="mt-2.5 px-3 py-2 rounded-[6px] bg-[#F6F5F1] border border-[#141413]/10 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[9.5px] font-mono uppercase tracking-[0.08em] text-[#7A7972]">
+              Trošak faze {stepMeta.code} ({stepMeta.costSharePct}%)
+            </div>
+            <div className="font-mono text-[13px] font-bold text-[#141413]">
+              {stepMeta.phaseCostEur.toLocaleString('hr-HR')} €
+            </div>
           </div>
-        )}
-        {activePhase >= 5 && activePhase <= 7 && (
-          <div className="mt-3 grid grid-cols-3 gap-1.5">
-            {[
-              [5, 'Krov & Pokrov'],
-              [6, 'Stolarija'],
-              [7, 'Fasada & Stil'],
-            ].map(([pid, lbl]) => (
-              <button
-                key={pid as number}
-                type="button"
-                onClick={() => onChangePhase(pid as number)}
-                className={`py-1 px-2 rounded-[4px] text-[10.5px] font-medium transition cursor-pointer border ${
-                  activePhase === pid
-                    ? 'border-[#D4522E] bg-[#D4522E]/15 text-[#141413] font-semibold'
-                    : 'border-[#141413]/12 text-[#53524D] hover:border-[#141413]/30'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
+          <div className="text-right">
+            <div className="text-[9.5px] font-mono uppercase tracking-[0.08em] text-[#7A7972]">
+              Izgrađeno F0–{stepMeta.code}
+            </div>
+            <div className="font-mono text-[12px] font-semibold text-[#D4522E]">
+              {stepMeta.cumulativeCostEur.toLocaleString('hr-HR')} €
+            </div>
           </div>
-        )}
+        </div>
 
         {/* Contextual Validation Strip — ONLY rendered when an actual issue exists */}
         {currentPhaseIssues.length > 0 && (
@@ -1900,34 +1987,39 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
         )}
       </div>
 
-      {/* STICKY PORSCHE CONFIGURATOR FOOTER */}
-      <div className="px-6 py-3.5 border-t border-[#141413]/10 bg-[#FCFBF8] flex items-center justify-between gap-3">
+      {/* STICKY PORSCHE STEP-BY-STEP CONSTRUCTION FOOTER */}
+      <div className="px-5 py-3.5 border-t border-[#141413]/10 bg-[#FCFBF8] flex items-center justify-between gap-2.5">
         <button
           disabled={activePhase === 0}
           onClick={() => onChangePhase(activePhase - 1)}
-          className="flex items-center gap-1.5 text-xs font-medium text-[#53524D] hover:text-[#141413] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition"
+          className="flex items-center gap-1.5 text-xs font-medium text-[#53524D] hover:text-[#141413] disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition shrink-0"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Prethodna
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>{activePhase > 0 ? `F${activePhase - 1}` : 'Prethodna'}</span>
         </button>
 
         {activePhase < 8 ? (
           <button
             disabled={!canAdvance}
             onClick={() => onChangePhase(activePhase + 1)}
-            className={`px-4 py-2 rounded-[5px] text-xs font-display font-semibold uppercase tracking-[0.05em] flex items-center gap-2 transition ${
+            className={`px-3.5 py-2 rounded-[6px] text-[11.5px] font-display font-semibold tracking-[0.02em] flex items-center gap-1.5 transition truncate ${
               canAdvance
-                ? 'porsche-primary-btn bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] cursor-pointer'
+                ? isStepByStep
+                  ? 'bg-[#D4522E] hover:bg-[#B8421E] text-white cursor-pointer shadow-sm'
+                  : 'porsche-primary-btn bg-[#141413] hover:bg-[#2b2a28] text-[#F6F5F1] cursor-pointer'
                 : 'bg-[#B42318]/10 text-[#B42318] border border-[#B42318]/30 cursor-not-allowed'
             }`}
           >
             {canAdvance ? (
               <>
-                <span>Nastavi na F{activePhase + 1}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <span className="truncate">
+                  {isStepByStep ? stepMeta.nextActionLabel : `Nastavi na F${activePhase + 1}`}
+                </span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </>
             ) : (
               <>
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   Riješi {currentPhaseErrors.length} {pluralError(currentPhaseErrors.length)} u F{activePhase}
                 </span>
@@ -1935,9 +2027,15 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
             )}
           </button>
         ) : (
-          <span className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#1B6B40] font-semibold">
-            Sve faze dovršene
-          </span>
+          <button
+            type="button"
+            onClick={onOpenInvestor}
+            className="px-3.5 py-2 rounded-[6px] bg-[#1B6B40] hover:bg-[#155733] text-white text-[11.5px] font-display font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-sm"
+          >
+            <Check className="w-3.5 h-3.5 stroke-[2.6]" />
+            <span>Objekt gotov · Elaborat</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         )}
       </div>
     </div>
