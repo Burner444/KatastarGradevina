@@ -107,6 +107,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
     makeMat,
     tagPickable,
     addRebarRod,
+    registerPhaseAnim,
     livePatchTargets,
   } = ctx;
 
@@ -162,6 +163,9 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
 
     // --- PHASE 3: MASONRY WALLS, SERKLAŽI, INTERNAL WALLS & COLUMNS ---
     if (visiblePhase >= 3) {
+      if (visiblePhase === 3) {
+        registerPhaseAnim(3, fGroup, 'scaleY');
+      }
       for (const sm of sidesMeta) {
         const ops = getSideOpenings(sm.side, f);
         // Flip horizontal offset on back/west sides so 2D floorplan matches 3D orientation!
@@ -270,6 +274,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             insMesh.castShadow = true;
             insMesh.receiveShadow = true;
             fGroup.add(insMesh);
+            registerPhaseAnim(7, insMesh, 'rise');
             tagPickable(insMesh, 'facade', {
               targetId: sm.side,
               instanceKey: `facade-${sm.side}-f${f}`,
@@ -295,6 +300,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
           finMesh.castShadow = true;
           finMesh.receiveShadow = true;
           fGroup.add(finMesh);
+          registerPhaseAnim(7, finMesh, 'rise');
           tagPickable(finMesh, 'facade', {
             targetId: sm.side,
             instanceKey: `facade-${sm.side}-f${f}`,
@@ -316,6 +322,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             );
             plMesh.rotation.y = sm.rotY;
             fGroup.add(plMesh);
+            registerPhaseAnim(7, plMesh, 'rise');
             tagPickable(plMesh, 'facade', {
               targetId: sm.side,
               instanceKey: `facade-${sm.side}-f0`,
@@ -387,6 +394,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
             );
             groupHolder.add(hitBox);
             fGroup.add(groupHolder);
+            registerPhaseAnim(6, groupHolder, 'drop');
             tagPickable(hitBox, 'window', {
               targetId: op.raw.id,
               instanceKey: `${op.raw.id}@f${f}`,
@@ -585,6 +593,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
       slabMesh.castShadow = true;
       slabMesh.receiveShadow = true;
       fGroup.add(slabMesh);
+      registerPhaseAnim(4, slabMesh, 'drop');
       ceilBucket.push(slabMesh);
       tagPickable(slabMesh, 'slab');
 
@@ -595,6 +604,7 @@ export function buildFloorsAndFacade(ctx: SceneBuildContext): void {
         const balSpan =
           balSide === 'east' || balSide === 'west' ? L * 0.62 : W * 0.62;
         const balGroup = new THREE.Group();
+        registerPhaseAnim(4, balGroup, 'drop');
 
         const balDeck = new THREE.Mesh(
           trackGeom(new THREE.BoxGeometry(balSpan, 0.2, balDepth)),
@@ -1838,6 +1848,7 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     trackMat,
     makeMat,
     tagPickable,
+    registerPhaseAnim,
   } = ctx;
 
   // =========================================================================
@@ -2077,6 +2088,7 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     }
 
     buildingRig.add(stoneGroup);
+    registerPhaseAnim(7, stoneGroup, 'rise');
     tagPickable(stoneGroup, 'facade');
   }
 
@@ -2128,6 +2140,7 @@ export function buildGarageWingAndChimney(ctx: SceneBuildContext): void {
     const steelCapMat = makeMat({ color: '#b5bcc4', metalness: 0.85, roughness: 0.22 });
 
     const chimneyGroup = new THREE.Group();
+    registerPhaseAnim(5, chimneyGroup, 'drop');
 
     // Exterior visible chimney shaft rising cleanly through roof
     const shaftStart = Math.max(0.1, eaveY - 0.5);

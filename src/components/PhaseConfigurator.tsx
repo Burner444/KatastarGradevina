@@ -15,6 +15,7 @@ import {
   Scale,
   Sun,
 } from 'lucide-react';
+import { MaterialCompareCard } from './MaterialCompareCard';
 import { MaterialSwatchThumb, type SwatchVisualKind } from './MaterialSwatchThumb';
 import { computeGupParcelMetrics, getCompassDirectionHr } from '../engine/geolocation';
 import { getDefaultMultiUnitConfig } from '../engine/investor';
@@ -292,6 +293,13 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Fast A vs. B Material Comparison Card on Active Step (F1..F8) */}
+        <MaterialCompareCard
+          config={config}
+          activePhase={activePhase}
+          onApplyPatch={onUpdateConfig}
+        />
 
         {/* Contextual Validation Strip — ONLY rendered when an actual issue exists */}
         {currentPhaseIssues.length > 0 && (

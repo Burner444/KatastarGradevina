@@ -44,6 +44,16 @@ export interface RebarTransformEntry {
   rot?: THREE.Euler;
 }
 
+export type PhaseAnimStyle = 'rise' | 'drop' | 'scaleY';
+
+export interface PhaseAnimEntry {
+  phase: number;
+  object: THREE.Object3D;
+  style: PhaseAnimStyle;
+  baseY: number;
+  baseScaleY: number;
+}
+
 export interface SceneBuildContext {
   config: BuildingConfig;
   structural: StructuralReport;
@@ -69,6 +79,7 @@ export interface SceneBuildContext {
   joineryDisposers: Array<() => void>;
   companionDisposers: Array<() => void>;
   rebarTransforms: RebarTransformEntry[];
+  phaseAnimEntries: PhaseAnimEntry[];
   livePatchTargets: LiveVisualPatchTargets;
 
   // Mode flags
@@ -147,6 +158,7 @@ export interface SceneBuildContext {
     },
   ) => void;
   addRebarRod: (x: number, y: number, z: number, sx: number, sy: number, sz: number) => void;
+  registerPhaseAnim: (phase: number, object: THREE.Object3D, style?: PhaseAnimStyle) => void;
 }
 
 /** Computes terrain surface elevation Y(x, z) — uses real DEM heightmap when siteLocation is set */

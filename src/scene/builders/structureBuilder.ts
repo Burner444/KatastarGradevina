@@ -28,6 +28,7 @@ export function buildFoundationsAndWaterproofing(ctx: SceneBuildContext): void {
     makeMat,
     tagPickable,
     addRebarRod,
+    registerPhaseAnim,
   } = ctx;
 
   // =========================================================================
@@ -39,6 +40,7 @@ export function buildFoundationsAndWaterproofing(ctx: SceneBuildContext): void {
   if (visiblePhase >= 1) {
     const fGroup = new THREE.Group();
     buildingRig.add(fGroup);
+    registerPhaseAnim(1, fGroup, 'rise');
 
     // Gravel bed 30cm
     const gravelMesh = new THREE.Mesh(
@@ -247,6 +249,7 @@ export function buildFoundationsAndWaterproofing(ctx: SceneBuildContext): void {
   if (visiblePhase >= 2) {
     const wpGroup = new THREE.Group();
     buildingRig.add(wpGroup);
+    registerPhaseAnim(2, wpGroup, 'drop');
 
     // Waterproofing membrane layer
     const wpMesh = new THREE.Mesh(
@@ -309,6 +312,7 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
     trackGeom,
     makeMat,
     tagPickable,
+    registerPhaseAnim,
   } = ctx;
 
   // =========================================================================
@@ -317,6 +321,9 @@ export function buildRoofSection(ctx: SceneBuildContext): void {
   
   roofGroup.position.y = eaveY;
   buildingRig.add(roofGroup);
+  if (visiblePhase >= 5) {
+    registerPhaseAnim(5, roofGroup, 'drop');
+  }
 
   
   

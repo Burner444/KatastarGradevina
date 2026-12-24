@@ -26,6 +26,8 @@ import { buildComplexCompanions, buildMultiUnitArchitecture } from './builders/m
 import {
   terrainElevationAt,
   type MakeMatOptions,
+  type PhaseAnimEntry,
+  type PhaseAnimStyle,
   type RebarTransformEntry,
   type SceneBuildContext,
 } from './builders/sceneContext';
@@ -83,6 +85,8 @@ export interface BuiltSceneHandles {
   livePatchTargets: LiveVisualPatchTargets;
   /** Live 3D architectural dimension lines group (toggled in 0 ms via Kote switch!) */
   dimensionsGroup?: THREE.Group;
+  /** Per-phase 3D object registry for smooth step-by-step rise/drop/grow animations */
+  phaseAnimEntries: PhaseAnimEntry[];
   dispose: () => void;
 }
 
@@ -121,6 +125,20 @@ export function buildBuildingScene(
   const joineryDisposers: Array<() => void> = [];
   const companionDisposers: Array<() => void> = [];
   const rebarTransforms: RebarTransformEntry[] = [];
+  const phaseAnimEntries: PhaseAnimEntry[] = [];
+  const registerPhaseAnim = (
+    phase: number,
+    object: THREE.Object3D,
+    style: PhaseAnimStyle = 'rise',
+  ) => {
+    phaseAnimEntries.push({
+      phase,
+      object,
+      style,
+      baseY: object.position.y,
+      baseScaleY: object.scale.y,
+    });
+  };
   const livePatchTargets: LiveVisualPatchTargets = {
     facadeFinishMat: null as unknown as THREE.MeshStandardMaterial,
     windowFrameMat: null as unknown as THREE.MeshStandardMaterial,
@@ -514,6 +532,7 @@ export function buildBuildingScene(
     joineryDisposers,
     companionDisposers,
     rebarTransforms,
+    phaseAnimEntries,
     livePatchTargets,
     isXray,
     isThermal,
@@ -570,6 +589,7 @@ export function buildBuildingScene(
     makeMat,
     tagPickable,
     addRebarRod,
+    registerPhaseAnim,
   };
 
   // 1. Terrain, excavation pit, satellite orthophoto, Adriatic Sea & OSM/DGU neighbors
@@ -672,6 +692,7 @@ export function buildBuildingScene(
     totalHeightM,
     livePatchTargets,
     dimensionsGroup,
+    phaseAnimEntries,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

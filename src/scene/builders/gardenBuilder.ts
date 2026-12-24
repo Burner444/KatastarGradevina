@@ -49,6 +49,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
     trackMat,
     makeMat,
     tagPickable,
+    registerPhaseAnim,
     livePatchTargets,
   } = ctx;
 
@@ -107,6 +108,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       hpGroup.add(fanGrille);
 
       buildingRig.add(hpGroup);
+      registerPhaseAnim(8, hpGroup, 'rise');
       tagPickable(hpGroup, 'hvac');
     }
 
@@ -127,6 +129,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
     patioDeck.receiveShadow = true;
     patioDeck.castShadow = true;
     buildingRig.add(patioDeck);
+    registerPhaseAnim(8, patioDeck, 'rise');
 
     const patioBase = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(W * 0.74, patioPlinthH, 2.62)),
@@ -716,6 +719,7 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       }
 
       buildingRig.add(poolGroup);
+      registerPhaseAnim(8, poolGroup, 'rise');
       tagPickable(poolGroup, 'pool', {
         targetId: 'pool',
         highlightRoot: poolGroup,
@@ -1091,6 +1095,9 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
       livePatchTargets,
     );
     root.add(envGroup);
+    if (visiblePhase >= 8) {
+      registerPhaseAnim(8, envGroup, 'rise');
+    }
   }
 }
 

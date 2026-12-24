@@ -163,3 +163,92 @@ export function getStepBuildMeta(
     nextActionLabel,
   };
 }
+
+export interface PhaseCameraPose {
+  pos: [number, number, number];
+  target: [number, number, number];
+  label: string;
+}
+
+/**
+ * Computes an architectural camera framing tailored to each construction phase F0..F8:
+ * - F0: high overview of the staked parcel & footprint
+ * - F1/F2: low dramatic angle close to ground showing foundations, B500B rebar, waterproofing & XPS
+ * - F3/F4: crisp 3/4 structural angle showing walls, tie-columns & slabs
+ * - F5: elevated bird's-eye angle showing roof rafters, covering, Velux & solar PV
+ * - F6: closer South-East elevation framing windows, sliding glass walls & shutters
+ * - F7: hero architectural 3/4 view showcasing ETICS facade render & Benkovac stone
+ * - F8: wide Porsche hero showcase framing the finished villa, pool, pergola, SUV & garden
+ */
+export function getPhaseCameraPose(
+  phaseId: number,
+  config: BuildingConfig,
+): PhaseCameraPose {
+  const id = Math.max(0, Math.min(8, Math.round(phaseId)));
+  const span = Math.max(10, config.widthM, config.lengthM);
+  const storyStep = config.floorHeightM + config.slabThicknessMm / 1000;
+  const totalH = config.floors * storyStep + (config.roofShape === 'flat' ? 0.6 : 2.6);
+  const ox = config.buildingOffsetX ?? 0;
+  const oz = config.buildingOffsetZ ?? 0;
+
+  switch (id) {
+    case 0:
+      return {
+        pos: [ox + span * 1.45, span * 1.32, oz + span * 1.42],
+        target: [ox, 0.3, oz],
+        label: 'Pregled parcele i iskolčenja',
+      };
+    case 1:
+      return {
+        pos: [ox + span * 1.15, Math.max(4.4, span * 0.42), oz + span * 1.25],
+        target: [ox, config.hasBasement ? -0.6 : 0.25, oz],
+        label: 'Niski kut · Temelji i B500B armatura',
+      };
+    case 2:
+      return {
+        pos: [ox + span * 1.05, Math.max(4.2, span * 0.38), oz + span * 1.15],
+        target: [ox, 0.35, oz],
+        label: 'Sokl · Hidroizolacija i XPS',
+      };
+    case 3:
+      return {
+        pos: [ox + span * 1.38, totalH * 0.85 + 3.2, oz + span * 1.42],
+        target: [ox, totalH * 0.38, oz],
+        label: 'Konstrukcija · Zidanje i serklaži',
+      };
+    case 4:
+      return {
+        pos: [ox + span * 1.42, totalH * 1.12 + 3.6, oz + span * 1.38],
+        target: [ox, totalH * 0.48, oz],
+        label: 'Međukatne ploče i balkoni',
+      };
+    case 5:
+      return {
+        pos: [ox + span * 1.36, totalH + span * 0.96, oz + span * 1.3],
+        target: [ox, totalH * 0.72, oz],
+        label: 'Ptičji kut · Krovna građa, pokrov i solar',
+      };
+    case 6:
+      return {
+        pos: [ox + span * 0.92, totalH * 0.68 + 2.4, oz + span * 1.56],
+        target: [ox, totalH * 0.44, oz + config.lengthM * 0.25],
+        label: 'Južno pročelje · Stolarija i staklene stijene',
+      };
+    case 7:
+      return {
+        pos: [ox + span * 1.48, totalH * 0.92 + 3.4, oz + span * 1.55],
+        target: [ox, totalH * 0.44, oz],
+        label: 'Hero 3/4 · ETICS fasada i kamen',
+      };
+    default:
+      return {
+        pos: [
+          ox + span * (config.hasPool ? 1.72 : 1.58),
+          totalH * 0.96 + 4.4,
+          oz + span * (config.hasPool ? 1.88 : 1.68),
+        ],
+        target: [ox, totalH * 0.36, oz + (config.hasPool ? 1.6 : 0.4)],
+        label: 'Završni hero kadar · Vila, bazen i okućnica',
+      };
+  }
+}

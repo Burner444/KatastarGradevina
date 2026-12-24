@@ -42,7 +42,7 @@ import {
   X,
 } from 'lucide-react';
 import { PHASES } from '../data/materials';
-import { getStepBuildMeta } from '../engine/stepByStepBuild';
+import { getPhaseCameraPose, getStepBuildMeta } from '../engine/stepByStepBuild';
 import { getCompassDirectionHr } from '../engine/geolocation';
 import type { InvestorFeasibilityReport } from '../engine/investor';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
@@ -262,6 +262,23 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [showDimensions, setShowDimensions] = useState(false);
   const showDimensionsRef = useRef(false);
   showDimensionsRef.current = showDimensions;
+  const [autoCameraFocus, setAutoCameraFocus] = useState(true);
+  const autoCameraFocusRef = useRef(true);
+  autoCameraFocusRef.current = autoCameraFocus;
+  const prevVisiblePhaseRef = useRef<number | null>(null);
+  const phaseAnimRef = useRef<{
+    phase: number;
+    startMs: number;
+    durationMs: number;
+  } | null>(null);
+  const cameraAnimRef = useRef<{
+    startMs: number;
+    durationMs: number;
+    fromPos: THREE.Vector3;
+    toPos: THREE.Vector3;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+  } | null>(null);
   const [buildingGizmoActive, setBuildingGizmoActive] = useState(false);
   const [gizmoHovered, setGizmoHovered] = useState(false);
   const [dragHud, setDragHud] = useState<{
@@ -853,6 +870,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       requestRender(3);
     });
     controls.addEventListener('start', () => {
+      // Yield camera immediately when user grabs OrbitControls manually
+      cameraAnimRef.current = null;
       requestRender(5);
     });
     controlsRef.current = controls;
@@ -1008,7 +1027,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         animStateRef.current.joineryAnimPlaying ||
         animStateRef.current.sunCyclePlaying ||
         Boolean(controls.autoRotate) ||
-        needsSeismicDecay;
+        needsSeismicDecay ||
+        phaseAnimRef.current !== null ||
+        cameraAnimRef.current !== null;
 
       // 60 FPS frame pacer on 120Hz ProMotion MacBooks in Eko/Standard mode -> halves GPU thermals!
       if (
@@ -1178,6 +1199,44 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           for (let i = 0; i < h.joineryMixers.length; i++) {
             h.joineryMixers[i].update(dt);
           }
+        }
+      }
+
+      // Smooth 3D Phase Layer Assembly Animation (F1 rise, F2/F4/F5/F6 drop, F3 wall grow, F7/F8 rise)
+      if (phaseAnimRef.current && h) {
+        const pa = phaseAnimRef.current;
+        const rawT = Math.min(1, Math.max(0, (nowPerf - pa.startMs) / pa.durationMs));
+        const eased = 1 - Math.pow(1 - rawT, 3); // easeOutCubic
+        for (let i = 0; i < h.phaseAnimEntries.length; i++) {
+          const entry = h.phaseAnimEntries[i];
+          if (entry.phase !== pa.phase) continue;
+          if (entry.style === 'scaleY') {
+            entry.object.scale.y = Math.max(0.03, entry.baseScaleY * eased);
+          } else if (entry.style === 'drop') {
+            entry.object.position.y = entry.baseY + (1 - eased) * 1.45;
+          } else {
+            entry.object.position.y = entry.baseY - (1 - eased) * 1.05;
+          }
+        }
+        renderer.shadowMap.needsUpdate = true;
+        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 1);
+        if (rawT >= 1) {
+          phaseAnimRef.current = null;
+        }
+      }
+
+      // Smooth Smart Auto-Focus Camera Glide per Construction Phase (yields immediately on user drag!)
+      if (cameraAnimRef.current && !insp.walkthroughActive) {
+        const ca = cameraAnimRef.current;
+        const rawT = Math.min(1, Math.max(0, (nowPerf - ca.startMs) / ca.durationMs));
+        const eased =
+          rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2; // easeInOutCubic
+        camera.position.lerpVectors(ca.fromPos, ca.toPos, eased);
+        controls.target.lerpVectors(ca.fromTarget, ca.toTarget, eased);
+        controls.update();
+        dirtyFramesRef.current = Math.max(dirtyFramesRef.current, 1);
+        if (rawT >= 1) {
+          cameraAnimRef.current = null;
         }
       }
 
@@ -1428,6 +1487,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     scene.add(built.root);
     handlesRef.current = built;
+
+    // Trigger animated 3D layer assembly & smart camera focus whenever visiblePhase changes!
+    const prevPhase = prevVisiblePhaseRef.current;
+    prevVisiblePhaseRef.current = visiblePhase;
+    if (prevPhase !== null && prevPhase !== visiblePhase) {
+      if (visiblePhase > 0) {
+        const matchingEntries = built.phaseAnimEntries.filter((e) => e.phase === visiblePhase);
+        if (matchingEntries.length > 0) {
+          for (const entry of matchingEntries) {
+            if (entry.style === 'scaleY') {
+              entry.object.scale.y = 0.03;
+            } else if (entry.style === 'drop') {
+              entry.object.position.y = entry.baseY + 1.45;
+            } else {
+              entry.object.position.y = entry.baseY - 1.05;
+            }
+          }
+          phaseAnimRef.current = {
+            phase: visiblePhase,
+            startMs: performance.now(),
+            durationMs: 680,
+          };
+        }
+      } else {
+        phaseAnimRef.current = null;
+      }
+
+      if (
+        autoCameraFocusRef.current &&
+        !inspection.walkthroughActive &&
+        constructionMode !== 'sandbox' &&
+        cameraRef.current &&
+        controlsRef.current
+      ) {
+        const pose = getPhaseCameraPose(visiblePhase, cfgForBuild);
+        cameraAnimRef.current = {
+          startMs: performance.now(),
+          durationMs: 760,
+          fromPos: cameraRef.current.position.clone(),
+          toPos: new THREE.Vector3(...pose.pos),
+          fromTarget: controlsRef.current.target.clone(),
+          toTarget: new THREE.Vector3(...pose.target),
+        };
+      }
+    }
+
     setSceneRev((r) => r + 1);
     setXrayMepMetrics(built.xrayMepMetrics ?? null);
     applyDollhouseVisibility(built, dollhouseCutRef.current);
@@ -3521,6 +3626,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                         <span>Gotovo</span>
                       </span>
                     )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !autoCameraFocus;
+                        setAutoCameraFocus(next);
+                        if (next && cameraRef.current && controlsRef.current) {
+                          const pose = getPhaseCameraPose(visiblePhase, config);
+                          cameraAnimRef.current = {
+                            startMs: performance.now(),
+                            durationMs: 720,
+                            fromPos: cameraRef.current.position.clone(),
+                            toPos: new THREE.Vector3(...pose.pos),
+                            fromTarget: controlsRef.current.target.clone(),
+                            toTarget: new THREE.Vector3(...pose.target),
+                          };
+                          requestRender(6);
+                        }
+                      }}
+                      className={`px-2 py-1 rounded-[4px] border text-[10px] font-mono flex items-center gap-1 cursor-pointer transition ${
+                        autoCameraFocus
+                          ? 'border-[#D4522E]/60 bg-[#D4522E]/18 text-[#D4522E] font-semibold'
+                          : isDarkStage
+                            ? 'border-current/15 text-white/65 hover:text-white hover:bg-white/10'
+                            : 'border-current/15 text-[#53524D] hover:text-[#141413] hover:bg-[#141413]/8'
+                      }`}
+                      title={`Pametni auto-fokus kamere po fazama (${autoCameraFocus ? 'UKLJUČENO' : 'ISKLJUČENO'}) · Trenutni kadar: ${getPhaseCameraPose(visiblePhase, config).label}`}
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span className="hidden md:inline">Auto-kut</span>
+                    </button>
 
                     <button
                       type="button"
