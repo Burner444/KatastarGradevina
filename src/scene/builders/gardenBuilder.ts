@@ -54,6 +54,244 @@ export function buildGardenAndExterior(ctx: SceneBuildContext): void {
   } = ctx;
 
   // =========================================================================
+  // DALMATIAN KARST WATER & DRAINAGE 3D SYSTEM (F1/F2 Underground Excavation + F8 Finished Lids)
+  // Rainwater Cistern, SBR Bio-Purifier / Septic Tank, Karst Soakaway Pit & Parking Oil Separator
+  // =========================================================================
+  if (config.dalmatianWater?.enabled && visiblePhase >= 1 && !isThermal) {
+    const dw = config.dalmatianWater;
+    const waterGroup = new THREE.Group();
+    const showCutaway = visiblePhase <= 2 || isXray || inspection.viewMode === 'section';
+
+    const sideSign = config.hasGarage && config.garageSide === 'west' ? 1 : -1;
+    const baseSideX = sideSign * (W / 2 + facadeInsT + 2.45);
+    const elevAt = (x: number, z: number) =>
+      terrainElevationAt(x, z, config.terrainSlopeDeg, config.slopeDirection, config.siteLocation);
+
+    const matCisternTank = makeMat({
+      color: '#2563eb',
+      roughness: 0.45,
+      metalness: 0.15,
+      transparent: !showCutaway,
+      opacity: showCutaway ? 0.92 : 0.0,
+    });
+    const matWaterInner = makeMat({
+      color: '#38bdf8',
+      roughness: 0.12,
+      transparent: true,
+      opacity: 0.65,
+    });
+    const matBioTank = makeMat({
+      color: '#15803d',
+      roughness: 0.55,
+      metalness: 0.08,
+    });
+    const matSepticTank = makeMat({
+      color: '#78716c',
+      roughness: 0.85,
+    });
+    const matLidCast = makeMat({
+      color: '#2c3138',
+      roughness: 0.48,
+      metalness: 0.65,
+    });
+    const matLidGreen = makeMat({
+      color: '#1f6f43',
+      roughness: 0.55,
+      metalness: 0.12,
+    });
+    const matPipeBlue = makeMat({ color: '#0284c7', roughness: 0.4 });
+    const matPipeOrange = makeMat({ color: '#ea580c', roughness: 0.45 });
+    const matKarstGravel = makeMat({ color: '#b5afa3', roughness: 0.95 });
+
+    // 1. Underground Rainwater Cistern (Cisterna za kišnicu) + Garden Tap Pillar
+    if (dw.rainwaterCisternEnabled) {
+      const cx = baseSideX;
+      const cz = L * 0.28;
+      const gy = elevAt(cx, cz);
+      const radius = Math.max(1.05, Math.min(1.85, Math.cbrt(dw.cisternVolumeM3 / 3.4)));
+      const tankH = Math.max(1.7, Math.min(2.4, dw.cisternVolumeM3 / (Math.PI * radius * radius)));
+
+      if (showCutaway) {
+        const tank = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(radius, radius, tankH, 20)),
+          matCisternTank,
+        );
+        tank.position.set(cx, gy - tankH / 2 - 0.25, cz);
+        tank.castShadow = true;
+        waterGroup.add(tank);
+
+        const waterVol = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(radius * 0.88, radius * 0.88, tankH * 0.68, 16)),
+          matWaterInner,
+        );
+        waterVol.position.set(cx, gy - tankH / 2 - 0.35, cz);
+        waterGroup.add(waterVol);
+
+        // Downspout feeder pipe from house corner into cistern
+        const houseX = sideSign * (W / 2 + facadeInsT + 0.08);
+        const pipeLen = Math.abs(cx - houseX);
+        const pipe = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.06, 0.06, pipeLen, 10)),
+          matPipeBlue,
+        );
+        pipe.rotation.z = Math.PI / 2;
+        pipe.position.set((cx + houseX) / 2, gy - 0.28, cz);
+        waterGroup.add(pipe);
+      }
+
+      // Surface inspection riser + heavy cast-iron manhole lid + blue garden irrigation tap
+      const collar = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.42, 0.46, 0.35, 16)),
+        matConcrete,
+      );
+      collar.position.set(cx, gy - 0.06, cz);
+      collar.receiveShadow = true;
+      waterGroup.add(collar);
+
+      const lid = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 16)),
+        matLidCast,
+      );
+      lid.position.set(cx, gy + 0.13, cz);
+      lid.castShadow = true;
+      waterGroup.add(lid);
+
+      if (visiblePhase >= 8) {
+        // Stone/metal garden water tap pillar for olive/garden irrigation
+        const tapPost = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.14, 0.72, 0.14)),
+          matPlinth,
+        );
+        tapPost.position.set(cx + sideSign * 0.58, gy + 0.36, cz);
+        tapPost.castShadow = true;
+        waterGroup.add(tapPost);
+
+        const tapSpout = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.16, 0.05, 0.05)),
+          makeMat({ color: '#b48a4e', metalness: 0.8, roughness: 0.28 }),
+        );
+        tapSpout.position.set(cx + sideSign * 0.58 - sideSign * 0.1, gy + 0.62, cz);
+        waterGroup.add(tapSpout);
+      }
+    }
+
+    // 2. Biological SBR Purifier or Watertight RC Septic Tank (Bio-pročistač / Sabirna jama)
+    if (dw.wastewaterSystem !== 'public_sewer') {
+      const bx = baseSideX;
+      const bz = -L * 0.22;
+      const gy = elevAt(bx, bz);
+      const isBio = dw.wastewaterSystem === 'bio_purifier';
+      const r = isBio ? 0.95 + Math.min(0.45, dw.bioPurifierCapacityEs * 0.03) : 1.35;
+      const h = isBio ? 1.95 : 2.1;
+
+      if (showCutaway) {
+        const tank = new THREE.Mesh(
+          isBio
+            ? trackGeom(new THREE.CylinderGeometry(r, r * 0.95, h, 18))
+            : trackGeom(new THREE.BoxGeometry(r * 2.1, h, r * 1.6)),
+          isBio ? matBioTank : matSepticTank,
+        );
+        tank.position.set(bx, gy - h / 2 - 0.25, bz);
+        tank.castShadow = true;
+        waterGroup.add(tank);
+
+        // Orange KG DN160 sewage pipe from house
+        const houseX = sideSign * (W / 2 + facadeInsT + 0.08);
+        const pipeLen = Math.abs(bx - houseX);
+        const sewerPipe = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.08, 0.08, pipeLen, 10)),
+          matPipeOrange,
+        );
+        sewerPipe.rotation.z = Math.PI / 2;
+        sewerPipe.position.set((bx + houseX) / 2, gy - 0.45, bz);
+        waterGroup.add(sewerPipe);
+      }
+
+      // Surface green SBR dome lid (or RC manhole) + subtle air vent pipe
+      const lid = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.38, 0.42, 0.1, 16)),
+        isBio ? matLidGreen : matLidCast,
+      );
+      lid.position.set(bx, gy + 0.05, bz);
+      lid.castShadow = true;
+      waterGroup.add(lid);
+
+      if (isBio) {
+        const vent = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.045, 0.045, 0.48, 10)),
+          matLidGreen,
+        );
+        vent.position.set(bx + sideSign * 0.48, gy + 0.24, bz);
+        waterGroup.add(vent);
+      }
+    }
+
+    // 3. Karst Soakaway Pit (Upojna jama u kršu za oborinske vode)
+    if (dw.soakawayPitEnabled) {
+      const sx = baseSideX + sideSign * 1.45;
+      const sz = L * 0.48;
+      const gy = elevAt(sx, sz);
+
+      if (showCutaway) {
+        const gravelBed = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(2.0, 1.35, 1.8)),
+          matKarstGravel,
+        );
+        gravelBed.position.set(sx, gy - 0.92, sz);
+        waterGroup.add(gravelBed);
+      }
+
+      const pitLid = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.55, 0.07, 0.55)),
+        matLidCast,
+      );
+      pitLid.position.set(sx, gy + 0.04, sz);
+      pitLid.castShadow = true;
+      waterGroup.add(pitLid);
+    }
+
+    // 4. Parking Oil & Grease Separator (Separator ulja HRN EN 858 uz sjeverni prilaz)
+    if (dw.oilSeparatorEnabled) {
+      const ox = config.hasGarage
+        ? config.garageSide === 'west'
+          ? -(W / 2 + 1.8)
+          : W / 2 + 1.8
+        : 0;
+      const oz = -(L / 2 + facadeInsT + 4.4);
+      const gy = elevAt(ox, oz);
+
+      if (showCutaway) {
+        const sepBody = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.65, 0.65, 1.45, 16)),
+          makeMat({ color: '#d97706', roughness: 0.45 }),
+        );
+        sepBody.position.set(ox, gy - 0.9, oz);
+        waterGroup.add(sepBody);
+      }
+
+      // Linear parking drainage channel grating + heavy-duty cast lid
+      const channel = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(3.2, 0.04, 0.16)),
+        matLidCast,
+      );
+      channel.position.set(ox, gy + 0.08, oz + 0.55);
+      waterGroup.add(channel);
+
+      const sepLid = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 14)),
+        matLidCast,
+      );
+      sepLid.position.set(ox, gy + 0.09, oz);
+      waterGroup.add(sepLid);
+    }
+
+    buildingRig.add(waterGroup);
+    if (visiblePhase === 1 || visiblePhase === 2) {
+      registerPhaseAnim(visiblePhase, waterGroup, 'rise');
+    }
+  }
+
+  // =========================================================================
   // 8. EXTERIOR HVAC HEAT PUMP UNIT & ENTRANCE PAVING
   // =========================================================================
   if (visiblePhase >= 8) {

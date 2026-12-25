@@ -5,6 +5,7 @@ import {
   Building2,
   Check,
   ChevronDown,
+  Droplets,
   Grid,
   Hammer,
   Layers,
@@ -12,6 +13,7 @@ import {
   MapPin,
   Mountain,
   RotateCcw,
+  Ruler,
   Scale,
   Sun,
 } from 'lucide-react';
@@ -116,6 +118,8 @@ interface PhaseConfiguratorProps {
   onOpenInvestor?: () => void;
   onOpenSolarRoi?: () => void;
   onOpenCutAndFill?: () => void;
+  onOpenTechnicalDrawings?: () => void;
+  onOpenDalmatianWater?: () => void;
 }
 
 export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
@@ -136,6 +140,8 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
   onOpenInvestor,
   onOpenSolarRoi,
   onOpenCutAndFill,
+  onOpenTechnicalDrawings,
+  onOpenDalmatianWater,
 }) => {
   const currentPhaseInfo = PHASES[activePhase];
   const phaseChecks = allChecks.filter((c) => c.phase === activePhase);
@@ -1153,6 +1159,36 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 </div>
               </div>
             </SpecGroup>
+
+            {onOpenDalmatianWater && (
+              <div className="p-3.5 rounded-[6px] bg-[#F6F5F1] border border-[#0284c7]/30 space-y-2">
+                <div className="flex items-start gap-2">
+                  <Droplets className="w-4 h-4 text-[#0284c7] shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-semibold text-[#141413]">
+                      Dalmatinska voda &amp; odvodnja u kršu
+                    </div>
+                    <div className="text-[10.5px] text-[#53524D]">
+                      {config.dalmatianWater?.enabled
+                        ? `Aktivno: ${config.dalmatianWater.rainwaterCisternEnabled ? `Cisterna ${config.dalmatianWater.cisternVolumeM3} m³ · ` : ''}${config.dalmatianWater.wastewaterSystem === 'bio_purifier' ? `Bio-pročistač ${config.dalmatianWater.bioPurifierCapacityEs} ES` : config.dalmatianWater.wastewaterSystem === 'septic_tank' ? 'AB sabirna jama' : 'Javna mreža'}`
+                        : 'Cisterna za kišnicu, bio-pročistač SBR, upojna jama & iskop u kamenu'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenDalmatianWater}
+                  className="w-full py-1.5 px-3 rounded-[4px] bg-[#0284c7] hover:bg-[#0369a1] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <Droplets className="w-3.5 h-3.5" />
+                  <span>
+                    {config.dalmatianWater?.enabled
+                      ? 'Uredi cisternu i odvodnju (8)'
+                      : 'Konfiguriraj cisternu i odvodnju (8)'}
+                  </span>
+                </button>
+              </div>
+            )}
           </>
         )}
 
@@ -1205,6 +1241,22 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                 />
               </div>
             </SpecGroup>
+
+            {onOpenDalmatianWater && (
+              <button
+                type="button"
+                onClick={onOpenDalmatianWater}
+                className="w-full py-2 px-3 rounded-[5px] border border-[#0284c7]/35 bg-[#0284c7]/10 hover:bg-[#0284c7]/18 text-[#141413] text-[11px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition"
+              >
+                <span className="flex items-center gap-2">
+                  <Droplets className="w-3.5 h-3.5 text-[#0284c7]" />
+                  <span>Cisterna za kišnicu, Bio-pročistač &amp; Upojna jama</span>
+                </span>
+                <span className="font-mono text-[10px] text-[#0284c7]">
+                  {config.dalmatianWater?.enabled ? 'AKTIVNO' : 'OTVORI'}
+                </span>
+              </button>
+            )}
           </>
         )}
 
@@ -1990,6 +2042,43 @@ export const PhaseConfigurator: React.FC<PhaseConfiguratorProps> = ({
                   </span>
                 </button>
               </div>
+            )}
+
+            {onOpenDalmatianWater && (
+              <div className="p-3.5 rounded-[6px] bg-[#F6F5F1] border border-[#0284c7]/30 space-y-2">
+                <div className="flex items-start gap-2">
+                  <Droplets className="w-4 h-4 text-[#0284c7] shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-semibold text-[#141413]">
+                      Dalmatinski modul vode i odvodnje
+                    </div>
+                    <div className="text-[10.5px] text-[#53524D]">
+                      {config.dalmatianWater?.enabled
+                        ? `Aktivno u 3D & BOM · ${config.dalmatianWater.cisternVolumeM3} m³ cisterna · ${config.dalmatianWater.bioPurifierCapacityEs} ES`
+                        : 'Cisterna za navodnjavanje maslina, bio-pročistač SBR, upojna jama i separator'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenDalmatianWater}
+                  className="w-full py-2 px-3 rounded-[4px] bg-[#0284c7] hover:bg-[#0369a1] text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <Droplets className="w-3.5 h-3.5" />
+                  <span>Otvori Dalmatinsku odvodnju i cisternu (8)</span>
+                </button>
+              </div>
+            )}
+
+            {onOpenTechnicalDrawings && (
+              <button
+                type="button"
+                onClick={onOpenTechnicalDrawings}
+                className="w-full py-2.5 px-3 rounded-[5px] border border-[#D4522E]/40 bg-[#D4522E]/10 hover:bg-[#D4522E]/18 text-[#141413] text-xs font-display font-semibold flex items-center justify-center gap-2 cursor-pointer transition"
+              >
+                <Ruler className="w-4 h-4 text-[#D4522E]" />
+                <span>2D Tehnički nacrti 1:100 (PDF / DXF / SVG)</span>
+              </button>
             )}
           </>
         )}

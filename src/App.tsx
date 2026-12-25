@@ -10,6 +10,7 @@ import {
   Camera,
   ChevronDown,
   ClipboardCheck,
+  Droplets,
   FileText,
   Film,
   FolderOpen,
@@ -22,6 +23,7 @@ import {
   PanelLeft,
   Radar,
   Redo2,
+  Ruler,
   Scale,
   Scissors,
   Search,
@@ -117,6 +119,14 @@ const SiteLocationModal = lazy(() =>
 );
 const SolarRoiModal = lazy(() =>
   import('./components/SolarRoiModal').then((m) => ({ default: m.SolarRoiModal })),
+);
+const DalmatianWaterModal = lazy(() =>
+  import('./components/DalmatianWaterModal').then((m) => ({ default: m.DalmatianWaterModal })),
+);
+const TechnicalDrawingsModal = lazy(() =>
+  import('./components/TechnicalDrawingsModal').then((m) => ({
+    default: m.TechnicalDrawingsModal,
+  })),
 );
 const TenderModal = lazy(() =>
   import('./components/TenderModal').then((m) => ({ default: m.TenderModal })),
@@ -270,6 +280,8 @@ export function App() {
   }>({ open: false, initialAssembly: 'wall' });
   const [showProjects, setShowProjects] = useState(false);
   const [showInteriorConfig, setShowInteriorConfig] = useState(false);
+  const [showTechnicalDrawings, setShowTechnicalDrawings] = useState(false);
+  const [showDalmatianWater, setShowDalmatianWater] = useState(false);
   const [sharedBanner, setSharedBanner] = useState<{
     projectName: string;
     senderNote?: string;
@@ -852,6 +864,8 @@ export function App() {
         else if (showCashflow) setShowCashflow(false);
         else if (showProjects) setShowProjects(false);
         else if (showInteriorConfig) setShowInteriorConfig(false);
+        else if (showTechnicalDrawings) setShowTechnicalDrawings(false);
+        else if (showDalmatianWater) setShowDalmatianWater(false);
         else if (showSiteMap) setShowSiteMap(false);
         else if (showFloorplan) setShowFloorplan(false);
         else if (inspectorOpen) setInspectorOpen(false);
@@ -878,6 +892,14 @@ export function App() {
 
       if (e.key === '6') {
         setShowInteriorConfig((v) => !v);
+        return;
+      }
+      if (e.key === '7') {
+        setShowTechnicalDrawings((v) => !v);
+        return;
+      }
+      if (e.key === '8') {
+        setShowDalmatianWater((v) => !v);
         return;
       }
 
@@ -1337,6 +1359,18 @@ export function App() {
                         onClick: () => setShowInteriorConfig(true),
                       },
                       {
+                        label: '2D Tehnički nacrti (PDF / DXF / SVG)',
+                        key: '7',
+                        icon: <Ruler className="w-3.5 h-3.5 text-[#D4522E]" />,
+                        onClick: () => setShowTechnicalDrawings(true),
+                      },
+                      {
+                        label: 'Dalmatinska voda, Cisterna & Bio-jama',
+                        key: '8',
+                        icon: <Droplets className="w-3.5 h-3.5 text-[#0284c7]" />,
+                        onClick: () => setShowDalmatianWater(true),
+                      },
+                      {
                         label: '3D Presjek slojeva (Layer Exp.)',
                         key: 'K',
                         icon: <Layers className="w-3.5 h-3.5 text-[#B8502A]" />,
@@ -1698,6 +1732,8 @@ export function App() {
                 onOpenInvestor={() => handleOpenInspectorTab('investor')}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
+                onOpenTechnicalDrawings={() => setShowTechnicalDrawings(true)}
+                onOpenDalmatianWater={() => setShowDalmatianWater(true)}
               />
             )}
           </aside>
@@ -1776,6 +1812,8 @@ export function App() {
                 }}
                 onOpenSolarRoi={() => setShowSolarRoi(true)}
                 onOpenCutAndFill={() => setShowCutAndFill(true)}
+                onOpenTechnicalDrawings={() => setShowTechnicalDrawings(true)}
+                onOpenDalmatianWater={() => setShowDalmatianWater(true)}
               />
             </div>
           )}
@@ -2443,6 +2481,26 @@ export function App() {
           bids={contractorBids}
           onChangeBids={setContractorBidsOverride}
           onClose={() => setShowTender(false)}
+        />
+      )}
+
+      {/* 1-CLICK 2D TECHNICAL ARCHITECTURAL DRAWINGS (1:100 FLOORPLANS, 4 ELEVATIONS, SECTION A-A -> PDF / DXF / SVG) */}
+      {showTechnicalDrawings && (
+        <TechnicalDrawingsModal
+          config={config}
+          structural={structural}
+          bom={bom}
+          physics={physics}
+          onClose={() => setShowTechnicalDrawings(false)}
+        />
+      )}
+
+      {/* DALMATIAN KARST WATER & DRAINAGE MODULE (RAINWATER CISTERN, SBR BIO-PURIFIER, SOAKAWAY PIT, OIL SEPARATOR) */}
+      {showDalmatianWater && (
+        <DalmatianWaterModal
+          config={config}
+          onUpdateConfig={handleUpdateConfig}
+          onClose={() => setShowDalmatianWater(false)}
         />
       )}
 

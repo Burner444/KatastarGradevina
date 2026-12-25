@@ -443,6 +443,22 @@ export interface MediterraneanGardenConfig {
   hasSummerKitchen: boolean;
 }
 
+export type DalmatianWastewaterId = 'public_sewer' | 'bio_purifier' | 'septic_tank';
+
+export interface DalmatianWaterConfig {
+  enabled: boolean;
+  rainwaterCisternEnabled: boolean;
+  /** Underground rainwater cistern volume in m³ (8..45 m³) */
+  cisternVolumeM3: number;
+  wastewaterSystem: DalmatianWastewaterId;
+  /** Biological SBR purifier capacity in population equivalents (4, 6, 8, 12 ES) */
+  bioPurifierCapacityEs: number;
+  soakawayPitEnabled: boolean;
+  oilSeparatorEnabled: boolean;
+  /** True = pneumatic hammer excavation in Dalmatian karst limestone (115 €/m³ vs 32 €/m³ soil) */
+  karstRockExcavation: boolean;
+}
+
 export interface BuildingConfig {
   projectName: string;
   buildingType: BuildingTypeId;
@@ -561,6 +577,8 @@ export interface BuildingConfig {
   floorScreed: FloorScreedId;
   hvacSystem: HvacSystemId;
   solarEv?: SolarEvConfig;
+  /** Dalmatian karst drainage & water module (rainwater cistern, SBR bio-purifier, soakaway pit, parking oil separator) */
+  dalmatianWater?: DalmatianWaterConfig;
   /** Room-by-room 3D Interior Configurator (styles, kitchen, bath, staircase, lighting & turnkey furniture BOM) */
   interiorDesign?: InteriorDesignConfig;
 }

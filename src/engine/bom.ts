@@ -33,6 +33,7 @@ import type {
   ZadarZoneId,
 } from '../types/building';
 import { getInternalWallsLengthM, getTotalOpeningsStats } from './structural';
+import { evaluateDalmatianWater, WASTEWATER_META } from './dalmatianWater';
 import {
   calculateInteriorTurnkeyBom,
   FURNITURE_TIER_META,
@@ -894,6 +895,60 @@ export function computeBom(
         'krak',
         Math.round(intBom.staircaseNetEur / intBom.staircaseFlights),
         0.9 * intBom.staircaseFlights,
+      );
+    }
+  }
+
+  // Dalmatian Karst Water & Drainage Module (Rainwater Cistern, SBR Bio-Purifier, Soakaway Pit, Oil Separator)
+  if (config.dalmatianWater?.enabled) {
+    const dw = evaluateDalmatianWater(config);
+    if (dw.excavationCostEur > 0) {
+      add(
+        '1.07',
+        1,
+        `Iskop jama i rovova za odvodnju i cisternu (${dw.config.karstRockExcavation ? 'zadarski krš — pikamer' : 'zemljani iskop'})`,
+        'Bager s hidrauličkim čekićem + odvoz kamena',
+        `${dw.excavationVolumeM3} m³ (cisterna / bio-pročistač / upojna jama / rovovi)`,
+        dw.excavationVolumeM3,
+        'm³',
+        dw.excavationRateEurM3,
+        dw.excavationVolumeM3 * 2.1,
+      );
+    }
+    if (dw.config.rainwaterCisternEnabled && dw.cisternCostEur > 0) {
+      add(
+        '2.04',
+        2,
+        `Podzemna cisterna za kišnicu ${dw.config.cisternVolumeM3} m³ + hidrofor i filter lišća`,
+        'AB vodonepropusna / PEHD + Grundfos pumpa (Zadar)',
+        `Sliv ${dw.annualRainYieldM3} m³/god. · ${dw.summerIrrigationDays} dana navodnjavanja`,
+        1,
+        'kpl',
+        dw.cisternCostEur,
+        dw.config.cisternVolumeM3 * 0.45,
+      );
+    }
+    const drainageEquipEur =
+      dw.wastewaterCostEur + dw.soakawayCostEur + dw.oilSeparatorCostEur + dw.pipingCostEur;
+    if (drainageEquipEur > 0) {
+      const wwLabel = WASTEWATER_META[dw.config.wastewaterSystem].shortHr;
+      const parts = [
+        dw.config.wastewaterSystem === 'bio_purifier'
+          ? `${wwLabel} (${dw.config.bioPurifierCapacityEs} ES)`
+          : wwLabel,
+        ...(dw.config.soakawayPitEnabled ? ['Upojna jama u kršu'] : []),
+        ...(dw.config.oilSeparatorEnabled ? ['Separator ulja HRN EN 858'] : []),
+      ];
+      add(
+        '8.16',
+        8,
+        `Odvodnja i pročišćavanje — ${parts.join(' + ')}`,
+        'SBR / PEHD / KG DN160 + atest vodonepropusnosti',
+        `Vršni pljusak ${dw.peakStormLitersPerMin} L/min · komplet s ugradnjom`,
+        1,
+        'kpl',
+        drainageEquipEur,
+        1.2,
       );
     }
   }
