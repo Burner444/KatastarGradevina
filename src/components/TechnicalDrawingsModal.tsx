@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Box,
   Compass,
   Download,
   FileCode2,
@@ -10,6 +11,7 @@ import {
   Ruler,
   X,
 } from 'lucide-react';
+import { downloadIfc4File } from '../engine/ifcExporter';
 import {
   buildTechnicalDrawingPackage,
   downloadTextAsset,
@@ -44,6 +46,7 @@ export const TechnicalDrawingsModal: React.FC<TechnicalDrawingsModalProps> = ({
   const [showDimensions, setShowDimensions] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
   const [showLegend, setShowLegend] = useState(true);
+  const [ifcNotice, setIfcNotice] = useState<string | null>(null);
 
   const pkg = useMemo(
     () =>
@@ -76,6 +79,13 @@ export const TechnicalDrawingsModal: React.FC<TechnicalDrawingsModalProps> = ({
     downloadTextAsset(dxf, `${safeSlug}-nacrti-1-1.dxf`, 'application/dxf;charset=utf-8');
   };
 
+  const handleDownloadIfc = () => {
+    const res = downloadIfc4File(config, structural, physics, bom);
+    setIfcNotice(
+      `BIM IFC4 izvezen (${res.stats.walls} zidova · ${res.stats.windows} prozora · ${res.stats.doors} vrata · ${res.stats.slabs} ploča · ${res.stats.spaces} soba)`,
+    );
+  };
+
   const handlePrintPdf = () => {
     openTechnicalDrawingsPrintSheet(pkg, config.projectName);
   };
@@ -101,6 +111,16 @@ export const TechnicalDrawingsModal: React.FC<TechnicalDrawingsModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadIfc}
+              className="px-3 py-1.5 rounded-[5px] border border-[#1B6B40]/45 bg-[#1B6B40]/12 hover:bg-[#1B6B40] hover:text-white text-xs font-semibold text-[#1B6B40] flex items-center gap-1.5 transition cursor-pointer"
+              title="Preuzmi puni 3D BIM model (.IFC 4) za ArchiCAD, Autodesk Revit i Allplan"
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>BIM .IFC 4</span>
+            </button>
+
             <button
               type="button"
               onClick={handleDownloadDxf}
@@ -246,7 +266,11 @@ export const TechnicalDrawingsModal: React.FC<TechnicalDrawingsModalProps> = ({
             ))}
           </div>
           <span className="text-[10.5px] text-[#7A7972]">
-            Spremno za ispis na A3 (1:100) i uvoz .DXF u AutoCAD / ArchiCAD
+            {ifcNotice ? (
+              <strong className="text-[#1B6B40]">{ifcNotice}</strong>
+            ) : (
+              'Spremno za A3 (1:100), AutoCAD (.DXF) i ArchiCAD/Revit BIM (.IFC 4)'
+            )}
           </span>
         </div>
       </div>

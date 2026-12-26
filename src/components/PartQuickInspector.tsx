@@ -55,6 +55,7 @@ import {
   STAIRCASE_STYLE_META,
 } from '../engine/interiorDesign';
 import { computeConfigPriceDeltaEur, formatPriceDeltaEur } from '../engine/partPriceDelta';
+import { getQuickMaterialPaletteForPart } from '../engine/materialPicker3d';
 import type {
   BalconyRailingId,
   BalconySide,
@@ -468,6 +469,11 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
     onSelectOpeningId?.(createdId);
   };
 
+  const quickPalette = useMemo(
+    () => getQuickMaterialPaletteForPart(config, part, structural),
+    [config, part, structural],
+  );
+
   return (
     <div
       className={`absolute top-[86px] left-4 z-20 w-[min(92vw,344px)] max-h-[calc(100%-174px)] overflow-y-auto rounded-[8px] p-3.5 space-y-2.5 ${PANEL_SHELL}`}
@@ -515,6 +521,54 @@ export const PartQuickInspector: React.FC<PartQuickInspectorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* #1: 3D MATERIAL PICKER SWATCH PALETTE WITH LIVE ZADAR BOM PRICE DELTAS */}
+      {quickPalette && (
+        <div className="rounded-[6px] bg-white/[0.04] border border-white/12 p-2.5 space-y-2">
+          <div className="text-[9.5px] font-mono uppercase tracking-[0.09em] text-[#E8663A] font-semibold flex items-center gap-1">
+            <Wand2 className="w-3 h-3" />
+            <span>{quickPalette.heading}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {quickPalette.swatches.map((sw) => (
+              <button
+                key={sw.id}
+                type="button"
+                onClick={() => onUpdateConfig(sw.patch)}
+                className={`text-left p-2 rounded-[5px] border transition cursor-pointer flex items-start gap-2 ${
+                  sw.selected
+                    ? 'border-[#E05A2B] bg-[#E05A2B]/18 ring-1 ring-[#E05A2B]/40'
+                    : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.08] hover:border-white/25'
+                }`}
+              >
+                <span
+                  className="w-4 h-4 mt-0.5 rounded-[3px] border border-white/30 shrink-0 shadow-inner"
+                  style={{ backgroundColor: sw.swatchHex }}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10.5px] font-semibold text-white leading-tight truncate">
+                    {sw.label}
+                  </div>
+                  <div className="text-[9px] text-white/55 truncate mt-0.5">{sw.spec}</div>
+                  <div
+                    className={`mt-0.5 font-mono text-[9.5px] font-bold ${
+                      sw.selected
+                        ? 'text-[#F6AD8F]'
+                        : sw.priceDeltaEur < 0
+                          ? 'text-emerald-400'
+                          : sw.priceDeltaEur > 0
+                            ? 'text-amber-300'
+                            : 'text-white/60'
+                    }`}
+                  >
+                    {sw.priceDeltaLabel}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Contextual Instant Controls */}
       <div className="space-y-2.5 text-xs">

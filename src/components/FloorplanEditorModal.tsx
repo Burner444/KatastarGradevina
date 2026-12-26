@@ -1,13 +1,16 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bath,
   BedDouble,
   Columns3,
   DoorOpen,
   Download,
+  ImagePlus,
   Layers,
   Move,
   Plus,
+  RotateCw,
+  Ruler,
   Sparkles,
   SquareSplitHorizontal,
   Tag,
@@ -16,6 +19,11 @@ import {
 } from 'lucide-react';
 import { MASONRY_CATALOG, PARTITION_WALLS } from '../data/materials';
 import { exportFloorplanToDxf, exportFloorplanToSvg } from '../engine/exporters';
+import {
+  computeUnderlayCalibration,
+  loadFloorplanUnderlayFile,
+  type FloorplanUnderlayState,
+} from '../engine/floorplanUnderlay';
 import {
   applyFloorplanRoomTemplate,
   computeRoomEnclosingBox,
@@ -39,6 +47,7 @@ interface FloorplanEditorModalProps {
   config: BuildingConfig;
   maxClearSpanM: number;
   onUpdateFloorplan: (layout: FloorplanLayout) => void;
+  onUpdateDimensions?: (widthM: number, lengthM: number) => void;
   onOpenDollhouseView?: () => void;
   onClose: () => void;
 }
@@ -49,12 +58,14 @@ type EditorTool =
   | 'add_wall_bearing'
   | 'add_wall_partition'
   | 'add_column'
-  | 'add_room';
+  | 'add_room'
+  | 'calibrate_underlay';
 
 export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
   config,
   maxClearSpanM,
   onUpdateFloorplan,
+  onUpdateDimensions,
   onOpenDollhouseView,
   onClose,
 }) => {
@@ -65,6 +76,61 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
   const [selectedWallId, setSelectedWallId] = useState<string | null>(null);
   const [wallStart, setWallStart] = useState<{ x: number; y: number } | null>(null);
   const [newOpeningKind, setNewOpeningKind] = useState<OpeningKind>('window');
+
+  // #9: Imported Floorplan Image / PDF Tracing Underlay & 2-Point Scale Calibration
+  const underlayInputRef = useRef<HTMLInputElement | null>(null);
+  const [underlay, setUnderlay] = useState<FloorplanUnderlayState | null>(null);
+  const [underlayNotice, setUnderlayNotice] = useState<string | null>(null);
+  const [underlayError, setUnderlayError] = useState<string | null>(null);
+  const [calPt1, setCalPt1] = useState<{ x: number; y: number } | null>(null);
+  const [calPt2, setCalPt2] = useState<{ x: number; y: number } | null>(null);
+  const [calKnownM, setCalKnownM] = useState<number>(10.0);
+
+  const importUnderlayFile = async (file: File) => {
+    setUnderlayError(null);
+    setUnderlayNotice(null);
+    try {
+      const loaded = await loadFloorplanUnderlayFile(file);
+      setUnderlay({
+        dataUrl: loaded.dataUrl,
+        fileName: file.name || 'zalijepljeni-tlocrt.png',
+        naturalWidthPx: loaded.width,
+        naturalHeightPx: loaded.height,
+        opacity: 0.48,
+        scaleFactor: 1.0,
+        offsetXNorm: 0,
+        offsetYNorm: 0,
+        rotationDeg: 0,
+      });
+      setCalPt1(null);
+      setCalPt2(null);
+      setUnderlayNotice(
+        loaded.note ??
+          'Podloga tlocrta učitana! Klikni "Kalibriraj 2 točke" za točno mjerilo ili odmah crtaj zidove preko slike.',
+      );
+    } catch (err) {
+      setUnderlayError(err instanceof Error ? err.message : 'Greška pri učitavanju tlocrta.');
+    }
+  };
+
+  // Support instant ⌘V / Ctrl+V paste of screenshots or copied PDF floorplan pages!
+  useEffect(() => {
+    const onPaste = (ev: ClipboardEvent) => {
+      const items = ev.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            void importUnderlayFile(blob);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
 
   // Pointer Drag & Drop state (rooms, sliding partition walls, or dragging wall endpoints!)
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -344,6 +410,17 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
     if (isDragging) return;
     const pt = toNorm(e.clientX, e.clientY, e.currentTarget);
 
+    if (tool === 'calibrate_underlay') {
+      const mPt = { x: pt.x * W, y: pt.y * L };
+      if (!calPt1 || (calPt1 && calPt2)) {
+        setCalPt1(mPt);
+        setCalPt2(null);
+      } else {
+        setCalPt2(mPt);
+      }
+      return;
+    }
+
     if (tool === 'add_room') {
       const clampedX = Math.max(0.1, Math.min(0.9, pt.x));
       const clampedY = Math.max(0.1, Math.min(0.9, pt.y));
@@ -576,6 +653,33 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
               </button>
             )}
 
+            <input
+              ref={underlayInputRef}
+              type="file"
+              accept="image/*,.pdf"
+              className="hidden"
+              onChange={(ev) => {
+                const f = ev.target.files?.[0];
+                if (f) void importUnderlayFile(f);
+                ev.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => underlayInputRef.current?.click()}
+              className={`px-2.5 py-1.5 rounded-[4px] border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                underlay
+                  ? 'border-[#D4522E] bg-[#D4522E]/12 text-[#D4522E]'
+                  : 'border-[#141413]/20 hover:border-[#D4522E] text-[#141413]'
+              }`}
+              title="Uvezi postojeći JPG/PNG/PDF tlocrt kao podlogu za precrtavanje (ili zalijepi s ⌘V)"
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">
+                {underlay ? 'Zamijeni skicu' : 'Uvezi JPG/PDF'}
+              </span>
+            </button>
+
             <div className="hidden sm:flex items-center gap-1.5 font-mono text-[11px]">
               <button
                 onClick={() => exportFloorplanToDxf(config)}
@@ -763,6 +867,183 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
           </div>
         </div>
 
+        {/* IMPORTED FLOORPLAN UNDERLAY & 2-POINT SCALE CALIBRATION BAR */}
+        {(underlay || underlayError) && (
+          <div className="px-6 py-2 border-b border-[#141413]/10 bg-[#FCFBF8] text-[11px] flex flex-wrap items-center justify-between gap-2">
+            {underlayError ? (
+              <div className="text-[#B42318] font-medium flex items-center gap-2">
+                <span>⚠ {underlayError}</span>
+                <button
+                  type="button"
+                  onClick={() => setUnderlayError(null)}
+                  className="underline cursor-pointer"
+                >
+                  Zatvori
+                </button>
+              </div>
+            ) : underlay ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-mono font-semibold text-[#D4522E] truncate max-w-[160px]">
+                    Podloga: {underlay.fileName}
+                  </span>
+                  <label className="flex items-center gap-1.5 text-[#53524D]">
+                    <span>Prozirnost</span>
+                    <input
+                      type="range"
+                      min={0.12}
+                      max={0.9}
+                      step={0.05}
+                      value={underlay.opacity}
+                      onChange={(e) =>
+                        setUnderlay((u) => (u ? { ...u, opacity: Number(e.target.value) } : null))
+                      }
+                      className="w-16"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[#53524D]">
+                    <span>Mjerilo</span>
+                    <input
+                      type="range"
+                      min={0.45}
+                      max={2.2}
+                      step={0.02}
+                      value={underlay.scaleFactor}
+                      onChange={(e) =>
+                        setUnderlay((u) =>
+                          u ? { ...u, scaleFactor: Number(e.target.value) } : null,
+                        )
+                      }
+                      className="w-16"
+                    />
+                    <span className="font-mono">{Math.round(underlay.scaleFactor * 100)}%</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUnderlay((u) =>
+                        u ? { ...u, rotationDeg: (((u.rotationDeg + 90) % 360) as 0 | 90 | 180 | 270) } : null,
+                      )
+                    }
+                    className="px-2 py-1 rounded-[4px] border border-[#141413]/15 hover:border-[#D4522E] flex items-center gap-1 cursor-pointer"
+                    title="Zarotiraj podlogu za 90°"
+                  >
+                    <RotateCw className="w-3 h-3" />
+                    <span>{underlay.rotationDeg}°</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTool((t) => (t === 'calibrate_underlay' ? 'select' : 'calibrate_underlay'));
+                      setCalPt1(null);
+                      setCalPt2(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-[4px] border font-semibold flex items-center gap-1 cursor-pointer transition ${
+                      tool === 'calibrate_underlay'
+                        ? 'bg-[#D4522E] text-white border-[#D4522E]'
+                        : 'border-[#D4522E]/40 bg-[#D4522E]/10 text-[#D4522E] hover:bg-[#D4522E]/20'
+                    }`}
+                  >
+                    <Ruler className="w-3 h-3" />
+                    <span>
+                      {tool === 'calibrate_underlay'
+                        ? calPt1 && !calPt2
+                          ? 'Klikni 2. točku zida'
+                          : 'Klikni 1. točku zida'
+                        : 'Kalibriraj 2 točke'}
+                    </span>
+                  </button>
+                </div>
+
+                {calPt1 && calPt2 && (() => {
+                  const cal = computeUnderlayCalibration(
+                    calPt1,
+                    calPt2,
+                    calKnownM,
+                    underlay.scaleFactor,
+                    W,
+                    L,
+                  );
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 bg-[#D4522E]/10 px-2.5 py-1 rounded-[5px] border border-[#D4522E]/35">
+                      <span className="font-mono text-[#141413]">Stvarna duljina:</span>
+                      <input
+                        type="number"
+                        min={0.5}
+                        max={60}
+                        step={0.1}
+                        value={calKnownM}
+                        onChange={(e) => setCalKnownM(Number(e.target.value) || 1)}
+                        className="w-16 px-1.5 py-0.5 rounded border border-[#141413]/20 bg-white font-mono text-xs text-[#141413]"
+                      />
+                      <span className="font-mono">m</span>
+                      {cal && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUnderlay((u) =>
+                                u ? { ...u, scaleFactor: cal.recommendedScaleFactor } : null,
+                              );
+                              setCalPt1(null);
+                              setCalPt2(null);
+                              setTool('select');
+                              setUnderlayNotice(
+                                `Podloga kalibrirana (${cal.measuredDrawingM} m → ${calKnownM.toFixed(1)} m).`,
+                              );
+                            }}
+                            className="px-2 py-0.5 rounded bg-[#141413] text-white font-semibold cursor-pointer"
+                          >
+                            Prilagodi podlogu
+                          </button>
+                          {onUpdateDimensions && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateDimensions(cal.recommendedWidthM, cal.recommendedLengthM);
+                                setCalPt1(null);
+                                setCalPt2(null);
+                                setTool('select');
+                                setUnderlayNotice(
+                                  `3D gabariti prilagođeni na ${cal.recommendedWidthM} × ${cal.recommendedLengthM} m!`,
+                                );
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#1B6B40] text-white font-semibold cursor-pointer"
+                            >
+                              Prilagodi 3D ({cal.recommendedWidthM}×{cal.recommendedLengthM}m)
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div className="flex items-center gap-2">
+                  {underlayNotice && !calPt2 && (
+                    <span className="text-[10.5px] text-[#1B6B40] font-medium hidden xl:inline">
+                      {underlayNotice}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUnderlay(null);
+                      setCalPt1(null);
+                      setCalPt2(null);
+                      if (tool === 'calibrate_underlay') setTool('select');
+                    }}
+                    className="p-1 rounded text-[#B42318] hover:bg-[#B42318]/10 cursor-pointer"
+                    title="Ukloni podlogu tlocrta"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+
         {/* DRAFTING CANVAS + PROPERTY INSPECTOR */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
           {/* Swiss Architectural Paper Drafting Canvas */}
@@ -797,7 +1078,64 @@ export const FloorplanEditorModal: React.FC<FloorplanEditorModalProps> = ({
               </defs>
 
               <rect x={pad} y={pad} width={bW} height={bL} fill="#FCFBF8" />
+              {underlay && (() => {
+                const imgW = bW * underlay.scaleFactor;
+                const imgH = bL * underlay.scaleFactor;
+                const cx = pad + bW / 2 + underlay.offsetXNorm * bW;
+                const cy = pad + bL / 2 + underlay.offsetYNorm * bL;
+                return (
+                  <g
+                    opacity={underlay.opacity}
+                    transform={`rotate(${underlay.rotationDeg} ${cx} ${cy})`}
+                    pointerEvents="none"
+                  >
+                    <image
+                      href={underlay.dataUrl}
+                      x={cx - imgW / 2}
+                      y={cy - imgH / 2}
+                      width={imgW}
+                      height={imgH}
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  </g>
+                );
+              })()}
               <rect x={pad} y={pad} width={bW} height={bL} fill="url(#swissGrid)" />
+
+              {/* 2-Point Underlay Scale Calibration Line */}
+              {calPt1 && (
+                <g pointerEvents="none">
+                  <circle
+                    cx={pad + (calPt1.x / W) * bW}
+                    cy={pad + (calPt1.y / L) * bL}
+                    r={5}
+                    fill="#D4522E"
+                    stroke="#ffffff"
+                    strokeWidth="1.5"
+                  />
+                  {calPt2 && (
+                    <>
+                      <line
+                        x1={pad + (calPt1.x / W) * bW}
+                        y1={pad + (calPt1.y / L) * bL}
+                        x2={pad + (calPt2.x / W) * bW}
+                        y2={pad + (calPt2.y / L) * bL}
+                        stroke="#D4522E"
+                        strokeWidth="2.4"
+                        strokeDasharray="5 3"
+                      />
+                      <circle
+                        cx={pad + (calPt2.x / W) * bW}
+                        cy={pad + (calPt2.y / L) * bL}
+                        r={5}
+                        fill="#D4522E"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                      />
+                    </>
+                  )}
+                </g>
+              )}
 
               {/* Dimension Lines & Cardinal Annotations */}
               <text

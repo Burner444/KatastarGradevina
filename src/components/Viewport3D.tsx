@@ -48,6 +48,7 @@ import type { InvestorFeasibilityReport } from '../engine/investor';
 import { analyzeNeighborShadows, analyzeSeaViewByFloor } from '../engine/neighbors';
 import { computeSunHoursHeatmap } from '../engine/sunHoursHeatmap';
 import { downloadDataUrlPng, exportBuildingToGlb } from '../engine/exporters';
+import { downloadIfc4File } from '../engine/ifcExporter';
 import { buildBuildingScene, type BuiltSceneHandles } from '../scene/buildBuilding3D';
 import {
   buildTransformGizmo3D,
@@ -4140,8 +4141,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     }
                   }}
                   className="px-2 py-1 rounded-[3px] border border-current/20 font-mono text-[10.5px] cursor-pointer hover:bg-current/10 transition"
+                  title="Izvezi 3D mrežu (.GLB)"
                 >
                   .GLB
+                </button>
+                <button
+                  onClick={() => downloadIfc4File(config, structural, physics, bom)}
+                  className="px-2 py-1 rounded-[3px] border border-[#1B6B40]/50 bg-[#1B6B40]/15 text-[#1B6B40] font-mono text-[10.5px] font-semibold cursor-pointer hover:bg-[#1B6B40] hover:text-white transition"
+                  title="Izvezi puni BIM model (.IFC 4) za ArchiCAD, Revit i Allplan"
+                >
+                  .IFC
                 </button>
               </div>
             </div>

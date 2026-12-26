@@ -137,6 +137,7 @@ const ZadarPermitsModal = lazy(() =>
 import { PHASES } from './data/materials';
 import { BUILDING_PRESETS } from './data/presets';
 import { computeBom } from './engine/bom';
+import { downloadIfc4File } from './engine/ifcExporter';
 import { evaluateBuildingPhysics } from './engine/buildingPhysics';
 import { getDefaultCashflowAssumptions, type CashflowAssumptions } from './engine/cashflow';
 import { computeSeaMetrics, detectZadarZone, fetchRealTerrainAtCoordinate } from './engine/geolocation';
@@ -902,6 +903,10 @@ export function App() {
         setShowDalmatianWater((v) => !v);
         return;
       }
+      if (e.key === '9') {
+        downloadIfc4File(config, structural, physics, bom);
+        return;
+      }
 
       if (e.key.toLowerCase() === 'f') {
         setShowFloorplan((v) => !v);
@@ -1363,6 +1368,12 @@ export function App() {
                         key: '7',
                         icon: <Ruler className="w-3.5 h-3.5 text-[#D4522E]" />,
                         onClick: () => setShowTechnicalDrawings(true),
+                      },
+                      {
+                        label: 'BIM Izvoz .IFC 4 (ArchiCAD / Revit)',
+                        key: '9',
+                        icon: <Box className="w-3.5 h-3.5 text-[#1B6B40]" />,
+                        onClick: () => downloadIfc4File(config, structural, physics, bom),
                       },
                       {
                         label: 'Dalmatinska voda, Cisterna & Bio-jama',
@@ -2053,6 +2064,7 @@ export function App() {
           config={config}
           maxClearSpanM={structural.maxClearSpanM}
           onUpdateFloorplan={(layout) => handleUpdateConfig({ floorplan: layout })}
+          onUpdateDimensions={(widthM, lengthM) => handleUpdateConfig({ widthM, lengthM })}
           onOpenDollhouseView={() => {
             setCurrentPhase(8);
             setMobilePane('viewport');
